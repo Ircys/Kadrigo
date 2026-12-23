@@ -1,0 +1,136 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libimage-exiftool-perl
+      - run: cargo test -p kadrigo-core
+
+  key:
+    name: API key and AI connection
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir dist
+      - run: cargo test -p kadrigo-core --lib -- --include-ignored
+      - run: cargo test -p kadrigo -- --include-ignored
+
+  installer:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nsis
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: npm ci
+      - run: scripts/build-windows.sh
+      - run: cargo build --release -p kadrigo-core --example pipeline --target x86_64-pc-windows-gnu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: out/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pipeline
+          path: target/x86_64-pc-windows-gnu/release/examples/pipeline.exe
+
+  # Runs the finished installer on real Windows and checks the app.
+  windows:
+    needs: installer
+    runs-on: windows-latest
+    env:
+      APP: Programs\Kadrigo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+      - name: Install
+        shell: pwsh
+        run: |
+          cmdkey /generic:claude-api-key.Kadrigo /user:claude-api-key /pass:sk-ant-test | Out-Null
+          Start-Process (Get-Item installer\*.exe) -ArgumentList /S -Wait
+          Get-ChildItem "$env:LOCALAPPDATA\$env:APP"
+          if (-not (Test-Path "$env:LOCALAPPDATA\$env:APP\kadrigo.exe")) { throw "The app was not installed" }
+      - name: 4K files and paths with Polish letters, from preview to saved copy
+        shell: bash
+        run: |
+          app="$LOCALAPPDATA/Programs/Kadrigo"
+          cd "$LOCALAPPDATA/Temp"
+          mkdir -p "Próba/Łąka i morze" "Program Żółw"
+          cp -r "$app/ffmpeg" "$app/exiftool" "Program Żółw/"
+          ff="$app/ffmpeg/ffmpeg.exe"
+          "$ff" -v error -f lavfi -i testsrc2=s=3840x2160 -frames:v 1 -update 1 "Próba/Zażółć gęślą.jpg"
+          "$ff" -v error -f lavfi -i testsrc2=s=3840x2160:r=25:d=6 -pix_fmt yuv420p "Próba/Łąka i morze/ujęcie.mp4"
+          "$ff" -v error -f lavfi -i testsrc2=s=3840x2160:r=25:d=2 -c:v prores_ks -pix_fmt yuv422p10le "Próba/prores.mov"
+          "$ff" -v error -f lavfi -i testsrc2=s=2160x3840:r=60:d=3 -pix_fmt yuv420p -movflags +frag_keyframe+empty_moov "Próba/kawałki.mp4"
+          for tools in "$app" "$PWD/Program Żółw"; do
+            rm -rf Gotowe
+            "$GITHUB_WORKSPACE/pipeline/pipeline.exe" "$(cygpath -w "$tools")" "$(cygpath -w "$PWD/Próba")" "$(cygpath -w "$PWD/Gotowe")" | tee result.txt
+            grep -q "4 files, 0 failed" result.txt
+          done
+      - name: Windows shows the title, tags and description of clips
+        shell: pwsh
+        run: |
+          $shell = New-Object -ComObject Shell.Application
+          $clips = Get-ChildItem "$env:LOCALAPPDATA\Temp\Gotowe" -Recurse -Include *.mp4, *.mov
+          if ($clips.Count -ne 3) { throw "Clips: $($clips.Count)" }
+          foreach ($clip in $clips) {
+            $item = $shell.Namespace($clip.DirectoryName).ParseName($clip.Name)
+            $title = $item.ExtendedProperty('System.Title')
+            $tags = $item.ExtendedProperty('System.Keywords') -join '|'
+            $comment = $item.ExtendedProperty('System.Comment')
+            "$($clip.Name): $title / $tags / $comment"
+            if ($title -ne "TEST $($clip.BaseName)" -or $tags -ne 'test|sample|clip|trial|2026' -or $comment -notlike 'TEST description*') { throw "Windows does not see the texts: $($clip.Name)" }
+          }
+      - name: The app window opens
+        if: '!cancelled()'
+        shell: pwsh
+        run: |
+          $p = Start-Process "$env:LOCALAPPDATA\$env:APP\kadrigo.exe" -PassThru
+          Start-Sleep 20
+          $p.Refresh()
+          if ($p.HasExited) { throw "The app exited with code $($p.ExitCode)" }
+          if ($p.MainWindowTitle -ne "Kadrigo") { throw "No window: '$($p.MainWindowTitle)'" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $img.Size)
+          $img.Save("$PWD\window.png")
+          Stop-Process $p
+          if (-not (Test-Path "$env:APPDATA\io.github.ircys.kadrigo\history.db")) { throw "No history file" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: window.png
+      - name: Move the app to another folder in the installer window
+        shell: pwsh
+        run: |
+          $mine = "$env:TEMP\My programs"
+          New-Item -ItemType Directory "$mine\ffmpeg" | Out-Null
+          Set-Content "$mine\ffmpeg\not ours.txt" "important"
+          ./scripts/test-installer.ps1 (Get-Item installer\*.exe).FullName $mine
+          if (-not (Test-Path "$mine\Kadrigo\kadrigo.exe")) { throw "The app is not in its subfolder" }
+          if (-not (Test-Path "$mine\ffmpeg\not ours.txt")) { throw "The installer deleted a file it does not own" }
+          if (Test-Path "$env:LOCALAPPDATA\$env:APP") { throw "The old copy is still there" }
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          $mine = "$env:TEMP\My programs"
+          Start-Process "$mine\Kadrigo\uninstall.exe" -ArgumentList /S -Wait
+          Start-Sleep 10
+          if (Test-Path "$mine\Kadrigo") { throw "The app is still there" }
+          if (-not (Test-Path "$mine\ffmpeg\not ours.txt")) { throw "Uninstalling deleted a file it does not own" }
+          if (cmdkey /list | Select-String -SimpleMatch claude-api-key) { throw "The API key is still there" }
+          if (-not (Test-Path "$env:APPDATA\io.github.ircys.kadrigo\history.db")) { throw "The history was deleted without asking" }
