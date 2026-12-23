@@ -1,0 +1,59 @@
+import type { Entry, Info, Meta, PastEntry, Picked, ScanItem } from "./api";
+import { dateline, mergePlace, missingPlace, NOWHERE, type License, type Place } from "./license";
+import { parseKeywords } from "./text";
+
+/** The same limits as in crates/core/src/meta.rs. */
+export const LIMITS = { title: 70, description: 200, keywords: 49 };
+
+export type Status = "loading" | "ready" | "describing" | "described" | "saving" | "saved" | "error";
+export type Draft = { title: string; description: string; keywords: string } & Picked;
+export type Item = Omit<ScanItem, "past"> & {
+  status: Status;
+  info?: Info;
+  thumb?: string;
+  draft?: Draft;
+  error?: string;
+  /** Set only when the file differs from the rest of the folder. */
+  license?: License;
+  place?: Place;
+};
+export type Shared = { license: License; place: Place };
+
+export const BLANK: Draft = { title: "", description: "", keywords: "", adobe: null, shutterstock: [] };
+export const toDraft = ({ title, description, keywords, adobe, shutterstock }: Meta & Picked): Draft => ({
+  title,
+  description,
+  keywords: keywords.join(", "),
+  adobe,
+  shutterstock,
+});
+
+export const licenseOf = (item: Item, shared: Shared) => item.license ?? shared.license;
+export const placeOf = (item: Item, shared: Shared) => mergePlace(item.place ?? NOWHERE, shared.place, item.info?.date ?? undefined);
+/** Place and date in front of the description; empty for commercial files. */
+export const prefixOf = (item: Item, shared: Shared) =>
+  licenseOf(item, shared) === "editorial" ? dateline(placeOf(item, shared)) : "";
+
+export function toEntry(item: Item, shared: Shared): Entry {
+  const draft = item.draft ?? BLANK;
+  const license = licenseOf(item, shared);
+  const place = license === "editorial" ? placeOf(item, shared) : NOWHERE;
+  return { ...draft, keywords: parseKeywords(draft.keywords), license, dateline: prefixOf(item, shared), ...place };
+}
+
+/** Puts the texts from an earlier session back. */
+export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place"> {
+  return { draft: toDraft(past), license: past.license, place: { city: past.city, country: past.country, date: past.date } };
+}
+
+export const missing = (draft: Draft) => [
+  ...(draft.title.trim() ? [] : ["title"]),
+  ...(draft.description.trim() ? [] : ["description"]),
+  ...(parseKeywords(draft.keywords).length ? [] : ["keywords"]),
+];
+export const isBlank = (draft: Draft) => missing(draft).length === 3;
+/** What is missing before the file can be saved. */
+export const lacksOf = (item: Item, shared: Shared) => [
+  ...missing(item.draft ?? BLANK),
+  ...(licenseOf(item, shared) === "editorial" ? missingPlace(placeOf(item, shared)) : []),
+];

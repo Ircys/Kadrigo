@@ -1,0 +1,537 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { version } from "../package.json";
+import { api, pool, type AiError, type Categories, type Quality } from "./api";
+import { Card } from "./Card";
+import { Guide } from "./Guide";
+import { History } from "./History";
+import { BLANK, isBlank, lacksOf, licenseOf, LIMITS, prefixOf, restore, toDraft, toEntry, type Draft, type Item } from "./item";
+import { KeyDialog } from "./KeyDialog";
+import { NOWHERE, type License, type Place } from "./license";
+import { forgetFolder, recentFolders, rememberFolder } from "./recent";
+import { addKeywords, dollars, estimate, files, parseKeywords, removeKeywords } from "./text";
+
+type Work = { label: string; done: number; total: number };
+
+/** Adobe Stock matches CSV rows by names of up to 30 characters. */
+const ADOBE_NAME = 30;
+const EDIT_PAUSE = 400;
+
+const stored = (name: string) => localStorage.getItem(name) ?? "";
+
+export function App() {
+  const [hasKey, setHasKey] = useState(false);
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [source, setSource] = useState("");
+  const [output, setOutput] = useState("");
+  const [note, setNote] = useState("");
+  const [quality, setQuality] = useState<Quality>(stored("quality") === "precise" ? "precise" : "fast");
+  const [license, setLicense] = useState<License>("commercial");
+  const [place, setPlace] = useState<Place>(NOWHERE);
+  const shared = useMemo(() => ({ license, place }), [license, place]);
+  const [items, setItems] = useState<Item[]>([]);
+  const [work, setWork] = useState<Work | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [cost, setCost] = useState(0);
+  const [existing, setExisting] = useState<{ ids: number[]; found: number[] } | null>(null);
+  const [guideOpen, setGuideOpen] = useState(!stored("guide"));
+  const [inHistory, setInHistory] = useState(false);
+  const [againOpen, setAgainOpen] = useState(false);
+  const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
+  const stop = useRef(false);
+
+  useEffect(() => {
+    api.hasKey().then(setHasKey);
+    api.categories().then(setCategories);
+  }, []);
+  useEffect(() => localStorage.setItem("quality", quality), [quality]);
+
+  const update = useCallback((id: number, change: Partial<Item>) => {
+    setItems((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)));
+  }, []);
+
+  /** Every change of text goes to the history shortly after typing stops, so nothing is lost on the way out. */
+  const known = useRef(new Map<number, string>());
+  const pending = useRef<Item[]>([]);
+  const flush = useCallback(() => {
+    const list = pending.current;
+    pending.current = [];
+    for (const item of list) {
+      const entry = toEntry(item, shared);
+      const text = JSON.stringify(entry);
+      if (known.current.get(item.id) === text) continue;
+      known.current.set(item.id, text);
+      api.remember(item.id, entry).catch((e) => setMessage({ text: String(e), error: true }));
+    }
+  }, [shared]);
+  useEffect(() => {
+    pending.current = items.filter((i) => i.info && i.draft && !isBlank(i.draft) && i.status !== "saving" && i.status !== "saved");
+    const timer = setTimeout(flush, EDIT_PAUSE);
+    return () => clearTimeout(timer);
+  }, [items, flush]);
+
+  /** One batch: progress counter, a few files at a time, can be stopped. */
+  async function run(label: string, ids: number[], parallel: number, one: (id: number) => Promise<void>) {
+    stop.current = false;
+    setMessage(null);
+    setWork({ label, done: 0, total: ids.length });
+    await pool(
+      ids,
+      parallel,
+      async (id) => {
+        await one(id);
+        setWork((w) => w && { ...w, done: w.done + 1 });
+      },
+      () => stop.current,
+    );
+    setWork(null);
+  }
+
+  async function load(from: string, to: string) {
+    flush();
+    known.current.clear();
+    setItems([]);
+    setMessage(null);
+    setWork({ label: "Looking for files", done: 0, total: 0 });
+    try {
+      const found = await api.scan(from, to);
+      rememberFolder(from);
+      const past = new Map(found.map((item) => [item.id, item.past]));
+      setItems(found.map((item) => ({ ...item, status: "loading" })));
+      if (found.length === 0) {
+        setWork(null);
+        setMessage({ text: "No JPG, TIFF, MP4 or MOV files in this folder.", error: true });
+        return;
+      }
+      await run("Preparing previews", found.map((f) => f.id), 2, async (id) => {
+        try {
+          const seen = await api.preview(id);
+          const before = past.get(id);
+          if (!before) return update(id, { ...seen, status: "ready" });
+          const item: Partial<Item> = { ...seen, ...restore(before), status: before.saved ? "saved" : "described" };
+          known.current.set(id, JSON.stringify(toEntry(item as Item, shared)));
+          update(id, item);
+        } catch (e) {
+          update(id, { status: "error", error: String(e) });
+        }
+      });
+      // Files skipped by Stop come back after Reload.
+      if (stop.current) {
+        setItems((all) => all.filter((item) => item.status !== "loading"));
+        setMessage({ text: "Stopped. Files without a preview are not on the list." });
+      }
+    } catch (e) {
+      setWork(null);
+      forgetFolder(from);
+      setMessage({ text: String(e), error: true });
+    }
+  }
+
+  async function pickSource() {
+    const picked = await api.pickFolder("Folder with originals", source);
+    if (picked) await openSource(picked);
+  }
+
+  async function openSource(picked: string) {
+    const target = `${picked.replace(/[\\/]+$/, "")} - tagged`;
+    setSource(picked);
+    setOutput(target);
+    setCost(0);
+    await load(picked, target);
+  }
+
+  function goHome() {
+    flush();
+    setInHistory(false);
+    setSource("");
+    setOutput("");
+    setItems([]);
+    setNote("");
+    setLicense("commercial");
+    setPlace(NOWHERE);
+    setCost(0);
+    setMessage(null);
+  }
+
+  function closeGuide() {
+    localStorage.setItem("guide", "seen");
+    setGuideOpen(false);
+  }
+
+  async function pickOutput() {
+    const picked = await api.pickFolder("Folder for finished files", output);
+    if (!picked) return;
+    setOutput(picked);
+    // The copies were saved somewhere else, so the new folder needs its own.
+    if (picked !== output) setItems((all) => all.map((i) => (i.status === "saved" ? { ...i, status: "described" } : i)));
+  }
+
+  async function describe(ids: number[]) {
+    let failed = 0;
+    let fatal = "";
+    const byId = new Map(items.map((item) => [item.id, item]));
+    await run("Describing", ids, 4, async (id) => {
+      update(id, { status: "describing", error: undefined });
+      try {
+        const result = await api.describe(
+          id,
+          quality,
+          note,
+          licenseOf(byId.get(id)!, shared) === "editorial" ? { dateline: prefixOf(byId.get(id)!, shared) } : null,
+        );
+        setCost((c) => c + result.cost);
+        update(id, { status: "described", draft: toDraft({ ...result.meta, adobe: result.adobe, shutterstock: result.shutterstock }) });
+      } catch (e) {
+        const error = e as AiError;
+        failed += 1;
+        update(id, { status: "error", error: error.message });
+        // Wrong key or no credit: asking about the next files makes no sense.
+        if (error.fatal) {
+          fatal = error.message;
+          stop.current = true;
+        }
+      }
+    });
+    if (fatal) setMessage({ text: fatal, error: true });
+    else if (failed) setMessage({ text: `Could not describe ${files(failed)}.`, error: true });
+    else if (stop.current) setMessage({ text: "Stopped." });
+    else setMessage({ text: `${files(ids.length)} described. Check the text, then save.` });
+  }
+
+  function writeMyself() {
+    setMessage(null);
+    setItems((all) => all.map((item) => (item.info && !item.draft ? { ...item, draft: BLANK, status: "ready", error: undefined } : item)));
+  }
+
+  async function askSave(ids: number[]) {
+    setMessage(null);
+    try {
+      const found = await api.prepareSave(ids, output);
+      if (found.length) setExisting({ ids, found });
+      else await save(ids);
+    } catch (e) {
+      setMessage({ text: String(e), error: true });
+    }
+  }
+
+  async function save(ids: number[]) {
+    let failed = 0;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    await run("Saving", ids, 2, async (id) => {
+      update(id, { status: "saving", error: undefined });
+      try {
+        const saved = await api.save(id, output, toEntry(byId.get(id)!, shared));
+        update(id, { status: "saved", draft: toDraft(saved) });
+      } catch (e) {
+        failed += 1;
+        update(id, { status: "error", error: String(e) });
+      }
+    });
+    const stopped = stop.current;
+    try {
+      await api.writeCsv(output);
+    } catch (e) {
+      setMessage({ text: String(e), error: true });
+      return;
+    }
+    const long = ids.filter((id) => byId.get(id)!.name.split(/[\\/]/).pop()!.length > ADOBE_NAME).length;
+    if (failed) setMessage({ text: `Could not save ${files(failed)}.`, error: true });
+    else if (stopped) setMessage({ text: "Stopped." });
+    else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a name over ${ADOBE_NAME} characters: Adobe Stock may skip ${long === 1 ? "it" : "them"} in the CSV.` });
+    else setMessage({ text: `${files(ids.length)} saved, with CSV files for Adobe Stock and Shutterstock.` });
+  }
+
+  const edit = useCallback((id: number, draft: Draft) => update(id, { draft, status: isBlank(draft) ? "ready" : "described", error: undefined }), [update]);
+  /** Another license or place changes the description, so a saved file has to be saved again. */
+  const set = useCallback((id: number, change: Pick<Item, "license" | "place">) => {
+    setItems((all) =>
+      all.map((item) => (item.id === id ? { ...item, ...change, status: item.status === "saved" ? "described" : item.status } : item)),
+    );
+  }, []);
+  function setAll(change: { license?: License; place?: Partial<Place> }) {
+    if (change.license) setLicense(change.license);
+    if (change.place) setPlace({ ...place, ...change.place });
+    const cleared = Object.fromEntries(Object.keys(change.place ?? {}).map((name) => [name, ""]));
+    setItems((all) =>
+      all.map((item) => ({
+        ...item,
+        // A choice for the whole folder replaces the choices made for single files.
+        license: change.license ? undefined : item.license,
+        place: item.place && { ...item.place, ...cleared },
+        status: item.status === "saved" && (change.license || licenseOf(item, shared) === "editorial") ? "described" : item.status,
+      })),
+    );
+  }
+  function changeKeywords(change: (text: string) => string) {
+    let changed = 0;
+    const next = items.map((item) => {
+      if (!item.draft || isBlank(item.draft)) return item;
+      const keywords = change(item.draft.keywords);
+      if (keywords === parseKeywords(item.draft.keywords).join(", ")) return item;
+      changed += 1;
+      return { ...item, draft: { ...item.draft, keywords }, status: "described" as const, error: undefined };
+    });
+    setItems(next);
+    setMessage({ text: changed ? `Keywords changed in ${files(changed)}.` : "No keywords to change." });
+  }
+  const describeOne = useRef(describe);
+  describeOne.current = describe;
+  const again = useCallback((id: number) => void describeOne.current([id]), []);
+
+  // Empty fields opened for typing can still go to the AI.
+  const waiting = items.filter((i) => i.info && (!i.draft || isBlank(i.draft)));
+  const untouched = waiting.filter((i) => !i.draft);
+  const unsaved = items.filter((i) => i.draft && !lacksOf(i, shared).length && i.status !== "saved");
+  const failed = items.find((i) => i.status === "error");
+  const texts = items.filter((i) => i.info && i.draft && !isBlank(i.draft));
+  const saved = items.some((i) => i.status === "saved");
+  const ids = (list: Item[]) => list.map((i) => i.id);
+
+  return (
+    <>
+      <header className="top">
+        <h1>Kadrigo</h1>
+        <span className="hint">{version} beta</span>
+        <nav>
+          {(source || inHistory) && <button disabled={!!work} onClick={goHome}>Home</button>}
+          {!inHistory && <button onClick={() => (flush(), setInHistory(true))}>History</button>}
+          <button onClick={() => setGuideOpen(true)}>Guide</button>
+          <button onClick={() => setKeyOpen(true)}>{hasKey ? "API key" : "Add API key"}</button>
+        </nav>
+      </header>
+
+      {inHistory && <History onBack={source ? () => setInHistory(false) : undefined} />}
+      <main hidden={inHistory}>
+        {source ? (
+          <section className="setup">
+            <Folder label="Originals" path={source} onPick={pickSource} disabled={!!work}>
+              <button disabled={!!work} onClick={() => openSource(source)}>Reload</button>
+            </Folder>
+            <Folder label="Save copies to" path={output} onPick={pickOutput} disabled={!!work} />
+          </section>
+        ) : (
+          <Home onPick={pickSource} onOpen={openSource} />
+        )}
+
+        {items.length > 0 && (
+          <fieldset className="use" disabled={!!work}>
+            <legend>License</legend>
+            <label>
+              <input type="radio" checked={license === "commercial"} onChange={() => setAll({ license: "commercial" })} /> Commercial
+            </label>
+            <label>
+              <input type="radio" checked={license === "editorial"} onChange={() => setAll({ license: "editorial" })} /> Editorial
+            </label>
+            {license === "editorial" && (
+              <>
+                <input aria-label="City for all files" placeholder="City" value={place.city} onChange={(e) => setAll({ place: { city: e.target.value } })} />
+                <input aria-label="Country for all files" placeholder="Country" value={place.country} onChange={(e) => setAll({ place: { country: e.target.value } })} />
+                <input aria-label="Date for all files" title="Leave empty to use the date from each file" type="date" value={place.date} onChange={(e) => setAll({ place: { date: e.target.value } })} />
+              </>
+            )}
+          </fieldset>
+        )}
+
+        {items.length > 0 && hasKey && (
+          <section className="ai">
+            <label className="field">
+              <span>
+                Notes for the AI <span className="hint">optional, any language</span>
+              </span>
+              <textarea
+                rows={2}
+                placeholder="Baltic Sea near Łeba, September, drone"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </label>
+            <fieldset className="quality" disabled={!!work}>
+              <legend>Quality</legend>
+              <label>
+                <input type="radio" checked={quality === "fast"} onChange={() => setQuality("fast")} /> Fast
+              </label>
+              <label>
+                <input type="radio" checked={quality === "precise"} onChange={() => setQuality("precise")} /> Precise
+                <span className="hint">20× the price</span>
+              </label>
+            </fieldset>
+          </section>
+        )}
+
+        {texts.length > 1 && <BulkKeywords disabled={!!work} onChange={changeKeywords} />}
+
+        <section className="list">
+          {items.map((item) => (
+            <Card key={item.id} item={item} shared={shared} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onDescribe={again} />
+          ))}
+        </section>
+      </main>
+
+      {!inHistory && (items.length > 0 || work || message) && (
+        <footer className="bar">
+          <div className="state" aria-live="polite">
+            {work ? (
+              <>
+                <span>
+                  {work.label}
+                  {work.total > 0 && `: ${work.done} of ${work.total}`}
+                </span>
+                <progress value={work.total ? work.done : undefined} max={work.total || undefined} />
+              </>
+            ) : message ? (
+              <>
+                <span className={message.error ? "error" : ""}>{message.text}</span>
+                {message.error && failed && (
+                  <button className="link" onClick={() => document.getElementById(`file-${failed.id}`)?.scrollIntoView({ block: "center" })}>
+                    Show
+                  </button>
+                )}
+              </>
+            ) : (
+              <span>
+                {files(items.length)}
+                {waiting.length > 0 && hasKey && `, about ${dollars(estimate(waiting.map((i) => i.kind), quality))} with AI`}
+              </span>
+            )}
+            {cost > 0 && <span className="hint">AI: {dollars(cost)}</span>}
+          </div>
+          {work ? (
+            work.total > 0 && <button onClick={() => (stop.current = true)}>Stop</button>
+          ) : (
+            <>
+              {saved && <button onClick={() => api.openFolder(output).catch((e) => setMessage({ text: String(e), error: true }))}>Open folder</button>}
+              {hasKey && !waiting.length && texts.length > 1 && <button onClick={() => setAgainOpen(true)}>Describe all again</button>}
+              {untouched.length > 0 && <button onClick={writeMyself}>Write myself</button>}
+              {waiting.length > 0 && (
+                <button
+                  className={untouched.length ? "primary" : ""}
+                  onClick={() => (hasKey ? describe(ids(waiting)) : setKeyOpen(true))}
+                >
+                  {hasKey ? `Describe ${files(waiting.length)} with AI` : "Use AI"}
+                </button>
+              )}
+              {unsaved.length > 0 && (
+                <button className={untouched.length ? "" : "primary"} onClick={() => askSave(ids(unsaved))}>Save {files(unsaved.length)}</button>
+              )}
+              {saved && !waiting.length && !unsaved.length && (
+                <button className="primary" onClick={goHome}>Tag another folder</button>
+              )}
+            </>
+          )}
+        </footer>
+      )}
+
+      {keyOpen && <KeyDialog hasKey={hasKey} onChange={setHasKey} onClose={() => setKeyOpen(false)} />}
+      {guideOpen && <Guide onClose={closeGuide} />}
+      {againOpen && (
+        <AgainDialog
+          count={texts.length}
+          price={dollars(estimate(texts.map((i) => i.kind), quality))}
+          onClose={() => setAgainOpen(false)}
+          onDescribe={() => describe(ids(texts))}
+        />
+      )}
+      {existing && (
+        <ReplaceDialog
+          found={existing.found.length}
+          rest={existing.ids.length - existing.found.length}
+          onClose={() => setExisting(null)}
+          onReplace={() => save(existing.ids)}
+          onSkip={() => save(existing.ids.filter((id) => !existing.found.includes(id)))}
+        />
+      )}
+    </>
+  );
+}
+
+function Home(props: { onPick: () => void; onOpen: (path: string) => void }) {
+  const recent = recentFolders();
+  return (
+    <section className="home">
+      <h2>Tag your stock photos and clips</h2>
+      <p>Titles, descriptions and keywords, saved inside copies of your files.</p>
+      <button className="primary big" onClick={props.onPick}>Choose folder</button>
+      <p className="hint">JPG, TIFF, MP4, MOV</p>
+      {recent.length > 0 && (
+        <div className="recent">
+          <h3>Recent folders</h3>
+          {recent.map((path) => (
+            <button key={path} title={path} onClick={() => props.onOpen(path)}>{path}</button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Folder(props: { label: string; path: string; onPick: () => void; disabled: boolean; children?: React.ReactNode }) {
+  return (
+    <div className="folder">
+      <span className="label">{props.label}</span>
+      <span className="path" title={props.path}>{props.path}</span>
+      <div className="buttons">
+        {props.children}
+        <button onClick={props.onPick} disabled={props.disabled}>Change</button>
+      </div>
+    </div>
+  );
+}
+
+function BulkKeywords(props: { disabled: boolean; onChange: (change: (text: string) => string) => void }) {
+  const [text, setText] = useState("");
+  const words = parseKeywords(text);
+  const apply = (change: (keywords: string) => string) => {
+    props.onChange(change);
+    setText("");
+  };
+  return (
+    <fieldset className="bulk" disabled={props.disabled}>
+      <label htmlFor="bulk">Keywords</label>
+      <input id="bulk" placeholder="boat, harbor" value={text} onChange={(e) => setText(e.target.value)} />
+      <button disabled={!words.length} onClick={() => apply((k) => addKeywords(k, words, LIMITS.keywords))}>Add to all</button>
+      <button disabled={!words.length} onClick={() => apply((k) => removeKeywords(k, words))}>Remove from all</button>
+    </fieldset>
+  );
+}
+
+function AgainDialog(props: { count: number; price: string; onClose: () => void; onDescribe: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  return (
+    <dialog ref={dialog} onClose={props.onClose}>
+      <h2>Describe {files(props.count)} again?</h2>
+      <p>New texts replace the current ones, including your edits. Estimated cost: {props.price}.</p>
+      <div className="actions">
+        <button className="quiet" onClick={props.onClose}>Cancel</button>
+        <button
+          className="primary"
+          onClick={() => {
+            props.onClose();
+            props.onDescribe();
+          }}
+        >
+          Describe again
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+function ReplaceDialog(props: { found: number; rest: number; onClose: () => void; onReplace: () => void; onSkip: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  const choose = (action: () => void) => () => {
+    props.onClose();
+    action();
+  };
+  return (
+    <dialog ref={dialog} onClose={props.onClose}>
+      <h2>Replace {files(props.found)}?</h2>
+      <p>The folder already has copies with the same names.</p>
+      <div className="actions">
+        <button className="quiet" onClick={props.onClose}>Cancel</button>
+        {props.rest > 0 && <button onClick={choose(props.onSkip)}>Save only new</button>}
+        <button className="primary" onClick={choose(props.onReplace)}>Replace</button>
+      </div>
+    </dialog>
+  );
+}

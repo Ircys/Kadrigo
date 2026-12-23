@@ -1,0 +1,55 @@
+import { useEffect, useRef, useState } from "react";
+
+const PAGES = [
+  {
+    title: "Pick a folder",
+    text: ["Choose the folder with your photos (JPG, TIFF) and clips (MP4, MOV). Subfolders are included."],
+  },
+  {
+    title: "Describe your files",
+    text: [
+      "With AI: add your Claude API key once, then click Describe. A note such as the place and date makes the results more accurate.",
+      "By hand: click Write myself and fill in the fields. It costs nothing and needs no key.",
+    ],
+  },
+  {
+    title: "Commercial or editorial",
+    text: [
+      "Commercial is for shots with no visible brands, and with a release for any recognizable person.",
+      "Editorial is for news, events, brands and people without a release. Add the city, country and date, and the app puts them in front of the description the way Shutterstock wants.",
+      "Adobe Stock takes only illustrative editorial, without recognizable people.",
+    ],
+  },
+  {
+    title: "Check the text",
+    text: ["Fix anything you like. The counters show the agency limits: 70 characters for a title, 200 for a description, 49 keywords.", "To add or remove a word in the whole folder, use the Keywords bar above the list."],
+  },
+  {
+    title: "Save",
+    text: [
+      "Tagged copies go to a new folder next to the old one, with “- tagged” in its name. The originals are not touched.",
+      "The same folder gets adobe-stock.csv and shutterstock.csv. Agencies read the texts from the files, and you can also upload the CSV if a field comes up empty.",
+      "History keeps every text you made, with a Copy button.",
+    ],
+  },
+];
+
+export function Guide({ onClose }: { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [page, setPage] = useState(0);
+  const last = page === PAGES.length - 1;
+  useEffect(() => dialog.current?.showModal(), []);
+
+  return (
+    <dialog ref={dialog} className="guide" onClose={onClose}>
+      <p className="hint">Step {page + 1} of {PAGES.length}</p>
+      <h2>{PAGES[page].title}</h2>
+      {PAGES[page].text.map((text) => <p key={text}>{text}</p>)}
+      <div className="actions">
+        {!last && <button className="quiet" onClick={onClose}>Skip</button>}
+        {page > 0 && <button onClick={() => setPage(page - 1)}>Back</button>}
+        <button autoFocus className="primary" onClick={() => (last ? onClose() : setPage(page + 1))}>{last ? "Got it" : "Next"}</button>
+      </div>
+    </dialog>
+  );
+}

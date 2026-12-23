@@ -1,0 +1,141 @@
+import { memo } from "react";
+import type { Categories } from "./api";
+import { isBlank, lacksOf, licenseOf, LIMITS, placeOf, prefixOf, type Draft, type Item, type Shared, type Status } from "./item";
+import { NOWHERE, type License, type Place } from "./license";
+import { details, parseKeywords, size } from "./text";
+
+const LABEL: Record<Status, string> = {
+  loading: "Loading…",
+  ready: "Not described yet",
+  describing: "Describing…",
+  described: "Ready to save",
+  saving: "Saving…",
+  saved: "Saved",
+  error: "Error",
+};
+
+type Props = {
+  item: Item;
+  hasKey: boolean;
+  busy: boolean;
+  shared: Shared;
+  categories: Categories;
+  onEdit: (id: number, draft: Draft) => void;
+  onSet: (id: number, change: Pick<Item, "license" | "place">) => void;
+  onDescribe: (id: number) => void;
+};
+
+export const Card = memo(function Card({ item, shared, categories, hasKey, busy, onEdit, onSet, onDescribe }: Props) {
+  const { draft, status } = item;
+  const locked = status === "describing" || status === "saving";
+  const lacks = draft && !isBlank(draft) && (status === "ready" || status === "described") ? lacksOf(item, shared) : [];
+  const editorial = licenseOf(item, shared) === "editorial";
+  const prefix = prefixOf(item, shared);
+  const place = placeOf(item, shared);
+  const setPlace = (change: Partial<Place>) => onSet(item.id, { place: { ...NOWHERE, ...item.place, ...change } });
+  const edit = (change: Partial<Draft>) => onEdit(item.id, { ...draft!, ...change });
+
+  return (
+    <article className="card" id={`file-${item.id}`}>
+      <div className="frame">{item.thumb && <img src={item.thumb} alt="" />}</div>
+      <div className="body">
+        <header>
+          <h3 title={item.name}>{item.name}</h3>
+          <span className={`status ${lacks.length ? "" : status}`}>
+            {lacks.length ? `Missing: ${lacks.join(", ")}` : LABEL[status]}
+          </span>
+        </header>
+        <p className="hint">
+          {item.kind === "photo" ? "Photo" : "Clip"} · {size(item.size)}
+          {item.info && ` · ${details(item.info, item.kind)}`}
+        </p>
+        {item.error && <p className="error" role="alert">{item.error}</p>}
+        {item.info && (
+          <fieldset className="license" disabled={locked || busy}>
+            <select
+              aria-label="License"
+              value={editorial ? "editorial" : "commercial"}
+              onChange={(e) => onSet(item.id, { license: e.target.value as License })}
+            >
+              <option value="commercial">Commercial</option>
+              <option value="editorial">Editorial</option>
+            </select>
+            {editorial && (
+              <>
+                <input aria-label="City" placeholder={shared.place.city || "City"} value={item.place?.city ?? ""} onChange={(e) => setPlace({ city: e.target.value })} />
+                <input aria-label="Country" placeholder={shared.place.country || "Country"} value={item.place?.country ?? ""} onChange={(e) => setPlace({ country: e.target.value })} />
+                <input aria-label="Date" type="date" value={place.date} onChange={(e) => setPlace({ date: e.target.value })} />
+              </>
+            )}
+          </fieldset>
+        )}
+        {draft && (
+          <fieldset disabled={locked}>
+            <Field label="Title" used={draft.title.length} max={LIMITS.title}>
+              <input value={draft.title} onChange={(e) => edit({ title: e.target.value })} />
+            </Field>
+            <Field label="Description" used={prefix.length + draft.description.length} max={LIMITS.description}>
+              {prefix && <span className="prefix">{prefix}</span>}
+              <textarea rows={2} value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
+            </Field>
+            <Field label="Keywords" used={parseKeywords(draft.keywords).length} max={LIMITS.keywords}>
+              <textarea rows={3} value={draft.keywords} onChange={(e) => edit({ keywords: e.target.value })} />
+            </Field>
+            <CategoryPicker draft={draft} adobe={categories.adobe} shutterstock={categories[item.kind]} onEdit={edit} />
+          </fieldset>
+        )}
+        {hasKey && !busy && item.info && draft && (
+          <button className="link" onClick={() => onDescribe(item.id)}>
+            {isBlank(draft) ? "Describe with AI" : "Describe again with AI"}
+          </button>
+        )}
+      </div>
+    </article>
+  );
+});
+
+function Field(props: { label: string; used: number; max: number; children: React.ReactNode }) {
+  const over = props.used > props.max;
+  return (
+    <label className="field">
+      <span>
+        {props.label}
+        <span className={over ? "over" : "hint"}>
+          {props.used} / {props.max}
+          {over && ", too long"}
+        </span>
+      </span>
+      {props.children}
+    </label>
+  );
+}
+
+type PickerProps = { draft: Draft; adobe: string[]; shutterstock: string[]; onEdit: (change: Partial<Draft>) => void };
+
+function CategoryPicker({ draft, adobe, shutterstock, onEdit }: PickerProps) {
+  const [first = "", second = ""] = draft.shutterstock;
+  const pick = (names: string[]) => onEdit({ shutterstock: [...new Set(names.filter(Boolean))] });
+  const options = shutterstock.map((name) => <option key={name}>{name}</option>);
+  return (
+    <div className="categories">
+      <label>
+        <span>Adobe Stock category</span>
+        <select value={draft.adobe ?? ""} onChange={(e) => onEdit({ adobe: Number(e.target.value) || null })}>
+          <option value="">None</option>
+          {adobe.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+        </select>
+      </label>
+      <label>
+        <span>Shutterstock categories</span>
+        <select value={first} onChange={(e) => pick([e.target.value, second])}>
+          <option value="">None</option>
+          {options}
+        </select>
+      </label>
+      <select aria-label="Second Shutterstock category" value={second} disabled={!first} onChange={(e) => pick([first, e.target.value])}>
+        <option value="">None</option>
+        {options}
+      </select>
+    </div>
+  );
+}

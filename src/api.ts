@@ -1,0 +1,47 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import type { License } from "./license";
+
+export type Kind = "photo" | "video";
+export type Quality = "fast" | "precise";
+export type Meta = { title: string; description: string; keywords: string[] };
+export type Info = { width: number; height: number; duration: number; fps: number; date: string | null };
+/** `adobe` is a category number, counted from 1. `shutterstock` holds up to two names. */
+export type Picked = { adobe: number | null; shutterstock: string[] };
+export type Entry = Meta & Picked & { dateline: string; license: License; city: string; country: string; date: string };
+export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null };
+export type ScanItem = { id: number; name: string; kind: Kind; size: number; past?: PastEntry | null };
+export type Categories = { adobe: string[]; photo: string[]; video: string[] };
+export type AiError = { message: string; fatal: boolean };
+
+export const api = {
+  scan: (source: string, output: string) => invoke<ScanItem[]>("scan_folder", { source, output }),
+  preview: (id: number) => invoke<{ info: Info; thumb: string }>("make_preview", { id }),
+  describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null) =>
+    invoke<{ meta: Meta; cost: number } & Picked>("describe", { id, quality, note, editorial }),
+  prepareSave: (ids: number[], output: string) => invoke<number[]>("prepare_save", { ids, output }),
+  save: (id: number, output: string, entry: Entry) => invoke<Entry>("save_file", { id, output, entry }),
+  remember: (id: number, entry: Entry) => invoke<void>("remember", { id, entry }),
+  writeCsv: (output: string) => invoke<void>("write_csv", { output }),
+  history: (search: string, limit: number, offset: number) =>
+    invoke<(PastEntry & { thumb: string })[]>("history", { search, limit, offset }),
+  deletePast: (id: number) => invoke<void>("delete_past", { id }),
+  copy: (text: string) => invoke<void>("copy_text", { text }),
+  categories: () => invoke<Categories>("categories"),
+  hasKey: () => invoke<boolean>("has_key"),
+  saveKey: (key: string) => invoke<void>("save_key", { key }),
+  deleteKey: () => invoke<void>("delete_key"),
+  openConsole: () => invoke<void>("open_console"),
+  openFolder: (path: string) => invoke<void>("open_folder", { path }),
+  pickFolder: (title: string, defaultPath?: string) =>
+    open({ directory: true, title, defaultPath: defaultPath || undefined }),
+};
+
+/** Runs tasks a few at a time; `stop` ends the run before the next task. */
+export async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void>, stop: () => boolean) {
+  const queue = [...items];
+  const worker = async () => {
+    while (queue.length > 0 && !stop()) await work(queue.shift()!);
+  };
+  await Promise.all(Array.from({ length: size }, worker));
+}
