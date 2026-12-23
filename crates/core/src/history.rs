@@ -1,0 +1,311 @@
+//! Everything the app has ever described, kept in one SQLite file.
+//!
+//! The history fills the fields in when a folder is opened again, feeds the CSV
+//! files and lets people copy a text by hand months later.
+
+use crate::meta::Metadata;
+use crate::scan::Kind;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum License {
+    #[default]
+    Commercial,
+    Editorial,
+}
+
+/// The texts of one file together with everything agencies ask for.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    #[serde(default)]
+    pub id: i64,
+    /// Path relative to the folder with originals.
+    #[serde(default)]
+    pub name: String,
+    #[serde(flatten)]
+    pub meta: Metadata,
+    /// Place and date in front of an editorial description, empty for commercial files.
+    pub dateline: String,
+    pub license: License,
+    pub city: String,
+    pub country: String,
+    pub date: String,
+    /// Adobe Stock category number.
+    pub adobe: Option<u8>,
+    pub shutterstock: Vec<String>,
+    /// Seconds since 1970.
+    #[serde(default)]
+    pub updated: i64,
+    /// The finished copy. `None` also when the texts changed after saving.
+    #[serde(default)]
+    pub saved: Option<PathBuf>,
+}
+
+impl Entry {
+    pub fn file_name(&self) -> &str {
+        self.name.rsplit(['/', '\\']).next().unwrap_or(&self.name)
+    }
+
+    pub fn full_description(&self) -> String {
+        format!("{}{}", self.dateline, self.meta.description)
+    }
+}
+
+/// The original file an entry belongs to. Path and size together identify it.
+pub struct Original<'a> {
+    pub path: &'a Path,
+    pub size: u64,
+    pub name: &'a str,
+    pub kind: Kind,
+    pub thumb: &'a [u8],
+}
+
+pub struct History(Mutex<Connection>);
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS entries (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    thumb BLOB NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    keywords TEXT NOT NULL,
+    dateline TEXT NOT NULL,
+    license TEXT NOT NULL,
+    city TEXT NOT NULL,
+    country TEXT NOT NULL,
+    date TEXT NOT NULL,
+    adobe INTEGER,
+    shutterstock TEXT NOT NULL,
+    updated INTEGER NOT NULL,
+    copy TEXT,
+    fresh INTEGER NOT NULL,
+    UNIQUE (path, size)
+);
+CREATE INDEX IF NOT EXISTS entries_updated ON entries (updated DESC);
+PRAGMA user_version = 1;";
+
+const COLUMNS: &str = "id, name, title, description, keywords, dateline, license, city, country, date, adobe, \
+                       shutterstock, updated, copy, fresh";
+
+impl History {
+    /// A damaged file is set aside so that the app still starts.
+    pub fn open(path: &Path) -> Self {
+        let connect = || -> rusqlite::Result<Connection> {
+            if let Some(folder) = path.parent() {
+                let _ = std::fs::create_dir_all(folder);
+            }
+            let db = Connection::open(path)?;
+            db.execute_batch(SCHEMA)?;
+            Ok(db)
+        };
+        let db = connect().or_else(|_| {
+            let _ = std::fs::rename(path, path.with_extension("damaged.db"));
+            connect()
+        });
+        let db = db.unwrap_or_else(|_| {
+            let db = Connection::open_in_memory().expect("SQLite in memory");
+            db.execute_batch(SCHEMA).expect("history schema");
+            db
+        });
+        Self(Mutex::new(db))
+    }
+
+    fn db(&self) -> MutexGuard<'_, Connection> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Adds or replaces the texts of a file. `copy` is the finished file, if it was just saved.
+    pub fn record(&self, original: &Original, entry: &Entry, copy: Option<&Path>) -> Result<(), String> {
+        self.db()
+            .execute(
+                "INSERT INTO entries (path, size, name, kind, thumb, title, description, keywords, dateline, license,
+                                      city, country, date, adobe, shutterstock, updated, copy, fresh)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17 IS NOT NULL)
+                 ON CONFLICT (path, size) DO UPDATE SET
+                     name = excluded.name, thumb = excluded.thumb, title = excluded.title,
+                     description = excluded.description, keywords = excluded.keywords, dateline = excluded.dateline,
+                     license = excluded.license, city = excluded.city, country = excluded.country,
+                     date = excluded.date, adobe = excluded.adobe, shutterstock = excluded.shutterstock,
+                     updated = excluded.updated, copy = coalesce(excluded.copy, copy), fresh = excluded.fresh",
+                params![
+                    original.path.to_string_lossy(),
+                    original.size as i64,
+                    original.name,
+                    if original.kind == Kind::Photo { "photo" } else { "video" },
+                    original.thumb,
+                    entry.meta.title,
+                    entry.meta.description,
+                    entry.meta.keywords.join(", "),
+                    entry.dateline,
+                    if entry.license == License::Editorial { "editorial" } else { "commercial" },
+                    entry.city,
+                    entry.country,
+                    entry.date,
+                    entry.adobe,
+                    entry.shutterstock.join(","),
+                    now(),
+                    copy.map(Path::to_string_lossy),
+                ],
+            )
+            .map(|_| ())
+            .map_err(|e| format!("Could not update the history: {e}"))
+    }
+
+    pub fn find(&self, path: &Path, size: u64) -> Option<Entry> {
+        self.db()
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM entries WHERE path = ?1 AND size = ?2"),
+                params![path.to_string_lossy(), size as i64],
+                read,
+            )
+            .optional()
+            .ok()?
+    }
+
+    /// Newest first, with thumbnails. `search` looks in names and texts.
+    pub fn page(&self, search: &str, limit: usize, offset: usize) -> Result<Vec<(Entry, Vec<u8>)>, String> {
+        let escaped = search.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        let list = || {
+            let db = self.db();
+            let mut query = db.prepare(&format!(
+                "SELECT {COLUMNS}, thumb FROM entries
+                 WHERE name || ' ' || title || ' ' || dateline || description || ' ' || keywords LIKE ?1 ESCAPE '\\'
+                 ORDER BY updated DESC, id DESC LIMIT ?2 OFFSET ?3"
+            ))?;
+            let rows = query.query_map(params![format!("%{escaped}%"), limit as i64, offset as i64], |row| {
+                Ok((read(row)?, row.get("thumb")?))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        };
+        list().map_err(|e| format!("Could not read the history: {e}"))
+    }
+
+    pub fn delete(&self, id: i64) -> Result<(), String> {
+        let deleted = self.db().execute("DELETE FROM entries WHERE id = ?1", [id]);
+        deleted.map(|_| ()).map_err(|e| format!("Could not update the history: {e}"))
+    }
+
+    /// Entries whose finished copy is still in `output`, sorted by name.
+    pub fn saved_in(&self, output: &Path) -> Result<Vec<Entry>, String> {
+        let list = || {
+            let db = self.db();
+            let mut query = db.prepare(&format!("SELECT {COLUMNS} FROM entries WHERE copy IS NOT NULL ORDER BY name"))?;
+            let rows = query.query_map([], |row| Ok((read(row)?, PathBuf::from(row.get::<_, String>("copy")?))))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        };
+        let all = list().map_err(|e| format!("Could not read the history: {e}"))?;
+        Ok(all.into_iter().filter(|(_, copy)| copy.starts_with(output) && copy.is_file()).map(|(entry, _)| entry).collect())
+    }
+}
+
+fn read(row: &Row) -> rusqlite::Result<Entry> {
+    let list = |text: String| -> Vec<String> {
+        text.split(',').map(str::trim).filter(|word| !word.is_empty()).map(String::from).collect()
+    };
+    let copy: Option<String> = row.get("copy")?;
+    let fresh: bool = row.get("fresh")?;
+    Ok(Entry {
+        id: row.get("id")?,
+        name: row.get("name")?,
+        meta: Metadata {
+            title: row.get("title")?,
+            description: row.get("description")?,
+            keywords: list(row.get("keywords")?),
+        },
+        dateline: row.get("dateline")?,
+        license: if row.get::<_, String>("license")? == "editorial" { License::Editorial } else { License::Commercial },
+        city: row.get("city")?,
+        country: row.get("country")?,
+        date: row.get("date")?,
+        adobe: row.get("adobe")?,
+        shutterstock: list(row.get("shutterstock")?),
+        updated: row.get("updated")?,
+        saved: copy.filter(|_| fresh).map(PathBuf::from),
+    })
+}
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn original<'a>(path: &'a Path, name: &'a str) -> Original<'a> {
+        Original { path, size: 10, name, kind: Kind::Photo, thumb: b"jpeg" }
+    }
+
+    fn entry(title: &str) -> Entry {
+        let keywords = vec!["sea".into(), "blue sky".into()];
+        let meta = Metadata { title: title.into(), description: "100% calm sea.".into(), keywords };
+        let shutterstock = vec!["Nature".into(), "Parks/Outdoor".into()];
+        Entry { meta, adobe: Some(11), shutterstock, ..Entry::default() }
+    }
+
+    #[test]
+    fn remembers_edits_and_finished_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("deep/history.db");
+        let (source, output) = (Path::new("/in/Żuk.jpg"), dir.path().join("out"));
+        std::fs::create_dir(&output).unwrap();
+        let copy = output.join("Żuk.jpg");
+        std::fs::write(&copy, "x").unwrap();
+
+        let history = History::open(&file);
+        history.record(&original(source, "Żuk.jpg"), &entry("First"), None).unwrap();
+        history.record(&original(source, "Żuk.jpg"), &entry("Second"), Some(&copy)).unwrap();
+        drop(history);
+
+        let history = History::open(&file);
+        let found = history.find(source, 10).unwrap();
+        assert_eq!((found.meta.clone(), found.adobe, &found.shutterstock), (entry("Second").meta, Some(11), &entry("").shutterstock));
+        assert_eq!(found.saved.as_deref(), Some(copy.as_path()));
+        assert!(history.find(source, 11).is_none(), "another size means another file");
+        assert_eq!(history.saved_in(&output).unwrap().len(), 1);
+        assert!(history.saved_in(Path::new("/elsewhere")).unwrap().is_empty());
+
+        history.record(&original(source, "Żuk.jpg"), &entry("Third"), None).unwrap();
+        assert_eq!(history.find(source, 10).unwrap().saved, None, "edited after saving");
+        assert_eq!(history.saved_in(&output).unwrap()[0].meta.title, "Third");
+        std::fs::remove_file(&copy).unwrap();
+        assert!(history.saved_in(&output).unwrap().is_empty());
+    }
+
+    #[test]
+    fn searches_pages_and_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History::open(&dir.path().join("history.db"));
+        for i in 0..5 {
+            let name = format!("{i}.jpg");
+            history.record(&original(Path::new(&name), &name), &entry(&format!("Title {i}")), None).unwrap();
+        }
+        let page = history.page("", 2, 2).unwrap();
+        assert_eq!(page.iter().map(|(e, _)| e.name.as_str()).collect::<Vec<_>>(), ["2.jpg", "1.jpg"]);
+        assert_eq!(page[0].1, b"jpeg");
+        assert_eq!(history.page("title 3", 9, 0).unwrap().len(), 1);
+        assert_eq!(history.page("100%", 9, 0).unwrap().len(), 5);
+        assert_eq!(history.page("1%calm", 9, 0).unwrap().len(), 0);
+        history.delete(page[0].0.id).unwrap();
+        assert_eq!(history.page("", 9, 0).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn damaged_file_does_not_stop_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("history.db");
+        std::fs::write(&file, "this is not a database, just some text that is long enough").unwrap();
+        let history = History::open(&file);
+        history.record(&original(Path::new("a"), "a"), &entry("A"), None).unwrap();
+        assert!(dir.path().join("history.damaged.db").exists());
+    }
+}

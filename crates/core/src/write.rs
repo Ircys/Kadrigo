@@ -1,0 +1,176 @@
+//! Writes metadata into a copy of the file and checks the result.
+
+use crate::fragments;
+use crate::meta::Metadata;
+use crate::scan::{Kind, MediaFile};
+use crate::tools::Tools;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Checks the output folder before a batch starts.
+pub fn check_output(source: &Path, output: &Path, needed: u64) -> Result<(), String> {
+    fs::create_dir_all(output).map_err(|e| format!("Could not create the folder for finished files: {e}"))?;
+    let same = match (source.canonicalize(), output.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => source == output,
+    };
+    if same {
+        return Err("The folder for finished files must be different from the folder with originals.".into());
+    }
+    let free = fs4::available_space(output).unwrap_or(u64::MAX);
+    // 5% extra for metadata and temporary files.
+    if free < needed + needed / 20 {
+        return Err(format!(
+            "Not enough disk space: {} needed, {} free.",
+            gigabytes(needed + needed / 20),
+            gigabytes(free)
+        ));
+    }
+    Ok(())
+}
+
+fn gigabytes(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / 1e9)
+}
+
+/// Copies the file to `output`, adds the metadata to the copy and checks the result.
+/// Only a checked file appears under the final name.
+pub fn write(tools: &Tools, file: &MediaFile, output: &Path, meta: &Metadata) -> Result<PathBuf, String> {
+    let target = output.join(&file.rel);
+    if same_file(&file.path, &target) {
+        return Err("The finished file would replace the original, so it was not saved.".into());
+    }
+    let folder = target.parent().ok_or("Invalid file path.")?;
+    fs::create_dir_all(folder).map_err(|e| format!("Could not create the folder: {e}"))?;
+
+    let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let partial = folder.join(format!(".saving-{name}"));
+    let result = write_partial(tools, file, &partial, meta).and_then(|()| {
+        fs::rename(&partial, &target).map_err(|e| format!("Could not save the finished file: {e}"))
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    result.map(|()| target)
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+fn write_partial(tools: &Tools, file: &MediaFile, partial: &Path, meta: &Metadata) -> Result<(), String> {
+    let fragmented = file.kind == Kind::Video && fragments::has_fragments(&file.path);
+    if fragmented {
+        fragments::repack(tools, &file.path, partial)?;
+    } else {
+        fs::copy(&file.path, partial).map_err(|e| format!("Could not copy the file: {e}"))?;
+        make_writable(partial)?;
+    }
+
+    let mut args = write_args(file.kind, meta);
+    args.push(partial.to_string_lossy().into_owned());
+    tools.exiftool(&args)?;
+
+    let saved = read(tools, partial)?;
+    if saved != *meta {
+        return Err("The check after saving failed: the metadata in the file differs from what you entered.".into());
+    }
+    let hash = if fragmented { fragments::stream_hash } else { image_hash };
+    if hash(tools, &file.path)? != hash(tools, partial)? {
+        return Err("The check after saving failed: the picture in the copy differs from the original.".into());
+    }
+    Ok(())
+}
+
+/// A copy of a read-only file (from a memory card, for example) is read-only too.
+#[allow(clippy::permissions_set_readonly_false)]
+fn make_writable(path: &Path) -> Result<(), String> {
+    let mut permissions = fs::metadata(path).map_err(|e| e.to_string())?.permissions();
+    if permissions.readonly() {
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn write_args(kind: Kind, meta: &Metadata) -> Vec<String> {
+    // -m: a title of 70 characters is fine for Adobe, although IPTC recommends 64.
+    let mut args = ["-overwrite_original", "-P", "-m"].map(String::from).to_vec();
+    if kind == Kind::Photo {
+        args.push("-codedcharacterset=UTF8".into());
+    }
+    let mut set = |tag: &str, value: &str| args.push(format!("-{tag}={value}"));
+
+    set("XMP-dc:Title", &meta.title);
+    set("XMP-photoshop:Headline", &meta.title);
+    set("XMP-dc:Description", &meta.description);
+    for keyword in &meta.keywords {
+        set("XMP-dc:Subject", keyword);
+    }
+    match kind {
+        Kind::Photo => {
+            set("IPTC:ObjectName", &meta.title);
+            set("IPTC:Headline", &meta.title);
+            set("IPTC:Caption-Abstract", &meta.description);
+            for keyword in &meta.keywords {
+                set("IPTC:Keywords", keyword);
+            }
+            set("IFD0:ImageDescription", &meta.description);
+            set("IPTCDigest", "new");
+            // Windows Explorer fields: old texts by someone else must not stay in the file.
+            for tag in ["XPTitle", "XPSubject", "XPKeywords", "XPComment"] {
+                set(&format!("IFD0:{tag}"), "");
+            }
+        }
+        Kind::Video => {
+            let joined = meta.keywords.join(", ");
+            set("ItemList:Title", &meta.title);
+            set("ItemList:Description", &meta.description);
+            set("ItemList:Keyword", &joined);
+            // Windows Properties show the description under Comments and the keywords under Tags.
+            set("ItemList:Comment", &meta.description);
+            for keyword in &meta.keywords {
+                set("Microsoft:Category", keyword);
+            }
+            // When Keys has the same field too, Windows shows neither.
+            // The rest are older fields left by phones and older programs.
+            for group in ["Keys", "UserData"] {
+                for tag in ["Title", "Description", "Keywords", "Comment"] {
+                    set(&format!("{group}:{tag}"), "");
+                }
+            }
+        }
+    }
+    args
+}
+
+/// Reads the texts from a file (from XMP, which photos and clips share).
+pub fn read(tools: &Tools, path: &Path) -> Result<Metadata, String> {
+    let mut args: Vec<String> =
+        ["-j", "-struct", "-XMP-dc:Title", "-XMP-dc:Description", "-XMP-dc:Subject"].map(String::from).to_vec();
+    args.push(path.to_string_lossy().into_owned());
+    let json: serde_json::Value =
+        serde_json::from_str(&tools.exiftool(&args)?).map_err(|e| format!("ExifTool: {e}"))?;
+    // ExifTool returns a keyword made of digits, such as "2026", as a number.
+    let text = |v: &serde_json::Value| match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    };
+    let tags = &json[0];
+    let keywords = match &tags["Subject"] {
+        serde_json::Value::Array(list) => list.iter().map(text).collect(),
+        serde_json::Value::Null => vec![],
+        one => vec![text(one)],
+    };
+    Ok(Metadata { title: text(&tags["Title"]), description: text(&tags["Description"]), keywords })
+}
+
+/// Checksum of the picture and sound only, without metadata.
+fn image_hash(tools: &Tools, path: &Path) -> Result<String, String> {
+    let hash = tools.exiftool(&["-s3".into(), "-ImageDataHash".into(), path.to_string_lossy().into_owned()])?;
+    match hash.trim() {
+        "" => Err("Could not verify the picture in this file.".into()),
+        hash => Ok(hash.to_string()),
+    }
+}

@@ -1,0 +1,148 @@
+//! Writes to real files. Needs ffmpeg and exiftool in the system. The texts and names
+//! use Polish letters on purpose: they are what usually breaks.
+#![cfg(not(windows))]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use kadrigo_core::meta::Metadata;
+use kadrigo_core::scan::{self, MediaFile};
+use kadrigo_core::{preview, tools::Tools, write};
+
+fn sh(program: &str, args: &[&str], path: &Path) {
+    let done = Command::new(program).args(args).arg(path).status().unwrap();
+    assert!(done.success(), "{program} {args:?}");
+}
+
+fn tools() -> Tools {
+    Tools::locate(Path::new("."))
+}
+
+fn meta() -> Metadata {
+    Metadata {
+        title: "Nowy tytuł".into(),
+        description: "Nowy opis, z „cudzysłowem” i znakiem = w środku".into(),
+        keywords: vec!["morze".into(), "2026".into(), "żółty liść".into()],
+    }
+}
+
+struct Setup {
+    dir: tempfile::TempDir,
+    file: MediaFile,
+}
+
+impl Setup {
+    /// A test file with someone else's texts in every field that agencies read.
+    fn new(name: &str, lavfi: &[&str], foreign: &[&str]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Źródło");
+        fs::create_dir(&source).unwrap();
+        let path = source.join(name);
+        let input = ["-v", "error", "-f", "lavfi", "-i"];
+        sh("ffmpeg", &[&input[..], lavfi].concat(), &path);
+        if !foreign.is_empty() {
+            sh("exiftool", &[&["-q", "-overwrite_original"][..], foreign].concat(), &path);
+        }
+        let file = scan::scan(&source, None).unwrap().remove(0);
+        Self { dir, file }
+    }
+
+    fn output(&self) -> PathBuf {
+        self.dir.path().join("done")
+    }
+}
+
+fn no_foreign_text(path: &Path) {
+    let out = Command::new("exiftool").args(["-a", "-G1", "-s"]).arg(path).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(!text.contains("FOREIGN"), "foreign text is still there:\n{text}");
+}
+
+#[test]
+fn photo_with_foreign_metadata() {
+    let s = Setup::new(
+        "zdjęcie 50%d.jpg",
+        &["testsrc2=s=640x480", "-frames:v", "1", "-update", "1"],
+        &[
+            "-XMP-dc:Title=FOREIGN", "-XMP-dc:Title-de=FOREIGN", "-XMP-dc:Description-de=FOREIGN", "-XMP-dc:Subject=FOREIGN",
+            "-IPTC:Keywords=FOREIGN", "-IPTC:ObjectName=FOREIGN", "-IPTC:Caption-Abstract=FOREIGN", "-XPTitle=FOREIGN",
+            "-XPKeywords=FOREIGN", "-XPComment=FOREIGN", "-ImageDescription=FOREIGN", "-Artist=Autor", "-Make=Aparat",
+        ],
+    );
+    let before = fs::read(&s.file.path).unwrap();
+    let saved = write::write(&tools(), &s.file, &s.output(), &meta()).unwrap();
+    assert_eq!(write::read(&tools(), &saved).unwrap(), meta());
+    no_foreign_text(&saved);
+    assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
+    assert_eq!(fs::read_dir(s.output()).unwrap().count(), 1, "a temporary file is left");
+}
+
+#[test]
+fn video_with_foreign_metadata() {
+    let s = Setup::new(
+        "klip.mp4",
+        &["testsrc2=s=640x480:d=2", "-pix_fmt", "yuv420p"],
+        &[
+            "-XMP-dc:Title=FOREIGN", "-XMP-dc:Subject=FOREIGN", "-ItemList:Title=FOREIGN", "-ItemList:Description=FOREIGN",
+            "-ItemList:Comment=FOREIGN", "-Keys:Title=FOREIGN", "-Keys:Keywords=FOREIGN", "-UserData:Title=FOREIGN",
+        ],
+    );
+    let before = fs::read(&s.file.path).unwrap();
+    let saved = write::write(&tools(), &s.file, &s.output(), &meta()).unwrap();
+    assert_eq!(write::read(&tools(), &saved).unwrap(), meta());
+    no_foreign_text(&saved);
+    assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
+
+    // Tagging a finished file again replaces the keywords instead of adding to them.
+    let source = s.output();
+    let again = scan::scan(&source, None).unwrap().remove(0);
+    let saved = write::write(&tools(), &again, &s.dir.path().join("drugie"), &meta()).unwrap();
+    let out = Command::new("exiftool").args(["-s3", "-Microsoft:Category", "-Keys:all"]).arg(&saved).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "morze, 2026, żółty liść");
+}
+
+/// ExifTool shows such a file as "0 s" and refuses to write to it.
+#[test]
+fn fragmented_video() {
+    let s = Setup::new(
+        "kawałki.mp4",
+        &[
+            "testsrc2=s=640x480:r=30:d=4", "-f", "lavfi", "-i", "sine=d=4", "-pix_fmt", "yuv420p", "-g", "30",
+            "-metadata", "title=FOREIGN", "-metadata", "comment=FOREIGN",
+            "-movflags", "+frag_keyframe+empty_moov+default_base_moof",
+        ],
+        &[],
+    );
+    let before = fs::read(&s.file.path).unwrap();
+    let made = preview::make(&tools(), &s.file, &s.dir.path().join("work")).unwrap();
+    assert!((made.info.duration - 4.0).abs() < 0.1, "{:?}", made.info);
+    assert_eq!((made.info.fps, made.frames.len()), (30.0, 6));
+    let saved = write::write(&tools(), &s.file, &s.output(), &meta()).unwrap();
+    assert_eq!(write::read(&tools(), &saved).unwrap(), meta());
+    no_foreign_text(&saved);
+    assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
+}
+
+#[test]
+fn previews_are_small_rotated_and_private() {
+    let s = Setup::new(
+        "pion.jpg",
+        &["testsrc2=s=3840x2160", "-frames:v", "1", "-update", "1"],
+        &["-n", "-Orientation=6", "-GPSLatitude=52", "-GPSLatitudeRef=N"],
+    );
+    let made = preview::make(&tools(), &s.file, &s.dir.path().join("work")).unwrap();
+    let out = s.dir.path().join("p.jpg");
+    fs::write(&out, &made.frames[0].jpeg).unwrap();
+    let text = Command::new("exiftool").args(["-s", "-G1"]).arg(&out).output().unwrap();
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    assert!(text.contains("576x1024"), "{text}");
+    assert!(!text.contains("GPS"), "{text}");
+}
+
+#[test]
+fn never_writes_over_the_original() {
+    let s = Setup::new("a.jpg", &["testsrc2=s=320x240", "-frames:v", "1", "-update", "1"], &["-Artist=x"]);
+    let source = s.file.path.parent().unwrap();
+    assert!(write::check_output(source, source, 1).is_err());
+    assert!(write::write(&tools(), &s.file, source, &meta()).is_err());
+}

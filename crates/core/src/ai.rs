@@ -1,0 +1,307 @@
+//! Describes the previews with Claude, using the user's own API key.
+
+use crate::agency;
+use crate::meta::{MAX_DESCRIPTION, Metadata};
+use crate::preview::Preview;
+use crate::scan::{Kind, MediaFile};
+use anthropic::types::messages::{
+    Base64ImageSourceMediaType, ContentBlockParam, EffortLevel, ImageBlockParam, MessageCreateParams, MessageParam,
+    OutputConfig, StopReason,
+};
+use anthropic::{ApiErrorKind, CallError, Client};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Quality {
+    Fast,
+    Precise,
+}
+
+impl Quality {
+    pub fn model(self) -> &'static str {
+        match self {
+            Quality::Fast => "claude-haiku-5-5",
+            Quality::Precise => "claude-sonnet-5-6",
+        }
+    }
+
+    /// Dollars per million input and output tokens, prices from December 2026.
+    fn price(self) -> (f64, f64) {
+        match self {
+            Quality::Fast => (0.10, 0.50),
+            Quality::Precise => (2.0, 10.0),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct Answer {
+    /// Short, specific title in English, at most 60 characters, complete on its own.
+    title: String,
+    /// Complete factual sentences in English, within the length given in the instructions.
+    description: String,
+    /// 30 to 45 English keywords, most important first.
+    keywords: Vec<String>,
+    /// One name from the Adobe Stock category list.
+    adobe_category: String,
+    /// One or two names from the Shutterstock category list, best match first.
+    shutterstock_categories: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Described {
+    pub meta: Metadata,
+    /// Adobe Stock category number.
+    pub adobe: Option<u8>,
+    pub shutterstock: Vec<String>,
+    /// Price of the request in dollars.
+    pub cost: f64,
+}
+
+/// `fatal` means that the next files would fail too.
+#[derive(Clone, Debug, Serialize)]
+pub struct AiError {
+    pub message: String,
+    pub fatal: bool,
+}
+
+/// An editorial description starts with the place and date, for example
+/// `KRAKOW, POLAND – DECEMBER 23, 2026: `. The app adds them, not the AI.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Editorial {
+    /// Empty until the user enters both the place and the date.
+    pub dateline: String,
+}
+
+impl Editorial {
+    /// How many characters are left for the description itself.
+    fn room(&self) -> usize {
+        let used = self.dateline.chars().count();
+        MAX_DESCRIPTION.saturating_sub(if used == 0 { TYPICAL_DATELINE } else { used }).max(60)
+    }
+}
+
+const TYPICAL_DATELINE: usize = 45;
+
+const BASE: &str = "You write metadata for stock photo and video agencies such as Adobe Stock and Shutterstock. \
+You receive a downscaled photo, or frames from one video clip in chronological order.
+
+Write everything in English.
+- title: what a buyer would search for, natural phrase in sentence case (capitalize only the first word and proper names), at most 60 characters, no commas, no trailing period. It must read as finished: drop the least important detail rather than run long.
+- keywords: 30 to 45 single words or short phrases, most important first, because agencies weigh the first ten most. Cover subject, action, setting and concepts. Every keyword must be something a buyer would type to find this exact shot: leave out vague words such as light, mood or human. No duplicates, no singular and plural of the same word, no commas inside a keyword. Never use suggestive words about people, such as flirting or seductive.
+- description: complete factual sentences. For a clip, also name the action. Mention camera movement only when the framing clearly changes from frame to frame. Never mention the clip length, technical data or a static camera. Write plainly, like a photographer captioning their own work: no filler such as \"creating a calm mood\", \"evoking\", \"capturing the essence\" or \"the scene\".
+
+These rules apply to the title, the description and every keyword. Describe only what is visible or stated in the photographer's note. Do not guess species, city, country or landmark: use the general term when unsure, for example sea turtle, not green turtle. Write sunset, sunrise or golden hour only when the sun, the sky or the light clearly shows it, not only because the light is warm. Write slow motion, time lapse or close up only when it is certain. Do not state a person's religion, nationality or occupation unless the note says so: describe their visible clothing, markings and accessories instead. Never use camera models or the words photo, image, footage and video.
+
+Categories: pick exactly one Adobe Stock category and one or two Shutterstock categories, spelled exactly as on the lists.";
+
+const COMMERCIAL: &str = "These files are for commercial use.
+- description length: one or two sentences, 100 to 170 characters in total. Text over 200 characters is cut off. Name the subject, setting and light.
+- Never use brand names, trademarks or names of real people.";
+
+fn editorial_rules(editorial: &Editorial) -> String {
+    let room = editorial.room();
+    let mut rules = format!(
+        "These files are for editorial use, to illustrate news and real events.
+- description length: one sentence in the active present tense, at most {room} characters. Longer text is cut off. Say who or what is shown and what is happening. State facts only, without opinions, mood or praise.
+- The app puts the place and date in front of the description, so do not repeat them there.
+- Name a brand, building, event or person only when it is clearly legible in the picture or stated in the note."
+    );
+    if !editorial.dateline.is_empty() {
+        rules.push_str(&format!(
+            "\n- Place and date given by the photographer: {}. Use the city and country in the keywords, and in the title when they fit.",
+            editorial.dateline.trim_end_matches([':', ' '])
+        ));
+    }
+    rules
+}
+
+pub fn client(key: &str) -> Result<Client, AiError> {
+    Client::new(key.trim()).map_err(|_| AiError { message: "The API key has an invalid format.".into(), fatal: true })
+}
+
+/// The smallest possible request: checks the key and the account balance.
+pub async fn check_key(client: &Client) -> Result<(), AiError> {
+    let params = MessageCreateParams::new(Quality::Fast.model(), [MessageParam::user("Reply with: ok")], 256);
+    client.messages().create(params).await.map(|_| ()).map_err(explain)
+}
+
+pub async fn describe(
+    client: &Client,
+    quality: Quality,
+    file: &MediaFile,
+    preview: &Preview,
+    note: &str,
+    editorial: Option<&Editorial>,
+) -> Result<Described, AiError> {
+    let reply = client.messages().parse::<Answer>(request(quality, file, preview, note, editorial)).await.map_err(explain)?;
+    let (input, output) = quality.price();
+    let usage = &reply.message.usage;
+    let cost = (usage.input_tokens as f64 * input + usage.output_tokens as f64 * output) / 1e6;
+
+    let one = |message: &str| AiError { message: message.into(), fatal: false };
+    if reply.message.stop_reason == Some(StopReason::Refusal) {
+        return Err(one("The AI declined to describe this file. Skip it or process it separately."));
+    }
+    if reply.message.stop_reason != Some(StopReason::EndTurn) {
+        return Err(one("The AI answer was cut off. Try again."));
+    }
+    let answer = reply.parsed_output.map_err(|_| one("The AI answered in the wrong format. Try again."))?;
+    let meta = Metadata { title: answer.title, description: answer.description, keywords: answer.keywords }
+        .cleaned_to(editorial.map_or(MAX_DESCRIPTION, Editorial::room));
+    let adobe = agency::adobe_number(&answer.adobe_category);
+    let shutterstock = agency::shutterstock_known(&answer.shutterstock_categories, file.kind);
+    if meta.problem().is_some() {
+        return Err(one("The AI returned incomplete metadata. Try again."));
+    }
+    Ok(Described { meta, adobe, shutterstock, cost })
+}
+
+fn request(
+    quality: Quality,
+    file: &MediaFile,
+    preview: &Preview,
+    note: &str,
+    editorial: Option<&Editorial>,
+) -> MessageCreateParams {
+    let mut content: Vec<ContentBlockParam> = Vec::new();
+    for frame in &preview.frames {
+        if file.kind == Kind::Video {
+            content.push(ContentBlockParam::text(format!("Frame at {:.1} s:", frame.at)));
+        }
+        content.push(ImageBlockParam::from_bytes(frame.jpeg.clone(), Base64ImageSourceMediaType::Jpeg).into());
+    }
+    let info = &preview.info;
+    let mut text = match file.kind {
+        Kind::Photo => "Write the metadata for this photo.".to_string(),
+        Kind::Video => format!(
+            "Write one set of metadata for this clip, {:.0} s long.",
+            info.duration
+        ),
+    };
+    if !note.trim().is_empty() {
+        text.push_str(&format!(
+            "\n\nThe photographer's note about the whole batch, possibly in Polish:\n{}",
+            note.trim()
+        ));
+    }
+    content.push(ContentBlockParam::text(text));
+
+    MessageCreateParams::new(quality.model(), [MessageParam::user(content)], 8000)
+        .system(format!(
+            "{BASE}\nAdobe Stock: {}.\nShutterstock: {}.\n\n{}",
+            agency::ADOBE.join("; "),
+            agency::shutterstock(file.kind).join("; "),
+            editorial.map_or(COMMERCIAL.to_string(), editorial_rules)
+        ))
+        .output_config(OutputConfig::new().effort(EffortLevel::Low))
+}
+
+fn explain(error: CallError) -> AiError {
+    let (message, fatal) = match &error {
+        CallError::Api(api) => match api.kind() {
+            ApiErrorKind::Authentication => ("The API key is invalid or has been deleted.".into(), true),
+            ApiErrorKind::PaymentRequired => (NO_FUNDS.into(), true),
+            ApiErrorKind::PermissionDenied => ("This API key has no access to the selected model.".into(), true),
+            ApiErrorKind::RateLimit => ("Too many requests at once. Wait a minute and try again.".into(), false),
+            // The API also reports missing credit as an ordinary bad request.
+            ApiErrorKind::BadRequest if api.to_string().contains("credit balance") => (NO_FUNDS.into(), true),
+            _ => (format!("The AI service reported an error: {api}"), false),
+        },
+        CallError::Timeout(_) => ("The AI did not answer in time. Try again.".into(), false),
+        CallError::Connection(_) => ("Cannot reach the AI service. Check your internet connection.".into(), true),
+        other => (format!("AI connection error: {other}"), false),
+    };
+    AiError { message, fatal }
+}
+
+const NO_FUNDS: &str = "Your API account is out of credit. Add credit in the Claude Console.";
+
+/// Placeholder texts for `examples/pipeline.rs`, without asking the AI.
+pub fn sample(file: &MediaFile) -> Described {
+    let name = file.path.file_stem().unwrap_or_default().to_string_lossy();
+    let kind = if file.kind == Kind::Photo { "photo" } else { "clip" };
+    let meta = Metadata {
+        title: format!("TEST {name}"),
+        description: format!("TEST description of the {kind} {name}, written without AI. Do not upload."),
+        keywords: ["test", "sample", kind, "trial", "2026"].map(String::from).to_vec(),
+    };
+    Described { meta: meta.cleaned(), adobe: None, shutterstock: vec![], cost: 0.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preview::{Frame, Info};
+    use anthropic::transport::mock::MockHttpClient;
+    use anthropic::types::messages::Message;
+
+    fn clip() -> (MediaFile, Preview) {
+        let file = MediaFile { rel: "a.mp4".into(), path: "/x/a.mp4".into(), kind: Kind::Video, size: 1 };
+        let frame = |at| Frame { at, jpeg: vec![0xff, 0xd8, 0xff] };
+        let info = Info { width: 3840, height: 2160, duration: 10.0, fps: 25.0, date: None };
+        (file, Preview { info, frames: vec![frame(2.5), frame(7.5)], thumb: vec![] })
+    }
+
+    #[tokio::test]
+    async fn reads_a_structured_answer() {
+        let api = MockHttpClient::new();
+        api.push_message(Message::mock(
+            r#"{"title":"Calm sea at sunset","description":"Waves roll in.","keywords":["sea","Sea","sunset"],
+                "adobe_category":"Landscapes","shutterstock_categories":["nature","Parks/Outdoor"]}"#,
+        ));
+        let (file, preview) = clip();
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, "Bałtyk", None).await.unwrap();
+        assert_eq!(got.meta.title, "Calm sea at sunset");
+        assert_eq!(got.meta.keywords, ["sea", "sunset"]);
+        assert_eq!((got.adobe, got.shutterstock), (Some(11), vec!["Nature".to_string()]));
+    }
+
+    #[test]
+    fn request_has_images_note_and_effort() {
+        let (file, preview) = clip();
+        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, "Bałtyk", None)).unwrap();
+        assert_eq!(body["model"], "claude-haiku-5-5");
+        assert_eq!(body["output_config"]["effort"], "low");
+        let content = body["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(content.iter().filter(|b| b["type"] == "image").count(), 2);
+        assert!(content.last().unwrap()["text"].as_str().unwrap().contains("Bałtyk"));
+    }
+
+    #[tokio::test]
+    async fn editorial_leaves_room_for_place_and_date() {
+        let editorial = Editorial { dateline: "KRAKOW, POLAND – DECEMBER 23, 2026: ".into() };
+        let (file, preview) = clip();
+        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, "", Some(&editorial))).unwrap();
+        let system = body["system"].to_string();
+        assert!(system.contains("KRAKOW, POLAND – DECEMBER 23, 2026.") && !system.contains("commercial use"), "{system}");
+
+        let api = MockHttpClient::new();
+        let long = "People walk past market stalls. ".repeat(6);
+        api.push_message(Message::mock(format!(
+            r#"{{"title":"Market","description":"{long}","keywords":["market"],"adobe_category":"","shutterstock_categories":[]}}"#
+        )));
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", Some(&editorial)).await.unwrap();
+        let whole = format!("{}{}", editorial.dateline, got.meta.description);
+        assert!(whole.chars().count() <= MAX_DESCRIPTION && whole.ends_with('.'), "{whole}");
+    }
+
+    #[tokio::test]
+    async fn incomplete_answer_is_an_error_for_one_file() {
+        let api = MockHttpClient::new();
+        api.push_message(Message::mock(r#"{"title":"","description":"x","keywords":[],"adobe_category":"","shutterstock_categories":[]}"#));
+        let (file, preview) = clip();
+        let error = describe(&api.client(), Quality::Fast, &file, &preview, "", None).await.unwrap_err();
+        assert!(!error.fatal);
+    }
+
+    /// Connects to the real API, so it runs only on request (`--ignored`).
+    #[tokio::test]
+    #[ignore]
+    async fn bad_key_is_explained() {
+        let error = check_key(&client("sk-ant-not-real").unwrap()).await.unwrap_err();
+        assert!(error.fatal);
+        assert_eq!(error.message, "The API key is invalid or has been deleted.");
+    }
+}

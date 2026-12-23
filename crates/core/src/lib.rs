@@ -1,0 +1,14 @@
+//! The core of Kadrigo: everything except the application window.
+//!
+//! The path of one file: `scan` -> `preview` -> `ai` -> `write` -> `history`.
+//! Originals are only ever read. Metadata always goes into a copy.
+
+pub mod agency;
+pub mod ai;
+pub mod fragments;
+pub mod history;
+pub mod meta;
+pub mod preview;
+pub mod scan;
+pub mod tools;
+pub mod write;
