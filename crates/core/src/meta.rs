@@ -45,6 +45,20 @@ impl Metadata {
         }
     }
 
+    /// Two different seasons cannot both be true, so only the first one stays among the keywords.
+    pub fn one_season(mut self) -> Self {
+        let season = |keyword: &str| match keyword.to_lowercase().as_str() {
+            "spring" | "springtime" => Some(0),
+            "summer" | "summertime" => Some(1),
+            "autumn" | "fall" => Some(2),
+            "winter" | "wintertime" => Some(3),
+            _ => None,
+        };
+        let first = self.keywords.iter().find_map(|k| season(k));
+        self.keywords.retain(|k| season(k).is_none_or(|found| Some(found) == first));
+        self
+    }
+
     pub fn missing(&self) -> Option<&'static str> {
         if self.title.is_empty() {
             Some("the title is missing")
@@ -156,6 +170,13 @@ mod tests {
         assert_eq!(keep_sentences(&single, MAX_DESCRIPTION), single);
         let meta = Metadata { title: "Stream".into(), description: single, keywords: vec!["stream".into()] };
         assert_eq!(meta.cleaned().problem(), Some("the description is too long"));
+    }
+
+    #[test]
+    fn keywords_name_one_season() {
+        let keywords = ["forest", "autumn", "Summer", "fall", "winter coat"].map(String::from).to_vec();
+        let meta = Metadata { keywords, ..Metadata::default() }.one_season();
+        assert_eq!(meta.keywords, ["forest", "autumn", "fall", "winter coat"]);
     }
 
     #[test]

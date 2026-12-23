@@ -105,9 +105,9 @@ You receive a downscaled photo, or frames from one video clip in chronological o
 Write everything in English.
 - title: what a buyer would search for, natural phrase in sentence case (capitalize only the first word and proper names), at most 60 characters, no commas, no trailing period. It must read as finished: drop the least important detail rather than run long.
 - keywords: 30 to 45 single words or short phrases, most important first, because agencies weigh the first ten most. Cover subject, action, setting and concepts. Every keyword must be something a buyer would type to find this exact shot: leave out vague words such as light, mood or human. No duplicates, no singular and plural of the same word, no commas inside a keyword. Never use suggestive words about people, such as flirting or seductive.
-- description: complete factual sentences. For a clip, also name the action. Mention camera movement only when the framing clearly changes from frame to frame. Never mention the clip length, technical data or a static camera. Write plainly, like a photographer captioning their own work: no filler such as \"creating a calm mood\", \"evoking\", \"capturing the essence\" or \"the scene\".
+- description: complete factual sentences. For a clip, also name the action. Mention camera movement only when the framing clearly changes from frame to frame. When it does not change, write nothing about the camera at all, not even that it is still. Never mention the clip length or technical data. Write plainly, like a photographer captioning their own work: no filler such as \"creating a calm mood\", \"evoking\", \"capturing the essence\" or \"the scene\".
 
-These rules apply to the title, the description and every keyword. Describe only what is visible or stated in the photographer's note. Do not guess species, city, country or landmark: use the general term when unsure, for example sea turtle, not green turtle. Write sunset, sunrise or golden hour only when the sun, the sky or the light clearly shows it, not only because the light is warm. Write slow motion, time lapse or close up only when it is certain. Do not state a person's religion, nationality or occupation unless the note says so: describe their visible clothing, markings and accessories instead. Never use camera models or the words photo, image, footage and video.
+These rules apply to the title, the description and every keyword. Describe only what is visible or stated in the photographer's note. Do not guess species, city, country or landmark: use the general term when unsure, for example sea turtle, not green turtle, and conifer or evergreen tree, not spruce, pine or fir. Write sunset or sunrise only when the sun itself is visible low in the sky or the note says so. Warm light alone is at most golden hour. Name a season only when snow, foliage or blossom clearly shows it, and never more than one. Write slow motion, time lapse or close up only when it is certain. Do not state a person's religion, nationality or occupation unless the note says so: describe their visible clothing, markings and accessories instead. Never use camera models or the words photo, image, footage and video.
 
 Categories: pick exactly one Adobe Stock category and one or two Shutterstock categories, spelled exactly as on the lists.
 
@@ -166,6 +166,7 @@ pub async fn describe(
     let room = editorial.map_or(MAX_DESCRIPTION, Editorial::room);
     let mut meta = Metadata { title: answer.title, description: answer.description, keywords: answer.keywords }
         .cleaned()
+        .one_season()
         .shortened(room);
     let adobe = agency::adobe_number(&answer.adobe_category);
     let shutterstock = agency::shutterstock_known(&answer.shutterstock_categories, file.kind);

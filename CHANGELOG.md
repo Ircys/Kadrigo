@@ -6,6 +6,7 @@
 - Description and keyword fields grow with the text
 - Copies with long names get a name of up to 30 characters, so that Adobe Stock can match them with the CSV. A checkbox turns it off
 - The AI points out visible brands, logos and texts in commercial files
+- Less guessing: tree species, sunsets, contradictory seasons and remarks about a still camera
 
 ## 0.3.0
 
