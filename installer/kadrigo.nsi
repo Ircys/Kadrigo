@@ -1,0 +1,159 @@
+; Kadrigo installer, built by scripts/build-windows.sh.
+Unicode true
+!include "MUI2.nsh"
+
+!define NAME "Kadrigo"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
+!define WEBVIEW_KEY "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+Name "${NAME}"
+OutFile "${OUT}"
+; For the current user only, so Windows does not ask for administrator rights.
+RequestExecutionLevel user
+InstallDir "$LOCALAPPDATA\Programs\${NAME}"
+SetCompressor /SOLID lzma
+
+!define MUI_ICON "..\src-tauri\icons\icon.ico"
+!define MUI_UNICON "..\src-tauri\icons\icon.ico"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\kadrigo.exe"
+!define MUI_FINISHPAGE_SHOWREADME ""
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "Create a desktop shortcut"
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION DesktopShortcut
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+; Program files only, without settings and the API key.
+!macro RemoveProgram DIR EXE
+  Delete "${DIR}\${EXE}"
+  Delete "${DIR}\WebView2Loader.dll"
+  Delete "${DIR}\LICENSE"
+  Delete "${DIR}\THIRD-PARTY-LICENSES.txt"
+  Delete "${DIR}\uninstall.exe"
+  RMDir /r "${DIR}\ffmpeg"
+  RMDir /r "${DIR}\exiftool"
+  RMDir "${DIR}"
+!macroend
+
+Function DesktopShortcut
+  CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\kadrigo.exe"
+FunctionEnd
+
+; An update suggests the place where the app already is.
+Function .onInit
+  StrCmp $INSTDIR "$LOCALAPPDATA\Programs\${NAME}" 0 done
+  ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  IfFileExists "$0\kadrigo.exe" 0 done
+  StrCpy $INSTDIR $0
+  done:
+FunctionEnd
+
+; In a folder with other files, or on a bare drive, the app gets a subfolder, because
+; updating and uninstalling remove its ffmpeg and exiftool folders.
+Function OwnFolder
+  StrCpy $1 $INSTDIR 1 -1
+  StrCmp $1 "\" 0 +2
+    StrCpy $INSTDIR $INSTDIR -1
+  IfFileExists "$INSTDIR\kadrigo.exe" done
+  StrLen $1 $INSTDIR
+  IntCmp $1 3 append append
+  FindFirst $0 $1 "$INSTDIR\*.*"
+  next:
+    StrCmp $1 "" empty
+    StrCmp $1 "." skip
+    StrCmp $1 ".." skip
+    FindClose $0
+    Goto append
+  skip:
+    FindNext $0 $1
+    Goto next
+  empty:
+    FindClose $0
+    Goto done
+  append:
+    StrCpy $INSTDIR "$INSTDIR\${NAME}"
+  done:
+FunctionEnd
+
+Function CheckFolder
+  Call OwnFolder
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  FileOpen $0 "$INSTDIR\.write-test" w
+  IfErrors 0 writable
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Windows does not allow saving in this folder:$\r$\n$INSTDIR$\r$\n$\r$\nChoose another one."
+    Abort
+  writable:
+  FileClose $0
+  Delete "$INSTDIR\.write-test"
+
+  ; ExifTool needs a path that fits the system code page, at least in its short form.
+  GetFullPathName /SHORT $1 "$INSTDIR"
+  StrCpy $2 0
+  System::Call 'kernel32::WideCharToMultiByte(i 0, i 0x400, w r1, i -1, p 0, i 0, p 0, *i .r2)'
+  RMDir "$INSTDIR"
+  StrCmp $2 0 done
+    MessageBox MB_OK|MB_ICONEXCLAMATION "This folder name has letters that Kadrigo cannot use here:$\r$\n$INSTDIR$\r$\n$\r$\nChoose a folder with a simpler name."
+    Abort
+  done:
+FunctionEnd
+
+Section "Install"
+  ; The folder page undoes the change made in CheckFolder.
+  Call OwnFolder
+
+  ; After moving to another folder the old copy of the program goes away.
+  ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  StrCmp $0 "" same_place
+  StrCmp $0 "$INSTDIR" same_place
+  IfFileExists "$0\kadrigo.exe" 0 same_place
+    !insertmacro RemoveProgram $0 kadrigo.exe
+    Delete "$DESKTOP\${NAME}.lnk"
+  same_place:
+
+  SetOutPath "$INSTDIR"
+  File "${STAGE}\kadrigo.exe"
+  File "${STAGE}\WebView2Loader.dll"
+  File "${STAGE}\LICENSE"
+  File "${STAGE}\THIRD-PARTY-LICENSES.txt"
+  RMDir /r "$INSTDIR\ffmpeg"
+  RMDir /r "$INSTDIR\exiftool"
+  File /r "${STAGE}\ffmpeg"
+  File /r "${STAGE}\exiftool"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\kadrigo.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${NAME}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\kadrigo.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+
+  ; WebView2 draws the app window: it is part of Windows 11 and usually of Windows 10.
+  ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\${WEBVIEW_KEY}" "pv"
+  StrCmp $0 "" 0 webview_ok
+  ReadRegStr $0 HKCU "Software\${WEBVIEW_KEY}" "pv"
+  StrCmp $0 "" 0 webview_ok
+  MessageBox MB_YESNO|MB_ICONINFORMATION "Kadrigo also needs the free Microsoft Edge WebView2 component.$\r$\nOpen the Microsoft download page?" /SD IDNO IDNO webview_ok
+  ExecShell "open" "https://developer.microsoft.com/microsoft-edge/webview2/"
+  webview_ok:
+SectionEnd
+
+Section "Uninstall"
+  !insertmacro RemoveProgram $INSTDIR kadrigo.exe
+  Delete "$SMPROGRAMS\${NAME}.lnk"
+  Delete "$DESKTOP\${NAME}.lnk"
+  ; Previews, window settings and the stored API key.
+  RMDir /r "$LOCALAPPDATA\io.github.ircys.kadrigo"
+  nsExec::Exec 'cmdkey /delete:claude-api-key.Kadrigo'
+  IfFileExists "$APPDATA\io.github.ircys.kadrigo\history.db" 0 no_history
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete your description history too?" /SD IDNO IDNO no_history
+    RMDir /r "$APPDATA\io.github.ircys.kadrigo"
+  no_history:
+  DeleteRegKey HKCU "${UNINSTALL_KEY}"
+SectionEnd

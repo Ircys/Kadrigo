@@ -1,0 +1,9 @@
+Kadrigo includes unmodified programs by other authors:
+
+FFmpeg 9.0.2 (https://ffmpeg.org), license GPL-3.0, full text in the LICENSE file.
+Build taken from the imageio-ffmpeg package: https://pypi.org/project/imageio-ffmpeg/
+Source code: https://ffmpeg.org/releases/
+
+ExifTool by Phil Harvey (https://exiftool.org), same license as Perl
+(GPL or Artistic), details in exiftool\exiftool_files\LICENSE.
+Build taken from the exiftool-vendored.exe package: https://www.npmjs.com/package/exiftool-vendored.exe
