@@ -38,6 +38,9 @@ pub struct Entry {
     /// Adobe Stock category number.
     pub adobe: Option<u8>,
     pub shutterstock: Vec<String>,
+    /// Brands and texts that the AI noticed in the picture.
+    #[serde(default)]
+    pub brands: Vec<String>,
     /// Seconds since 1970.
     #[serde(default)]
     pub updated: i64,
@@ -93,10 +96,13 @@ CREATE TABLE IF NOT EXISTS entries (
     UNIQUE (path, size)
 );
 CREATE INDEX IF NOT EXISTS entries_updated ON entries (updated DESC);
-PRAGMA user_version = 1;";
+";
+
+/// Each step takes the file one version up. Version 1 is `SCHEMA`.
+const UPGRADES: [&str; 1] = ["ALTER TABLE entries ADD COLUMN brands TEXT NOT NULL DEFAULT ''"];
 
 const COLUMNS: &str = "id, name, title, description, keywords, dateline, license, city, country, date, adobe, \
-                       shutterstock, updated, copy, fresh";
+                       shutterstock, brands, updated, copy, fresh";
 
 impl History {
     /// A damaged file is set aside so that the app still starts.
@@ -106,7 +112,7 @@ impl History {
                 let _ = std::fs::create_dir_all(folder);
             }
             let db = Connection::open(path)?;
-            db.execute_batch(SCHEMA)?;
+            prepare(&db)?;
             Ok(db)
         };
         let db = connect().or_else(|_| {
@@ -115,7 +121,7 @@ impl History {
         });
         let db = db.unwrap_or_else(|_| {
             let db = Connection::open_in_memory().expect("SQLite in memory");
-            db.execute_batch(SCHEMA).expect("history schema");
+            prepare(&db).expect("history schema");
             db
         });
         Self(Mutex::new(db))
@@ -136,13 +142,14 @@ impl History {
         replaced
             .and_then(|_| db.execute(
                 "INSERT INTO entries (path, size, name, kind, thumb, title, description, keywords, dateline, license,
-                                      city, country, date, adobe, shutterstock, updated, copy, fresh)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17 IS NOT NULL)
+                                      city, country, date, adobe, shutterstock, updated, copy, fresh, brands)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17 IS NOT NULL, ?18)
                  ON CONFLICT (path, size) DO UPDATE SET
                      name = excluded.name, thumb = excluded.thumb, title = excluded.title,
                      description = excluded.description, keywords = excluded.keywords, dateline = excluded.dateline,
                      license = excluded.license, city = excluded.city, country = excluded.country,
                      date = excluded.date, adobe = excluded.adobe, shutterstock = excluded.shutterstock,
+                     brands = excluded.brands,
                      updated = excluded.updated, copy = coalesce(excluded.copy, copy), fresh = excluded.fresh",
                 params![
                     original.path.to_string_lossy(),
@@ -162,6 +169,7 @@ impl History {
                     entry.shutterstock.join(","),
                     now(),
                     copy.map(Path::to_string_lossy),
+                    entry.brands.join("\n"),
                 ],
             ))
             .map(|_| ())
@@ -218,6 +226,15 @@ impl History {
     }
 }
 
+fn prepare(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch(SCHEMA)?;
+    let version: usize = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    for (done, step) in UPGRADES.iter().enumerate().skip(version.saturating_sub(1)) {
+        db.execute_batch(&format!("BEGIN; {step}; PRAGMA user_version = {}; COMMIT;", done + 2))?;
+    }
+    Ok(())
+}
+
 fn read(row: &Row) -> rusqlite::Result<Entry> {
     let list = |text: String| -> Vec<String> {
         text.split(',').map(str::trim).filter(|word| !word.is_empty()).map(String::from).collect()
@@ -239,6 +256,7 @@ fn read(row: &Row) -> rusqlite::Result<Entry> {
         date: row.get("date")?,
         adobe: row.get("adobe")?,
         shutterstock: list(row.get("shutterstock")?),
+        brands: row.get::<_, String>("brands")?.lines().map(String::from).collect(),
         updated: row.get("updated")?,
         saved: copy.filter(|_| fresh).map(PathBuf::from),
     })
@@ -260,7 +278,7 @@ mod tests {
         let keywords = vec!["sea".into(), "blue sky".into()];
         let meta = Metadata { title: title.into(), description: "100% calm sea.".into(), keywords };
         let shutterstock = vec!["Nature".into(), "Parks/Outdoor".into()];
-        Entry { meta, adobe: Some(11), shutterstock, ..Entry::default() }
+        Entry { meta, adobe: Some(11), shutterstock, brands: vec!["Logo, on a cup".into()], ..Entry::default() }
     }
 
     #[test]
@@ -280,6 +298,7 @@ mod tests {
         let history = History::open(&file);
         let found = history.find(source, 10).unwrap();
         assert_eq!((found.meta.clone(), found.adobe, &found.shutterstock), (entry("Second").meta, Some(11), &entry("").shutterstock));
+        assert_eq!(found.brands, ["Logo, on a cup"]);
         assert_eq!(found.saved.as_deref(), Some(copy.as_path()));
         assert!(history.find(source, 11).is_none(), "another size means another file");
         assert_eq!(history.saved_in(&output).unwrap().len(), 1);
@@ -313,6 +332,27 @@ mod tests {
         assert_eq!(history.page("1%calm", 9, 0).unwrap().len(), 0);
         history.delete(page[0].0.id).unwrap();
         assert_eq!(history.page("", 9, 0).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn history_from_version_0_3_0_still_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("history.db");
+        let old = Connection::open(&file).unwrap();
+        old.execute_batch(SCHEMA).unwrap();
+        old.execute_batch(
+            "PRAGMA user_version = 1;
+             INSERT INTO entries (path, size, name, kind, thumb, title, description, keywords, dateline, license, city,
+                                  country, date, shutterstock, updated, fresh)
+             VALUES ('/in/a.jpg', 10, 'a.jpg', 'photo', x'00', 'Old', 'Text.', 'sea', '', 'commercial', '', '', '', '', 1, 0)",
+        )
+        .unwrap();
+        drop(old);
+        for _ in 0..2 {
+            let found = History::open(&file).find(Path::new("/in/a.jpg"), 10).unwrap();
+            assert_eq!((found.meta.title.as_str(), found.brands.len()), ("Old", 0));
+        }
+        assert!(!dir.path().join("history.damaged.db").exists());
     }
 
     #[test]

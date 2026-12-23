@@ -107,6 +107,7 @@ button.dim { color: var(--dim); font-size: 13px; }
 .status.described { color: var(--accent); }
 .status.saved { color: var(--good); }
 .status.error { color: var(--bad); }
+.brands { display: flex; gap: 16px; justify-content: space-between; align-items: start; width: 100%; color: var(--accent); }
 .field { display: grid; gap: 4px; }
 .field > span { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .ai .field > span { justify-content: start; }

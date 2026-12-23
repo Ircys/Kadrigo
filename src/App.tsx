@@ -4,7 +4,7 @@ import { api, pool, type AiError, type Categories, type Quality } from "./api";
 import { Card } from "./Card";
 import { Guide } from "./Guide";
 import { History } from "./History";
-import { BLANK, isBlank, licenseOf, LIMITS, prefixOf, problemOf, restore, toDraft, toEntry, type Draft, type Item } from "./item";
+import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, restore, toDraft, toEntry, type Draft, type Item } from "./item";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
 import { forgetFolder, recentFolders, rememberFolder } from "./recent";
@@ -29,7 +29,7 @@ export function App() {
   const shared = useMemo(() => ({ license, place }), [license, place]);
   const [items, setItems] = useState<Item[]>([]);
   const [work, setWork] = useState<Work | null>(null);
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number } | null>(null);
   const [cost, setCost] = useState(0);
   const [existing, setExisting] = useState<{ ids: number[]; found: number[] } | null>(null);
   const [guideOpen, setGuideOpen] = useState(!stored("guide"));
@@ -167,6 +167,7 @@ export function App() {
 
   async function describe(ids: number[]) {
     let failed = 0;
+    const branded: number[] = [];
     let fatal = "";
     const byId = new Map(items.map((item) => [item.id, item]));
     await run("Describing", ids, 4, async (id) => {
@@ -179,7 +180,9 @@ export function App() {
           licenseOf(byId.get(id)!, shared) === "editorial" ? { dateline: prefixOf(byId.get(id)!, shared) } : null,
         );
         setCost((c) => c + result.cost);
-        update(id, { status: "described", draft: toDraft({ ...result.meta, adobe: result.adobe, shutterstock: result.shutterstock }) });
+        const item = { ...byId.get(id)!, brands: result.brands };
+        if (brandsOf(item, shared).length) branded.push(id);
+        update(id, { status: "described", brands: result.brands, draft: toDraft({ ...result.meta, adobe: result.adobe, shutterstock: result.shutterstock }) });
       } catch (e) {
         const error = e as AiError;
         failed += 1;
@@ -194,7 +197,10 @@ export function App() {
     if (fatal) setMessage({ text: fatal, error: true });
     else if (failed) setMessage({ text: `Could not describe ${files(failed)}.`, error: true });
     else if (stop.current) setMessage({ text: "Stopped." });
-    else setMessage({ text: `${files(ids.length)} described. Check the text, then save.` });
+    else if (branded.length) {
+      const text = `${files(ids.length)} described, ${branded.length} with a visible brand or text.`;
+      setMessage({ text, show: ids.find((id) => branded.includes(id)) });
+    } else setMessage({ text: `${files(ids.length)} described. Check the text, then save.` });
   }
 
   function changeShort(on: boolean) {
@@ -253,6 +259,7 @@ export function App() {
       all.map((item) => (item.id === id ? { ...item, ...change, status: item.status === "saved" ? "described" : item.status } : item)),
     );
   }, []);
+  const hideBrands = useCallback((id: number) => update(id, { brands: [] }), [update]);
   function setAll(change: { license?: License; place?: Partial<Place> }) {
     if (change.license) setLicense(change.license);
     if (change.place) setPlace({ ...place, ...change.place });
@@ -288,6 +295,7 @@ export function App() {
   const untouched = waiting.filter((i) => !i.draft);
   const unsaved = items.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
   const failed = items.find((i) => i.status === "error");
+  const show = message?.error ? failed?.id : message?.show;
   const texts = items.filter((i) => i.info && i.draft && !isBlank(i.draft));
   const saved = items.some((i) => i.status === "saved");
   const ids = (list: Item[]) => list.map((i) => i.id);
@@ -373,7 +381,7 @@ export function App() {
 
         <section className="list">
           {items.map((item) => (
-            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onDescribe={again} />
+            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} />
           ))}
         </section>
       </main>
@@ -392,8 +400,8 @@ export function App() {
             ) : message ? (
               <>
                 <span className={message.error ? "error" : ""}>{message.text}</span>
-                {message.error && failed && (
-                  <button className="link" onClick={() => document.getElementById(`file-${failed.id}`)?.scrollIntoView({ block: "center" })}>
+                {show !== undefined && (
+                  <button className="link" onClick={() => document.getElementById(`file-${show}`)?.scrollIntoView({ block: "center" })}>
                     Show
                   </button>
                 )}

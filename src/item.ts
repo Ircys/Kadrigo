@@ -16,6 +16,8 @@ export type Item = Omit<ScanItem, "past"> & {
   /** Set only when the file differs from the rest of the folder. */
   license?: License;
   place?: Place;
+  /** Logos and texts noticed by the AI. */
+  brands?: string[];
 };
 export type Shared = { license: License; place: Place };
 
@@ -38,12 +40,12 @@ export function toEntry(item: Item, shared: Shared): Entry {
   const draft = item.draft ?? BLANK;
   const license = licenseOf(item, shared);
   const place = license === "editorial" ? placeOf(item, shared) : NOWHERE;
-  return { ...draft, keywords: parseKeywords(draft.keywords), license, dateline: prefixOf(item, shared), ...place };
+  return { ...draft, keywords: parseKeywords(draft.keywords), license, brands: item.brands ?? [], dateline: prefixOf(item, shared), ...place };
 }
 
 /** Puts the texts from an earlier session back. */
-export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place"> {
-  return { draft: toDraft(past), license: past.license, place: { city: past.city, country: past.country, date: past.date } };
+export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place" | "brands"> {
+  return { draft: toDraft(past), brands: past.brands, license: past.license, place: { city: past.city, country: past.country, date: past.date } };
 }
 
 export const missing = (draft: Draft) => [
@@ -52,6 +54,9 @@ export const missing = (draft: Draft) => [
   ...(parseKeywords(draft.keywords).length ? [] : ["keywords"]),
 ];
 export const isBlank = (draft: Draft) => missing(draft).length === 3;
+/** Brands matter only in commercial files. */
+export const brandsOf = (item: Item, shared: Shared) =>
+  licenseOf(item, shared) === "commercial" ? (item.brands ?? []) : [];
 /** Why the file cannot be saved yet, or an empty text. */
 export function problemOf(item: Item, shared: Shared) {
   const draft = item.draft ?? BLANK;

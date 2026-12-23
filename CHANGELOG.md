@@ -5,6 +5,7 @@
 - Descriptions are never cut mid-sentence. A text over the limit is marked on the card instead of being shortened on save
 - Description and keyword fields grow with the text
 - Copies with long names get a name of up to 30 characters, so that Adobe Stock can match them with the CSV. A checkbox turns it off
+- The AI points out visible brands, logos and texts in commercial files
 
 ## 0.3.0
 

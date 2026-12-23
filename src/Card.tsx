@@ -1,6 +1,6 @@
 import { memo } from "react";
 import type { Categories } from "./api";
-import { isBlank, licenseOf, LIMITS, placeOf, prefixOf, problemOf, type Draft, type Item, type Shared, type Status } from "./item";
+import { brandsOf, isBlank, licenseOf, LIMITS, placeOf, prefixOf, problemOf, type Draft, type Item, type Shared, type Status } from "./item";
 import { NOWHERE, type License, type Place } from "./license";
 import { details, parseKeywords, size } from "./text";
 
@@ -23,14 +23,16 @@ type Props = {
   categories: Categories;
   onEdit: (id: number, draft: Draft) => void;
   onSet: (id: number, change: Pick<Item, "license" | "place">) => void;
+  onHideBrands: (id: number) => void;
   onDescribe: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onDescribe }: Props) {
+export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
   const editorial = licenseOf(item, shared) === "editorial";
+  const brands = brandsOf(item, shared);
   const prefix = prefixOf(item, shared);
   const place = placeOf(item, shared);
   const setPlace = (change: Partial<Place>) => onSet(item.id, { place: { ...NOWHERE, ...item.place, ...change } });
@@ -68,6 +70,14 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
               </>
             )}
           </fieldset>
+        )}
+        {brands.length > 0 && (
+          <div className="brands">
+            <p>
+              Check before selling as commercial: {brands.join("; ")}
+            </p>
+            <button className="link" onClick={() => onHideBrands(item.id)}>Hide</button>
+          </div>
         )}
         {draft && (
           <fieldset disabled={locked}>
