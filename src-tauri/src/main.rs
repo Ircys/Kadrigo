@@ -1,0 +1,304 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod key;
+
+use base64::{Engine, engine::general_purpose::STANDARD};
+use kadrigo_core::agency;
+use kadrigo_core::ai::{self, AiError, Described, Editorial, Quality};
+use kadrigo_core::history::{Entry, History, Original};
+use kadrigo_core::meta::Metadata;
+use kadrigo_core::preview::{self, Info, Preview};
+use kadrigo_core::scan::{self, Kind, MediaFile};
+use kadrigo_core::tools::Tools;
+use kadrigo_core::write;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tauri::{Manager, State};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_opener::OpenerExt;
+
+const CONSOLE_KEYS: &str = "https://platform.claude.com/settings/keys";
+
+struct App {
+    tools: Tools,
+    history: History,
+    /// Previews stay on disk, so that hundreds of files do not fill the memory.
+    cache: PathBuf,
+    batch: Mutex<Batch>,
+    next_id: AtomicU64,
+}
+
+#[derive(Default)]
+struct Batch {
+    source: PathBuf,
+    files: HashMap<u64, MediaFile>,
+    infos: HashMap<u64, (Info, Vec<f64>)>,
+}
+
+#[derive(Serialize)]
+struct Item {
+    id: u64,
+    name: String,
+    kind: Kind,
+    size: u64,
+    /// Texts from an earlier session. `saved` only if the copy is still in the output folder.
+    past: Option<Entry>,
+}
+
+#[derive(Serialize)]
+struct Seen {
+    info: Info,
+    thumb: String,
+}
+
+impl App {
+    fn file(&self, id: u64) -> Result<MediaFile, String> {
+        let batch = self.batch.lock().unwrap();
+        batch.files.get(&id).cloned().ok_or_else(|| "This file is no longer on the list.".into())
+    }
+
+    fn frame_path(&self, id: u64, index: usize) -> PathBuf {
+        self.cache.join(format!("{id}-{index}.jpg"))
+    }
+
+    fn thumb_path(&self, id: u64) -> PathBuf {
+        self.cache.join(format!("{id}-thumb.jpg"))
+    }
+
+    fn record(&self, id: u64, entry: &Entry, copy: Option<&Path>) -> Result<(), String> {
+        let file = self.file(id)?;
+        let thumb = fs::read(self.thumb_path(id)).unwrap_or_default();
+        let name = file.rel.to_string_lossy();
+        let original = Original { path: &file.path, size: file.size, name: &name, kind: file.kind, thumb: &thumb };
+        self.history.record(&original, entry, copy)
+    }
+
+    fn cached_preview(&self, id: u64) -> Result<Preview, String> {
+        let known = self.batch.lock().unwrap().infos.get(&id).cloned();
+        let (info, times) = known.ok_or("The preview of this file is not ready yet.")?;
+        let mut frames = Vec::new();
+        for (index, at) in times.into_iter().enumerate() {
+            let jpeg = fs::read(self.frame_path(id, index)).map_err(|e| format!("The preview is missing from disk: {e}"))?;
+            frames.push(preview::Frame { at, jpeg });
+        }
+        Ok(Preview { info, frames, thumb: vec![] })
+    }
+}
+
+fn jpeg_url(jpeg: &[u8]) -> String {
+    format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg))
+}
+
+/// Disk and FFmpeg work, away from the window thread.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| format!("Internal error: {e}"))?
+}
+
+#[tauri::command]
+async fn scan_folder(app: tauri::AppHandle, source: PathBuf, output: PathBuf) -> Result<Vec<Item>, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        state.tools.check()?;
+        let files = scan::scan(&source, Some(&output))?;
+        let _ = fs::remove_dir_all(&state.cache);
+        fs::create_dir_all(&state.cache).map_err(|e| format!("Working folder: {e}"))?;
+        let mut batch = Batch { source, ..Batch::default() };
+        let mut items = Vec::new();
+        for file in files {
+            let id = state.next_id.fetch_add(1, Ordering::Relaxed);
+            let name = file.rel.to_string_lossy().into_owned();
+            let past = state.history.find(&file.path, file.size).map(|mut entry| {
+                entry.saved = entry.saved.filter(|copy| *copy == output.join(&file.rel) && copy.is_file());
+                entry
+            });
+            items.push(Item { id, name, kind: file.kind, size: file.size, past });
+            batch.files.insert(id, file);
+        }
+        *state.batch.lock().unwrap() = batch;
+        Ok(items)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn make_preview(app: tauri::AppHandle, id: u64) -> Result<Seen, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let file = state.file(id)?;
+        let made = preview::make(&state.tools, &file, &state.cache.join(format!("work-{id}")))?;
+        for (index, frame) in made.frames.iter().enumerate() {
+            fs::write(state.frame_path(id, index), &frame.jpeg).map_err(|e| format!("Working folder: {e}"))?;
+        }
+        fs::write(state.thumb_path(id), &made.thumb).map_err(|e| format!("Working folder: {e}"))?;
+        let times = made.frames.iter().map(|f| f.at).collect();
+        state.batch.lock().unwrap().infos.insert(id, (made.info.clone(), times));
+        Ok(Seen { info: made.info, thumb: jpeg_url(&made.thumb) })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn describe(
+    state: State<'_, App>,
+    id: u64,
+    quality: Quality,
+    note: String,
+    editorial: Option<Editorial>,
+) -> Result<Described, AiError> {
+    let local = |message: String| AiError { message, fatal: false };
+    let file = state.file(id).map_err(local)?;
+    let key = key::load().ok_or(AiError { message: "Add an API key first.".into(), fatal: true })?;
+    let preview = state.cached_preview(id).map_err(local)?;
+    ai::describe(&ai::client(&key)?, quality, &file, &preview, &note, editorial.as_ref()).await
+}
+
+/// Checks the output folder and returns the files that are already in it.
+#[tauri::command]
+async fn prepare_save(app: tauri::AppHandle, ids: Vec<u64>, output: PathBuf) -> Result<Vec<u64>, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let files = ids.iter().map(|&id| Ok((id, state.file(id)?))).collect::<Result<Vec<_>, String>>()?;
+        let source = state.batch.lock().unwrap().source.clone();
+        write::check_output(&source, &output, files.iter().map(|(_, f)| f.size).sum())?;
+        Ok(files.iter().filter(|(_, f)| output.join(&f.rel).exists()).map(|(id, _)| *id).collect())
+    })
+    .await
+}
+
+/// Writes the finished copy. The entry comes back tidied up, the way it is in the file.
+#[tauri::command]
+async fn save_file(app: tauri::AppHandle, id: u64, output: PathBuf, entry: Entry) -> Result<Entry, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        if entry.meta.description.trim().is_empty() {
+            return Err("Not saved: the description is missing.".into());
+        }
+        let meta = Metadata { description: entry.full_description(), ..entry.meta.clone() }.cleaned();
+        if let Some(problem) = meta.problem() {
+            return Err(format!("Not saved: {problem}."));
+        }
+        let copy = write::write(&state.tools, &state.file(id)?, &output, &meta)?;
+        let description = meta.description.strip_prefix(&entry.dateline).unwrap_or(&meta.description).to_string();
+        let entry = Entry { meta: Metadata { description, ..meta }, ..entry };
+        state.record(id, &entry, Some(&copy))?;
+        Ok(entry)
+    })
+    .await
+}
+
+/// Keeps texts that are not saved to a file yet.
+#[tauri::command]
+async fn remember(app: tauri::AppHandle, id: u64, entry: Entry) -> Result<(), String> {
+    blocking(move || app.state::<App>().record(id, &entry, None)).await
+}
+
+#[tauri::command]
+async fn write_csv(app: tauri::AppHandle, output: PathBuf) -> Result<(), String> {
+    blocking(move || agency::write_csv(&output, &app.state::<App>().history.saved_in(&output)?)).await
+}
+
+#[derive(Serialize)]
+struct Past {
+    #[serde(flatten)]
+    entry: Entry,
+    thumb: String,
+}
+
+#[tauri::command]
+async fn history(app: tauri::AppHandle, search: String, limit: usize, offset: usize) -> Result<Vec<Past>, String> {
+    blocking(move || {
+        let page = app.state::<App>().history.page(&search, limit, offset)?;
+        Ok(page.into_iter().map(|(entry, thumb)| Past { entry, thumb: jpeg_url(&thumb) }).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn delete_past(app: tauri::AppHandle, id: i64) -> Result<(), String> {
+    blocking(move || app.state::<App>().history.delete(id)).await
+}
+
+#[tauri::command]
+fn copy_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|e| format!("Could not copy: {e}"))
+}
+
+#[derive(Serialize)]
+struct Categories {
+    adobe: &'static [&'static str],
+    photo: &'static [&'static str],
+    video: &'static [&'static str],
+}
+
+#[tauri::command]
+fn categories() -> Categories {
+    Categories {
+        adobe: &agency::ADOBE,
+        photo: agency::shutterstock(Kind::Photo),
+        video: agency::shutterstock(Kind::Video),
+    }
+}
+
+#[tauri::command]
+async fn has_key() -> bool {
+    key::load().is_some()
+}
+
+#[tauri::command]
+async fn save_key(key: String) -> Result<(), AiError> {
+    ai::check_key(&ai::client(&key)?).await?;
+    key::store(key.trim()).map_err(|message| AiError { message, fatal: true })
+}
+
+#[tauri::command]
+async fn delete_key() -> Result<(), String> {
+    key::delete()
+}
+
+#[tauri::command]
+fn open_console(app: tauri::AppHandle) -> Result<(), String> {
+    app.opener().open_url(CONSOLE_KEYS, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_folder(app: tauri::AppHandle, path: PathBuf) -> Result<(), String> {
+    if !Path::is_dir(&path) {
+        return Err("This folder no longer exists.".into());
+    }
+    app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            // The bundled tools sit next to the program.
+            let exe = std::env::current_exe()?;
+            app.manage(App {
+                tools: Tools::locate(exe.parent().unwrap_or(Path::new("."))),
+                // Roaming, so that uninstalling the app does not take the history with it.
+                history: History::open(&app.path().app_data_dir()?.join("history.db")),
+                cache: app.path().app_local_data_dir()?.join("previews"),
+                batch: Mutex::default(),
+                next_id: AtomicU64::new(1),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            scan_folder, make_preview, describe, prepare_save, save_file, remember, write_csv, history, delete_past,
+            copy_text, categories, has_key, save_key, delete_key, open_console, open_folder
+        ])
+        .run(tauri::generate_context!())
+        .expect("could not open the application window");
+}
