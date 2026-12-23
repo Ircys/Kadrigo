@@ -1,0 +1,6 @@
+/target
+/node_modules
+/dist
+/res
+/src-tauri/gen
+/out
