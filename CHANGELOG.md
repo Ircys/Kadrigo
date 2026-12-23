@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Descriptions are never cut mid-sentence. A text over the limit is marked on the card instead of being shortened on save
+
 ## 0.3.0
 
 - History of every text, with search and copy buttons

@@ -20,13 +20,8 @@ pub struct Metadata {
 }
 
 impl Metadata {
-    /// Tidies the texts up: extra spaces, repeated keywords, length limits.
+    /// Tidies the texts up: extra spaces, repeated and surplus keywords. Never cuts a title or a description.
     pub fn cleaned(self) -> Self {
-        self.cleaned_to(MAX_DESCRIPTION)
-    }
-
-    /// Like `cleaned`, with a custom limit for the description.
-    pub fn cleaned_to(self, max_description: usize) -> Self {
         let mut seen = HashSet::new();
         let keywords = self
             .keywords
@@ -37,14 +32,20 @@ impl Metadata {
             .filter(|k| seen.insert(k.to_lowercase()))
             .take(MAX_KEYWORDS)
             .collect();
+        Self { title: squash(&self.title), description: squash(&self.description), keywords }
+    }
+
+    /// Shortens texts from the AI. A description loses whole sentences only, so a single
+    /// long sentence can still be over the limit.
+    pub fn shortened(self, max_description: usize) -> Self {
         Self {
-            title: shorten_phrase(&squash(&self.title), MAX_TITLE),
-            description: shorten_sentences(&squash(&self.description), max_description),
-            keywords,
+            title: shorten_phrase(&self.title, MAX_TITLE),
+            description: keep_sentences(&self.description, max_description),
+            ..self
         }
     }
 
-    pub fn problem(&self) -> Option<&'static str> {
+    pub fn missing(&self) -> Option<&'static str> {
         if self.title.is_empty() {
             Some("the title is missing")
         } else if self.description.is_empty() {
@@ -55,23 +56,33 @@ impl Metadata {
             None
         }
     }
+
+    /// Why the texts cannot be saved.
+    pub fn problem(&self) -> Option<&'static str> {
+        if self.title.chars().count() > MAX_TITLE {
+            Some("the title is too long")
+        } else if self.description.chars().count() > MAX_DESCRIPTION {
+            Some("the description is too long")
+        } else {
+            self.missing()
+        }
+    }
 }
 
 fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Cuts at the end of a sentence, or between words when the first sentence is too long.
-fn shorten_sentences(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
+/// Drops sentences from the end until the text fits. The first one always stays whole.
+fn keep_sentences(text: &str, max: usize) -> String {
+    let mut kept = text;
+    while kept.chars().count() > max {
+        match kept.trim_end_matches('.').rfind(". ") {
+            Some(end) => kept = &kept[..=end],
+            None => break,
+        }
     }
-    let head: String = text.chars().take(max).collect();
-    match head.rfind(". ") {
-        Some(end) => head[..=end].to_string(),
-        None if head.ends_with('.') => head,
-        None => shorten(text, max),
-    }
+    kept.to_string()
 }
 
 /// Words that cannot end a title.
@@ -128,7 +139,8 @@ mod tests {
             description: "ok".into(),
             keywords,
         }
-        .cleaned();
+        .cleaned()
+        .shortened(MAX_DESCRIPTION);
         assert!(m.title.chars().count() <= MAX_TITLE);
         assert!(m.title.starts_with("Aerial view of a long"));
         assert_eq!(m.keywords.len(), MAX_KEYWORDS);
@@ -136,12 +148,14 @@ mod tests {
     }
 
     #[test]
-    fn long_description_ends_with_a_full_sentence() {
+    fn long_description_loses_whole_sentences_only() {
         let first = "A fast stream rushes over moss-covered boulders beside golden autumn grass.";
-        let text = format!("{first} Soft overcast light gives a calm mood, {}", "with a steady static camera ".repeat(8));
-        assert_eq!(shorten_sentences(&text, MAX_DESCRIPTION), first);
-        let single = "word ".repeat(60);
-        assert!(shorten_sentences(single.trim(), MAX_DESCRIPTION).ends_with("word"));
+        let text = format!("{first} Soft overcast light gives a calm mood, {}.", "with a steady static camera ".repeat(8));
+        assert_eq!(keep_sentences(&text, MAX_DESCRIPTION), first);
+        let single = format!("{}end.", "word ".repeat(60));
+        assert_eq!(keep_sentences(&single, MAX_DESCRIPTION), single);
+        let meta = Metadata { title: "Stream".into(), description: single, keywords: vec!["stream".into()] };
+        assert_eq!(meta.cleaned().problem(), Some("the description is too long"));
     }
 
     #[test]

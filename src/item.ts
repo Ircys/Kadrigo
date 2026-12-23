@@ -52,8 +52,14 @@ export const missing = (draft: Draft) => [
   ...(parseKeywords(draft.keywords).length ? [] : ["keywords"]),
 ];
 export const isBlank = (draft: Draft) => missing(draft).length === 3;
-/** What is missing before the file can be saved. */
-export const lacksOf = (item: Item, shared: Shared) => [
-  ...missing(item.draft ?? BLANK),
-  ...(licenseOf(item, shared) === "editorial" ? missingPlace(placeOf(item, shared)) : []),
-];
+/** Why the file cannot be saved yet, or an empty text. */
+export function problemOf(item: Item, shared: Shared) {
+  const draft = item.draft ?? BLANK;
+  const lacks = [...missing(draft), ...(licenseOf(item, shared) === "editorial" ? missingPlace(placeOf(item, shared)) : [])];
+  if (lacks.length) return `Missing: ${lacks.join(", ")}`;
+  const long = [
+    ...(draft.title.trim().length > LIMITS.title ? ["title"] : []),
+    ...((prefixOf(item, shared) + draft.description.trim()).length > LIMITS.description ? ["description"] : []),
+  ];
+  return long.length ? `Too long: ${long.join(", ")}` : "";
+}

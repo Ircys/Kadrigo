@@ -1,6 +1,6 @@
 import { memo } from "react";
 import type { Categories } from "./api";
-import { isBlank, lacksOf, licenseOf, LIMITS, placeOf, prefixOf, type Draft, type Item, type Shared, type Status } from "./item";
+import { isBlank, licenseOf, LIMITS, placeOf, prefixOf, problemOf, type Draft, type Item, type Shared, type Status } from "./item";
 import { NOWHERE, type License, type Place } from "./license";
 import { details, parseKeywords, size } from "./text";
 
@@ -28,7 +28,7 @@ type Props = {
 export const Card = memo(function Card({ item, shared, categories, hasKey, busy, onEdit, onSet, onDescribe }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
-  const lacks = draft && !isBlank(draft) && (status === "ready" || status === "described") ? lacksOf(item, shared) : [];
+  const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
   const editorial = licenseOf(item, shared) === "editorial";
   const prefix = prefixOf(item, shared);
   const place = placeOf(item, shared);
@@ -41,9 +41,7 @@ export const Card = memo(function Card({ item, shared, categories, hasKey, busy,
       <div className="body">
         <header>
           <h3 title={item.name}>{item.name}</h3>
-          <span className={`status ${lacks.length ? "" : status}`}>
-            {lacks.length ? `Missing: ${lacks.join(", ")}` : LABEL[status]}
-          </span>
+          <span className={`status ${problem ? "" : status}`}>{problem || LABEL[status]}</span>
         </header>
         <p className="hint">
           {item.kind === "photo" ? "Photo" : "Clip"} · {size(item.size)}

@@ -4,7 +4,7 @@ import { api, pool, type AiError, type Categories, type Quality } from "./api";
 import { Card } from "./Card";
 import { Guide } from "./Guide";
 import { History } from "./History";
-import { BLANK, isBlank, lacksOf, licenseOf, LIMITS, prefixOf, restore, toDraft, toEntry, type Draft, type Item } from "./item";
+import { BLANK, isBlank, licenseOf, LIMITS, prefixOf, problemOf, restore, toDraft, toEntry, type Draft, type Item } from "./item";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
 import { forgetFolder, recentFolders, rememberFolder } from "./recent";
@@ -280,7 +280,7 @@ export function App() {
   // Empty fields opened for typing can still go to the AI.
   const waiting = items.filter((i) => i.info && (!i.draft || isBlank(i.draft)));
   const untouched = waiting.filter((i) => !i.draft);
-  const unsaved = items.filter((i) => i.draft && !lacksOf(i, shared).length && i.status !== "saved");
+  const unsaved = items.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
   const failed = items.find((i) => i.status === "error");
   const texts = items.filter((i) => i.info && i.draft && !isBlank(i.draft));
   const saved = items.some((i) => i.status === "saved");

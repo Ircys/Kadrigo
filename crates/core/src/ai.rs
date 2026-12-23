@@ -6,7 +6,7 @@ use crate::preview::Preview;
 use crate::scan::{Kind, MediaFile};
 use anthropic::types::messages::{
     Base64ImageSourceMediaType, ContentBlockParam, EffortLevel, ImageBlockParam, MessageCreateParams, MessageParam,
-    OutputConfig, StopReason,
+    OutputConfig, StopReason, Usage,
 };
 use anthropic::{ApiErrorKind, CallError, Client};
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,11 @@ impl Quality {
             Quality::Precise => (2.0, 10.0),
         }
     }
+
+    fn cost(self, usage: &Usage) -> f64 {
+        let (input, output) = self.price();
+        (usage.input_tokens as f64 * input + usage.output_tokens as f64 * output) / 1e6
+    }
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -47,6 +52,12 @@ struct Answer {
     adobe_category: String,
     /// One or two names from the Shutterstock category list, best match first.
     shutterstock_categories: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct Shorter {
+    /// The shortened description.
+    description: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -136,9 +147,7 @@ pub async fn describe(
     editorial: Option<&Editorial>,
 ) -> Result<Described, AiError> {
     let reply = client.messages().parse::<Answer>(request(quality, file, preview, note, editorial)).await.map_err(explain)?;
-    let (input, output) = quality.price();
-    let usage = &reply.message.usage;
-    let cost = (usage.input_tokens as f64 * input + usage.output_tokens as f64 * output) / 1e6;
+    let mut cost = quality.cost(&reply.message.usage);
 
     let one = |message: &str| AiError { message: message.into(), fatal: false };
     if reply.message.stop_reason == Some(StopReason::Refusal) {
@@ -148,14 +157,40 @@ pub async fn describe(
         return Err(one("The AI answer was cut off. Try again."));
     }
     let answer = reply.parsed_output.map_err(|_| one("The AI answered in the wrong format. Try again."))?;
-    let meta = Metadata { title: answer.title, description: answer.description, keywords: answer.keywords }
-        .cleaned_to(editorial.map_or(MAX_DESCRIPTION, Editorial::room));
+    let room = editorial.map_or(MAX_DESCRIPTION, Editorial::room);
+    let mut meta = Metadata { title: answer.title, description: answer.description, keywords: answer.keywords }
+        .cleaned()
+        .shortened(room);
     let adobe = agency::adobe_number(&answer.adobe_category);
     let shutterstock = agency::shutterstock_known(&answer.shutterstock_categories, file.kind);
-    if meta.problem().is_some() {
+    if meta.missing().is_some() {
         return Err(one("The AI returned incomplete metadata. Try again."));
     }
+    if meta.description.chars().count() > room {
+        let (shorter, extra) = shorten(client, quality, &meta.description, room).await;
+        cost += extra;
+        // Without a shorter version the full text stays, and the card shows that it is too long.
+        if let Some(description) = shorter {
+            meta.description = description;
+        }
+    }
     Ok(Described { meta, adobe, shutterstock, cost })
+}
+
+/// Asks for a shorter version of one long sentence, without sending the pictures again.
+async fn shorten(client: &Client, quality: Quality, text: &str, room: usize) -> (Option<String>, f64) {
+    // The AI counts characters poorly, so it gets a lower limit.
+    let prompt = format!(
+        "Shorten this photo description to one complete sentence of at most {} characters. \
+         Keep the subject and the action, drop the least important details, add nothing new.\n\n{text}",
+        room * 4 / 5
+    );
+    let params = MessageCreateParams::new(quality.model(), [MessageParam::user(prompt)], 4000)
+        .output_config(OutputConfig::new().effort(EffortLevel::Low));
+    let Ok(reply) = client.messages().parse::<Shorter>(params).await else { return (None, 0.0) };
+    let cost = quality.cost(&reply.message.usage);
+    let shorter = reply.parsed_output.ok().map(|answer| answer.description.split_whitespace().collect::<Vec<_>>().join(" "));
+    (shorter.filter(|text| !text.is_empty() && text.chars().count() <= room), cost)
 }
 
 fn request(
@@ -285,6 +320,26 @@ mod tests {
         let got = describe(&api.client(), Quality::Fast, &file, &preview, "", Some(&editorial)).await.unwrap();
         let whole = format!("{}{}", editorial.dateline, got.meta.description);
         assert!(whole.chars().count() <= MAX_DESCRIPTION && whole.ends_with('.'), "{whole}");
+    }
+
+    #[tokio::test]
+    async fn one_long_sentence_is_rewritten_not_cut() {
+        let api = MockHttpClient::new();
+        let long = format!("An old man sits by the river {}and smiles.", "with a long gray beard ".repeat(9));
+        let answer = format!(
+            r#"{{"title":"Old man","description":"{long}","keywords":["man"],"adobe_category":"","shutterstock_categories":[]}}"#
+        );
+        let (file, preview) = clip();
+        api.push_message(Message::mock(answer.clone()));
+        api.push_message(Message::mock(r#"{"description":"An old man with a gray beard sits by the river."}"#));
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", None).await.unwrap();
+        assert_eq!(got.meta.description, "An old man with a gray beard sits by the river.");
+
+        // Still too long: the user gets the whole text rather than a broken one.
+        api.push_message(Message::mock(answer));
+        api.push_message(Message::mock(format!(r#"{{"description":"{long}"}}"#)));
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", None).await.unwrap();
+        assert_eq!(got.meta.description, long);
     }
 
     #[tokio::test]
