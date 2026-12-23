@@ -29,6 +29,9 @@ Shooting editorial? Set the city, country and date once and they go in front of 
 Everything you describe is kept in History, where you can search it and copy it by hand if an upload form ignores the
 metadata.
 
+In commercial files, the AI also points out the brands and texts it can see. Treat it as a hint: small ones can slip
+through.
+
 ![History of described files](docs/history.png)
 
 ## What leaves your computer
@@ -58,7 +61,9 @@ cargo test -p kadrigo-core   # needs ffmpeg and exiftool
 scripts/build-windows.sh
 ```
 
-There is more in [CONTRIBUTING.md](CONTRIBUTING.md).
+There is more in [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go [here](SECURITY.md).
+
+Kadrigo is designed and tested by [Ircys](https://github.com/Ircys), with code written with the help of AI.
 
 ## License
 
