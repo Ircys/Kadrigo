@@ -1,0 +1,28 @@
+name: Something doesn't work
+description: A file fails, a text is wrong, the app misbehaves
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the message from the app, if there was one. Please don't share your API key.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: file
+    attributes:
+      label: File type and where it came from
+      placeholder: MP4 from a DJI drone, 4K, 60 fps
+  - type: input
+    id: version
+    attributes:
+      label: Kadrigo version
+      description: Shown next to the name at the top of the window
+      placeholder: 0.3.0
+    validations:
+      required: true

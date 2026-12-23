@@ -1,0 +1,11 @@
+name: Idea
+description: Something that would save you time
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Kadrigo to do?
+      description: Tell us how you work today and which part is slow.
+    validations:
+      required: true
