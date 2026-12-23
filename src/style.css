@@ -41,6 +41,7 @@ input:not([type="radio"]), textarea, select {
   width: 100%; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line);
   border-radius: 6px; padding: 7px 10px; resize: vertical;
 }
+.card textarea { field-sizing: content; min-height: calc(2lh + 16px); }
 input[type="radio"] { accent-color: var(--accent); margin: 0; }
 select { width: auto; }
 ::placeholder { color: #85888c; }

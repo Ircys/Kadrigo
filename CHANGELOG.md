@@ -3,6 +3,7 @@
 ## 0.3.1
 
 - Descriptions are never cut mid-sentence. A text over the limit is marked on the card instead of being shortened on save
+- Description and keyword fields grow with the text
 
 ## 0.3.0
 

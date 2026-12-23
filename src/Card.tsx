@@ -74,10 +74,10 @@ export const Card = memo(function Card({ item, shared, categories, hasKey, busy,
             </Field>
             <Field label="Description" used={prefix.length + draft.description.length} max={LIMITS.description}>
               {prefix && <span className="prefix">{prefix}</span>}
-              <textarea rows={2} value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
+              <textarea value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
             </Field>
             <Field label="Keywords" used={parseKeywords(draft.keywords).length} max={LIMITS.keywords}>
-              <textarea rows={3} value={draft.keywords} onChange={(e) => edit({ keywords: e.target.value })} />
+              <textarea value={draft.keywords} onChange={(e) => edit({ keywords: e.target.value })} />
             </Field>
             <CategoryPicker draft={draft} adobe={categories.adobe} shutterstock={categories[item.kind]} onEdit={edit} />
           </fieldset>
