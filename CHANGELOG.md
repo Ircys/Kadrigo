@@ -7,6 +7,7 @@
 - Copies with long names get a name of up to 30 characters, so that Adobe Stock can match them with the CSV. A checkbox turns it off
 - The AI points out visible brands, logos and texts in commercial files
 - Less guessing: tree species, sunsets, contradictory seasons and remarks about a still camera
+- Click a thumbnail to see it larger. For clips you can step through the frames
 
 ## 0.3.0
 

@@ -18,6 +18,7 @@ export type AiError = { message: string; fatal: boolean };
 export const api = {
   scan: (source: string, output: string) => invoke<ScanItem[]>("scan_folder", { source, output }),
   preview: (id: number) => invoke<{ info: Info; thumb: string }>("make_preview", { id }),
+  frames: (id: number) => invoke<{ at: number; url: string }[]>("frames", { id }),
   describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null) =>
     invoke<{ meta: Meta; brands: string[]; cost: number } & Picked>("describe", { id, quality, note, editorial }),
   prepareSave: (ids: number[], output: string, short: boolean) => invoke<number[]>("prepare_save", { ids, output, short }),

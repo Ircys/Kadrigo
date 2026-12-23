@@ -145,6 +145,22 @@ async fn make_preview(app: tauri::AppHandle, id: u64) -> Result<Seen, String> {
     .await
 }
 
+#[derive(Serialize)]
+struct Shot {
+    at: f64,
+    url: String,
+}
+
+/// The pictures behind a thumbnail: the same ones that the AI gets.
+#[tauri::command]
+async fn frames(app: tauri::AppHandle, id: u64) -> Result<Vec<Shot>, String> {
+    blocking(move || {
+        let preview = app.state::<App>().cached_preview(id)?;
+        Ok(preview.frames.iter().map(|frame| Shot { at: frame.at, url: jpeg_url(&frame.jpeg) }).collect())
+    })
+    .await
+}
+
 #[tauri::command]
 async fn describe(
     state: State<'_, App>,
@@ -300,7 +316,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, make_preview, describe, prepare_save, save_file, remember, write_csv, history, delete_past,
+            scan_folder, make_preview, frames, describe, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_console, open_folder
         ])
         .run(tauri::generate_context!())

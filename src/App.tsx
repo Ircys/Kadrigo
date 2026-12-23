@@ -9,6 +9,7 @@ import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
 import { forgetFolder, recentFolders, rememberFolder } from "./recent";
 import { addKeywords, dollars, estimate, files, parseKeywords, removeKeywords } from "./text";
+import { Viewer } from "./Viewer";
 
 type Work = { label: string; done: number; total: number };
 
@@ -34,6 +35,7 @@ export function App() {
   const [existing, setExisting] = useState<{ ids: number[]; found: number[] } | null>(null);
   const [guideOpen, setGuideOpen] = useState(!stored("guide"));
   const [inHistory, setInHistory] = useState(false);
+  const [viewed, setViewed] = useState<number | null>(null);
   const [againOpen, setAgainOpen] = useState(false);
   const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
   const stop = useRef(false);
@@ -295,6 +297,7 @@ export function App() {
   const untouched = waiting.filter((i) => !i.draft);
   const unsaved = items.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
   const failed = items.find((i) => i.status === "error");
+  const inView = items.find((i) => i.id === viewed);
   const show = message?.error ? failed?.id : message?.show;
   const texts = items.filter((i) => i.info && i.draft && !isBlank(i.draft));
   const saved = items.some((i) => i.status === "saved");
@@ -381,7 +384,7 @@ export function App() {
 
         <section className="list">
           {items.map((item) => (
-            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} />
+            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} />
           ))}
         </section>
       </main>
@@ -442,6 +445,7 @@ export function App() {
 
       {keyOpen && <KeyDialog hasKey={hasKey} onChange={setHasKey} onClose={() => setKeyOpen(false)} />}
       {guideOpen && <Guide onClose={closeGuide} />}
+      {inView && <Viewer item={inView} onClose={() => setViewed(null)} />}
       {againOpen && (
         <AgainDialog
           count={texts.length}

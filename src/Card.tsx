@@ -25,9 +25,10 @@ type Props = {
   onSet: (id: number, change: Pick<Item, "license" | "place">) => void;
   onHideBrands: (id: number) => void;
   onDescribe: (id: number) => void;
+  onView: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe }: Props) {
+export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -40,7 +41,13 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
 
   return (
     <article className="card" id={`file-${item.id}`}>
-      <div className="frame">{item.thumb && <img src={item.thumb} alt="" />}</div>
+      <div className="frame">
+        {item.thumb && (
+          <button aria-label={`Enlarge ${item.name}`} onClick={() => onView(item.id)}>
+            <img src={item.thumb} alt="" />
+          </button>
+        )}
+      </div>
       <div className="body">
         <header>
           <h3 title={item.name}>{item.name}</h3>
