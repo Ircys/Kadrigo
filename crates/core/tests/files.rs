@@ -146,3 +146,13 @@ fn never_writes_over_the_original() {
     assert!(write::check_output(source, source, 1).is_err());
     assert!(write::write(&tools(), &s.file, source, &meta()).is_err());
 }
+
+#[test]
+fn copy_gets_the_short_name() {
+    let name = "żółta łódź na morzu przy zachodzie słońca.jpg";
+    let s = Setup::new(name, &["testsrc2=s=320x240", "-frames:v", "1", "-update", "1"], &[]);
+    let saved = write::write(&tools(), &s.file.clone().with_short_name(true), &s.output(), &meta()).unwrap();
+    assert_eq!(saved, s.output().join("żółta łódź na morzu przy.jpg"));
+    assert_eq!(write::read(&tools(), &saved).unwrap(), meta());
+    assert!(s.file.path.ends_with(name) && s.file.path.exists());
+}

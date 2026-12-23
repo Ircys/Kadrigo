@@ -19,13 +19,14 @@ type Props = {
   hasKey: boolean;
   busy: boolean;
   shared: Shared;
+  short: boolean;
   categories: Categories;
   onEdit: (id: number, draft: Draft) => void;
   onSet: (id: number, change: Pick<Item, "license" | "place">) => void;
   onDescribe: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, categories, hasKey, busy, onEdit, onSet, onDescribe }: Props) {
+export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onDescribe }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -47,6 +48,7 @@ export const Card = memo(function Card({ item, shared, categories, hasKey, busy,
           {item.kind === "photo" ? "Photo" : "Clip"} · {size(item.size)}
           {item.info && ` · ${details(item.info, item.kind)}`}
         </p>
+        {short && item.short && <p className="hint">Copy: {item.short}</p>}
         {item.error && <p className="error" role="alert">{item.error}</p>}
         {item.info && (
           <fieldset className="license" disabled={locked || busy}>

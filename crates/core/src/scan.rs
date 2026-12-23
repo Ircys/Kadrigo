@@ -1,6 +1,7 @@
 //! Finds photos and clips in a folder.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
@@ -15,10 +16,26 @@ pub enum Kind {
 pub struct MediaFile {
     /// Path relative to the source folder.
     pub rel: PathBuf,
+    /// Path of the finished copy, relative to the output folder.
+    pub copy: PathBuf,
+    /// A shorter `copy` for Adobe Stock, only if the name is too long for its CSV.
+    pub short: Option<PathBuf>,
     pub path: PathBuf,
     pub kind: Kind,
     pub size: u64,
 }
+
+impl MediaFile {
+    pub fn with_short_name(mut self, wanted: bool) -> Self {
+        if wanted && let Some(short) = self.short.clone() {
+            self.copy = short;
+        }
+        self
+    }
+}
+
+/// Adobe Stock matches CSV rows by names of up to 30 characters.
+const ADOBE_NAME: usize = 30;
 
 pub fn kind_of(path: &Path) -> Option<Kind> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -46,12 +63,48 @@ pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String
         let Ok(rel) = entry.path().strip_prefix(source) else { continue };
         files.push(MediaFile {
             rel: rel.to_path_buf(),
+            copy: rel.to_path_buf(),
+            short: None,
             path: entry.path().to_path_buf(),
             kind,
             size: entry.metadata().map(|m| m.len()).unwrap_or(0),
         });
     }
+    shorten_names(&mut files);
     Ok(files)
+}
+
+/// Agencies see only the file name, so a short name is unique in the whole batch, not just in its subfolder.
+fn shorten_names(files: &mut [MediaFile]) {
+    let name = |file: &MediaFile| file.rel.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let long = |name: &str| name.chars().count() > ADOBE_NAME;
+    let mut taken: HashSet<String> = files.iter().map(name).filter(|n| !long(n)).map(|n| n.to_lowercase()).collect();
+    for file in files {
+        let full = name(file);
+        if !long(&full) {
+            continue;
+        }
+        let short = (1..)
+            .map(|number| if number == 1 { short_name(&full, "") } else { short_name(&full, &format!("-{number}")) })
+            .find(|short| taken.insert(short.to_lowercase()));
+        file.short = short.map(|short| file.rel.with_file_name(short));
+    }
+}
+
+/// Drops words from the end of the name, or cuts it when that would lose more than half.
+fn short_name(name: &str, suffix: &str) -> String {
+    const GAPS: [char; 4] = [' ', '-', '_', '.'];
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    let room = ADOBE_NAME - extension.chars().count() - 1 - suffix.chars().count();
+    let mut head: String = stem.chars().take(room).collect();
+    let mid_word = stem.chars().nth(room).is_some_and(|next| !GAPS.contains(&next));
+    if mid_word
+        && let Some(gap) = head.rfind(GAPS)
+        && head[..gap].chars().count() * 2 >= room
+    {
+        head.truncate(gap);
+    }
+    format!("{}{suffix}.{extension}", head.trim_end_matches(GAPS))
 }
 
 #[cfg(test)]
@@ -72,5 +125,25 @@ mod tests {
         let rel: Vec<_> = found.iter().map(|f| f.rel.as_path()).collect();
         assert_eq!(rel, [Path::new("a.JPG"), Path::new("Łąka/b.mov")]);
         assert_eq!(found[1].kind, Kind::Video);
+    }
+
+    #[test]
+    fn long_names_get_short_unique_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("b")).unwrap();
+        for f in [
+            "11694820-uhd_3840_2160_30fps.mp4",
+            "b/11694820-UHD_3840_2160_60fps.mp4",
+            "exactly-thirty-characters-.jpg",
+            "ŻółtaŁódźNaMorzuBałtyckimWieczorem.jpeg",
+        ] {
+            fs::write(root.join(f), b"x").unwrap();
+        }
+        let found = scan(root, None).unwrap();
+        let copies: Vec<_> = found.into_iter().map(|f| f.with_short_name(true).copy).collect();
+        let expected =
+            ["11694820-uhd_3840_2160.mp4", "b/11694820-UHD_3840_2160-2.mp4", "exactly-thirty-characters-.jpg", "ŻółtaŁódźNaMorzuBałtyckim.jpeg"];
+        assert_eq!(copies, expected.map(PathBuf::from));
     }
 }

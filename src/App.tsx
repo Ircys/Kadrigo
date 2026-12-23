@@ -12,8 +12,6 @@ import { addKeywords, dollars, estimate, files, parseKeywords, removeKeywords } 
 
 type Work = { label: string; done: number; total: number };
 
-/** Adobe Stock matches CSV rows by names of up to 30 characters. */
-const ADOBE_NAME = 30;
 const EDIT_PAUSE = 400;
 
 const stored = (name: string) => localStorage.getItem(name) ?? "";
@@ -25,6 +23,7 @@ export function App() {
   const [output, setOutput] = useState("");
   const [note, setNote] = useState("");
   const [quality, setQuality] = useState<Quality>(stored("quality") === "precise" ? "precise" : "fast");
+  const [short, setShort] = useState(stored("short") !== "no");
   const [license, setLicense] = useState<License>("commercial");
   const [place, setPlace] = useState<Place>(NOWHERE);
   const shared = useMemo(() => ({ license, place }), [license, place]);
@@ -44,6 +43,7 @@ export function App() {
     api.categories().then(setCategories);
   }, []);
   useEffect(() => localStorage.setItem("quality", quality), [quality]);
+  useEffect(() => localStorage.setItem("short", short ? "yes" : "no"), [short]);
 
   const update = useCallback((id: number, change: Partial<Item>) => {
     setItems((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)));
@@ -197,6 +197,12 @@ export function App() {
     else setMessage({ text: `${files(ids.length)} described. Check the text, then save.` });
   }
 
+  function changeShort(on: boolean) {
+    setShort(on);
+    // Copies saved under the other name have to be saved again.
+    setItems((all) => all.map((i) => (i.short && i.status === "saved" ? { ...i, status: "described" } : i)));
+  }
+
   function writeMyself() {
     setMessage(null);
     setItems((all) => all.map((item) => (item.info && !item.draft ? { ...item, draft: BLANK, status: "ready", error: undefined } : item)));
@@ -205,7 +211,7 @@ export function App() {
   async function askSave(ids: number[]) {
     setMessage(null);
     try {
-      const found = await api.prepareSave(ids, output);
+      const found = await api.prepareSave(ids, output, short);
       if (found.length) setExisting({ ids, found });
       else await save(ids);
     } catch (e) {
@@ -219,7 +225,7 @@ export function App() {
     await run("Saving", ids, 2, async (id) => {
       update(id, { status: "saving", error: undefined });
       try {
-        const saved = await api.save(id, output, toEntry(byId.get(id)!, shared));
+        const saved = await api.save(id, output, short, toEntry(byId.get(id)!, shared));
         update(id, { status: "saved", draft: toDraft(saved) });
       } catch (e) {
         failed += 1;
@@ -233,10 +239,10 @@ export function App() {
       setMessage({ text: String(e), error: true });
       return;
     }
-    const long = ids.filter((id) => byId.get(id)!.name.split(/[\\/]/).pop()!.length > ADOBE_NAME).length;
+    const long = short ? 0 : ids.filter((id) => byId.get(id)!.short).length;
     if (failed) setMessage({ text: `Could not save ${files(failed)}.`, error: true });
     else if (stopped) setMessage({ text: "Stopped." });
-    else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a name over ${ADOBE_NAME} characters: Adobe Stock may skip ${long === 1 ? "it" : "them"} in the CSV.` });
+    else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a name over 30 characters: Adobe Stock may skip ${long === 1 ? "it" : "them"} in the CSV.` });
     else setMessage({ text: `${files(ids.length)} saved, with CSV files for Adobe Stock and Shutterstock.` });
   }
 
@@ -307,6 +313,12 @@ export function App() {
               <button disabled={!!work} onClick={() => openSource(source)}>Reload</button>
             </Folder>
             <Folder label="Save copies to" path={output} onPick={pickOutput} disabled={!!work} />
+            {items.some((i) => i.short) && (
+              <label className="check">
+                <input type="checkbox" checked={short} disabled={!!work} onChange={(e) => changeShort(e.target.checked)} />
+                Shorten names of copies to 30 characters <span className="hint">Adobe Stock limit</span>
+              </label>
+            )}
           </section>
         ) : (
           <Home onPick={pickSource} onOpen={openSource} />
@@ -361,7 +373,7 @@ export function App() {
 
         <section className="list">
           {items.map((item) => (
-            <Card key={item.id} item={item} shared={shared} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onDescribe={again} />
+            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onDescribe={again} />
           ))}
         </section>
       </main>

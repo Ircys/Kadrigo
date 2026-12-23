@@ -37,12 +37,12 @@ button.link { border: 0; padding: 0; color: var(--accent); text-decoration: unde
 button.link:hover { background: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-input:not([type="radio"]), textarea, select {
+input:not([type="radio"], [type="checkbox"]), textarea, select {
   width: 100%; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line);
   border-radius: 6px; padding: 7px 10px; resize: vertical;
 }
 .card textarea { field-sizing: content; min-height: calc(2lh + 16px); }
-input[type="radio"] { accent-color: var(--accent); margin: 0; }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 select { width: auto; }
 ::placeholder { color: #85888c; }
 
@@ -54,6 +54,7 @@ main > * { width: 100%; max-width: 1040px; margin-inline: auto; flex-shrink: 0; 
 
 .setup { display: grid; gap: 10px; }
 .folder { display: grid; grid-template-columns: 110px 1fr auto; align-items: center; gap: 12px; }
+.check { display: flex; align-items: center; gap: 8px; margin-left: 122px; }
 .use { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .use legend { float: left; padding: 0; width: 110px; margin-right: -6px; }
 .use label { display: flex; align-items: center; gap: 8px; }

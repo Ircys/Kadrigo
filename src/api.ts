@@ -10,7 +10,7 @@ export type Info = { width: number; height: number; duration: number; fps: numbe
 export type Picked = { adobe: number | null; shutterstock: string[] };
 export type Entry = Meta & Picked & { dateline: string; license: License; city: string; country: string; date: string };
 export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null };
-export type ScanItem = { id: number; name: string; kind: Kind; size: number; past?: PastEntry | null };
+export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; past?: PastEntry | null };
 export type Categories = { adobe: string[]; photo: string[]; video: string[] };
 export type AiError = { message: string; fatal: boolean };
 
@@ -19,8 +19,9 @@ export const api = {
   preview: (id: number) => invoke<{ info: Info; thumb: string }>("make_preview", { id }),
   describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null) =>
     invoke<{ meta: Meta; cost: number } & Picked>("describe", { id, quality, note, editorial }),
-  prepareSave: (ids: number[], output: string) => invoke<number[]>("prepare_save", { ids, output }),
-  save: (id: number, output: string, entry: Entry) => invoke<Entry>("save_file", { id, output, entry }),
+  prepareSave: (ids: number[], output: string, short: boolean) => invoke<number[]>("prepare_save", { ids, output, short }),
+  save: (id: number, output: string, short: boolean, entry: Entry) =>
+    invoke<Entry>("save_file", { id, output, short, entry }),
   remember: (id: number, entry: Entry) => invoke<void>("remember", { id, entry }),
   writeCsv: (output: string) => invoke<void>("write_csv", { output }),
   history: (search: string, limit: number, offset: number) =>

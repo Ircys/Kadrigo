@@ -45,6 +45,8 @@ struct Item {
     name: String,
     kind: Kind,
     size: u64,
+    /// Name of the copy when the original name is too long for Adobe Stock.
+    short: Option<String>,
     /// Texts from an earlier session. `saved` only if the copy is still in the output folder.
     past: Option<Entry>,
 }
@@ -112,10 +114,12 @@ async fn scan_folder(app: tauri::AppHandle, source: PathBuf, output: PathBuf) ->
             let id = state.next_id.fetch_add(1, Ordering::Relaxed);
             let name = file.rel.to_string_lossy().into_owned();
             let past = state.history.find(&file.path, file.size).map(|mut entry| {
-                entry.saved = entry.saved.filter(|copy| *copy == output.join(&file.rel) && copy.is_file());
+                let known = |copy: &Path| copy == file.rel || Some(copy) == file.short.as_deref();
+                entry.saved = entry.saved.filter(|copy| copy.strip_prefix(&output).is_ok_and(known) && copy.is_file());
                 entry
             });
-            items.push(Item { id, name, kind: file.kind, size: file.size, past });
+            let short = file.short.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
+            items.push(Item { id, name, short, kind: file.kind, size: file.size, past });
             batch.files.insert(id, file);
         }
         *state.batch.lock().unwrap() = batch;
@@ -158,20 +162,20 @@ async fn describe(
 
 /// Checks the output folder and returns the files that are already in it.
 #[tauri::command]
-async fn prepare_save(app: tauri::AppHandle, ids: Vec<u64>, output: PathBuf) -> Result<Vec<u64>, String> {
+async fn prepare_save(app: tauri::AppHandle, ids: Vec<u64>, output: PathBuf, short: bool) -> Result<Vec<u64>, String> {
     blocking(move || {
         let state = app.state::<App>();
-        let files = ids.iter().map(|&id| Ok((id, state.file(id)?))).collect::<Result<Vec<_>, String>>()?;
+        let files = ids.iter().map(|&id| Ok((id, state.file(id)?.with_short_name(short)))).collect::<Result<Vec<_>, String>>()?;
         let source = state.batch.lock().unwrap().source.clone();
         write::check_output(&source, &output, files.iter().map(|(_, f)| f.size).sum())?;
-        Ok(files.iter().filter(|(_, f)| output.join(&f.rel).exists()).map(|(id, _)| *id).collect())
+        Ok(files.iter().filter(|(_, f)| output.join(&f.copy).exists()).map(|(id, _)| *id).collect())
     })
     .await
 }
 
 /// Writes the finished copy. The entry comes back tidied up, the way it is in the file.
 #[tauri::command]
-async fn save_file(app: tauri::AppHandle, id: u64, output: PathBuf, entry: Entry) -> Result<Entry, String> {
+async fn save_file(app: tauri::AppHandle, id: u64, output: PathBuf, short: bool, entry: Entry) -> Result<Entry, String> {
     blocking(move || {
         let state = app.state::<App>();
         if entry.meta.description.trim().is_empty() {
@@ -181,7 +185,7 @@ async fn save_file(app: tauri::AppHandle, id: u64, output: PathBuf, entry: Entry
         if let Some(problem) = meta.problem() {
             return Err(format!("Not saved: {problem}."));
         }
-        let copy = write::write(&state.tools, &state.file(id)?, &output, &meta)?;
+        let copy = write::write(&state.tools, &state.file(id)?.with_short_name(short), &output, &meta)?;
         let description = meta.description.strip_prefix(&entry.dateline).unwrap_or(&meta.description).to_string();
         let entry = Entry { meta: Metadata { description, ..meta }, ..entry };
         state.record(id, &entry, Some(&copy))?;

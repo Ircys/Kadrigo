@@ -36,7 +36,7 @@ fn gigabytes(bytes: u64) -> String {
 /// Copies the file to `output`, adds the metadata to the copy and checks the result.
 /// Only a checked file appears under the final name.
 pub fn write(tools: &Tools, file: &MediaFile, output: &Path, meta: &Metadata) -> Result<PathBuf, String> {
-    let target = output.join(&file.rel);
+    let target = output.join(&file.copy);
     if same_file(&file.path, &target) {
         return Err("The finished file would replace the original, so it was not saved.".into());
     }

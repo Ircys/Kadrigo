@@ -69,7 +69,7 @@ fn adobe_csv(entries: &[Entry]) -> String {
         // Adobe asks for titles without commas in this file.
         let title = entry.meta.title.replace(',', "");
         let category = entry.adobe.map(|n| n.to_string()).unwrap_or_default();
-        row(&mut csv, &[entry.file_name(), &title, &entry.meta.keywords.join(", "), &category, ""]);
+        row(&mut csv, &[&entry.file_name(), &title, &entry.meta.keywords.join(", "), &category, ""]);
     }
     csv
 }
@@ -81,7 +81,7 @@ fn shutterstock_csv(entries: &[Entry]) -> String {
         row(
             &mut csv,
             &[
-                entry.file_name(),
+                &entry.file_name(),
                 &entry.full_description(),
                 &entry.meta.keywords.join(", "),
                 &entry.shutterstock.join(","),
@@ -112,7 +112,8 @@ mod tests {
 
     fn entry() -> Entry {
         Entry {
-            name: "trip/market.jpg".into(),
+            name: "trip/market with a very long name.jpg".into(),
+            saved: Some("out/trip/market.jpg".into()),
             meta: Metadata {
                 title: "Market stall, winter".into(),
                 description: "A vendor sells \"smoked\" cheese.".into(),

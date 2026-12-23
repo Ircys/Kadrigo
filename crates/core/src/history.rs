@@ -47,8 +47,10 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub fn file_name(&self) -> &str {
-        self.name.rsplit(['/', '\\']).next().unwrap_or(&self.name)
+    /// Name of the finished copy, which can be shorter than the name of the original.
+    pub fn file_name(&self) -> String {
+        let copy = self.saved.as_ref().and_then(|copy| copy.file_name()).map(|name| name.to_string_lossy().into_owned());
+        copy.unwrap_or_else(|| self.name.rsplit(['/', '\\']).next().unwrap_or(&self.name).to_string())
     }
 
     pub fn full_description(&self) -> String {
@@ -125,8 +127,14 @@ impl History {
 
     /// Adds or replaces the texts of a file. `copy` is the finished file, if it was just saved.
     pub fn record(&self, original: &Original, entry: &Entry, copy: Option<&Path>) -> Result<(), String> {
-        self.db()
-            .execute(
+        let db = self.db();
+        // The copy may have replaced one made from another original.
+        let replaced = db.execute(
+            "UPDATE entries SET copy = NULL, fresh = 0 WHERE copy = ?1 AND NOT (path = ?2 AND size = ?3)",
+            params![copy.map(Path::to_string_lossy), original.path.to_string_lossy(), original.size as i64],
+        );
+        replaced
+            .and_then(|_| db.execute(
                 "INSERT INTO entries (path, size, name, kind, thumb, title, description, keywords, dateline, license,
                                       city, country, date, adobe, shutterstock, updated, copy, fresh)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17 IS NOT NULL)
@@ -155,7 +163,7 @@ impl History {
                     now(),
                     copy.map(Path::to_string_lossy),
                 ],
-            )
+            ))
             .map(|_| ())
             .map_err(|e| format!("Could not update the history: {e}"))
     }
@@ -194,7 +202,7 @@ impl History {
         deleted.map(|_| ()).map_err(|e| format!("Could not update the history: {e}"))
     }
 
-    /// Entries whose finished copy is still in `output`, sorted by name.
+    /// Entries whose finished copy is still in `output`, sorted by name. `saved` holds the copy even if the texts changed later.
     pub fn saved_in(&self, output: &Path) -> Result<Vec<Entry>, String> {
         let list = || {
             let db = self.db();
@@ -203,7 +211,10 @@ impl History {
             rows.collect::<rusqlite::Result<Vec<_>>>()
         };
         let all = list().map_err(|e| format!("Could not read the history: {e}"))?;
-        Ok(all.into_iter().filter(|(_, copy)| copy.starts_with(output) && copy.is_file()).map(|(entry, _)| entry).collect())
+        Ok(all.into_iter()
+            .filter(|(_, copy)| copy.starts_with(output) && copy.is_file())
+            .map(|(entry, copy)| Entry { saved: Some(copy), ..entry })
+            .collect())
     }
 }
 
@@ -277,6 +288,11 @@ mod tests {
         history.record(&original(source, "Żuk.jpg"), &entry("Third"), None).unwrap();
         assert_eq!(history.find(source, 10).unwrap().saved, None, "edited after saving");
         assert_eq!(history.saved_in(&output).unwrap()[0].meta.title, "Third");
+
+        let other = Path::new("/in/other/Żuk.jpg");
+        history.record(&original(other, "other/Żuk.jpg"), &entry("Fourth"), Some(&copy)).unwrap();
+        let saved = history.saved_in(&output).unwrap();
+        assert_eq!((saved.len(), saved[0].meta.title.as_str()), (1, "Fourth"), "one row for one copy");
         std::fs::remove_file(&copy).unwrap();
         assert!(history.saved_in(&output).unwrap().is_empty());
     }
