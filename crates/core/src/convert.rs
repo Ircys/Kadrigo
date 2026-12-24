@@ -1,8 +1,9 @@
 //! Turns copies into what agencies take: photos into JPEG in sRGB, clips into H.264.
 
+use crate::fragments;
 use crate::preview::{self, Info};
 use crate::retouch::{self, MAX_BYTES};
-use crate::scan::{Kind, MediaFile, is_heic};
+use crate::scan::{Kind, MediaFile, is_other_clip, is_png, is_refused};
 use crate::tools::{Tools, command, run, spawn};
 use crate::trim;
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
@@ -22,13 +23,21 @@ pub struct Fix {
     /// Frames per second, when the clip is only a little off.
     #[serde(default)]
     rate: Option<(u32, u32)>,
+    /// Only the type of the file is wrong, so the picture stays as it is.
+    #[serde(default)]
+    keep: bool,
 }
 
 /// Frame rates that Adobe Stock takes.
 const RATES: [(u32, u32); 8] = [(24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (50, 1), (60000, 1001), (60, 1)];
 
 pub fn needed(file: &MediaFile, info: &Info) -> Option<Fix> {
-    let fix = |label: String, rate| Some(Fix { label, must: is_heic(&file.rel), rate });
+    // Agencies take a PNG only with an empty background, and then it stays a PNG.
+    if info.transparent {
+        return None;
+    }
+    let must = is_refused(&file.rel) || is_png(&file.rel);
+    let fix = |label: String, rate| Some(Fix { label, must, rate, keep: false });
     if file.kind == Kind::Photo {
         let wrong_color = !info.profile.is_empty() && !is_srgb(&info.profile);
         // Turning four inks into three colors needs a person to look at the result.
@@ -37,13 +46,21 @@ pub fn needed(file: &MediaFile, info: &Info) -> Option<Fix> {
         }
         return match wrong_color {
             true => fix("JPG in sRGB".into(), None),
-            false if file.jpg.is_some() || file.size > MAX_BYTES => fix("JPG".into(), None),
+            false if file.remade.is_some() || file.size > MAX_BYTES => fix("JPG".into(), None),
             false => None,
         };
     }
     let speed = |(top, bottom): (u32, u32)| f64::from(top) / f64::from(bottom);
     let off = |rate: &(u32, u32)| (speed(*rate) - info.fps).abs();
     let near = RATES.into_iter().min_by(|a, b| off(a).total_cmp(&off(b))).filter(|rate| off(rate) < info.fps * 0.005);
+    if is_other_clip(&file.rel) {
+        if info.codec == "h264" && file.rel.extension().is_some_and(|e| e.eq_ignore_ascii_case("m4v")) && near.is_none_or(|rate| off(&rate) < 0.02) {
+            return Some(Fix { label: "MP4".into(), must, rate: None, keep: true });
+        }
+        // These files often keep times only roughly, so the frames are always spread evenly.
+        let own = (info.fps > 0.0).then_some(((info.fps * 1000.0).round() as u32, 1000));
+        return fix("MP4 in H.264".into(), near.or(own));
+    }
     let rate = near.filter(|rate| off(rate) > 0.02);
     let hevc = ["hvc1", "hev1", "dvh1", "dvhe"].contains(&info.codec.as_str());
     match rate {
@@ -149,7 +166,21 @@ fn difference(tools: &Tools, (width, height): (usize, usize), raw: &Path, jpeg: 
     result.map(|()| sum as f64 / (width * height * 3) as f64)
 }
 
+/// An ordinary MP4 with the same clip, for the tools that change clips.
+pub fn plain_clip(tools: &Tools, file: &MediaFile, target: &Path, work: &Path) -> Result<(), String> {
+    fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
+    let info = preview::make(tools, file, &work.join("preview"))?.info;
+    let fix = needed(file, &info).ok_or_else(preview::unreadable)?;
+    let made = clip(tools, &file.clone().without_sound(false), &fix, target, work);
+    let _ = fs::remove_dir_all(work);
+    made
+}
+
 fn clip(tools: &Tools, file: &MediaFile, fix: &Fix, target: &Path, work: &Path) -> Result<(), String> {
+    if fix.keep {
+        return fragments::repack(tools, &file.path, target, file.silent);
+    }
+    let other = is_other_clip(&file.path);
     let whole = |path: &Path| std::path::absolute(path).map_err(|e| format!("Could not convert the clip: {e}"));
     let mut ffmpeg = command(&tools.ffmpeg);
     ffmpeg.args(["-v", "error", "-nostdin", "-y", "-i"]).arg(whole(&file.path)?);
@@ -157,18 +188,33 @@ fn clip(tools: &Tools, file: &MediaFile, fix: &Fix, target: &Path, work: &Path) 
         Some(signal) => darken(&mut ffmpeg, signal, work)?,
         None => "format=yuv420p",
     };
-    ffmpeg.args(["-map", "0:v:0", "-vf", filter, "-c:v", "libx264", "-preset", "fast", "-crf", "16"]);
+    // Older cameras save half of the lines at a time, or narrow pixels. Agencies take neither.
+    let filter = if other {
+        format!("bwdif=mode=send_frame:deint=interlaced,{filter},scale=trunc(iw*sar/2)*2:trunc(ih/2)*2:flags=bicubic,setsar=1")
+    } else {
+        filter.to_string()
+    };
+    ffmpeg.args(["-map", "0:v:0", "-vf", &filter, "-c:v", "libx264", "-preset", "fast", "-crf", "16"]);
     match fix.rate {
         Some((top, bottom)) => ffmpeg.args(["-fps_mode", "cfr", "-r", &format!("{top}/{bottom}")]),
         None => ffmpeg.args(["-fps_mode", "passthrough", "-enc_time_base", "demux"]),
     };
     if !file.silent {
-        ffmpeg.args(["-map", "0:a:0?", "-c:a", "copy"]);
+        // Sound from other types of files does not always fit in an MP4.
+        let sound: &[&str] = if other { &["aac", "-b:a", "256k"] } else { &["copy"] };
+        ffmpeg.args(["-map", "0:a:0?", "-c:a"]).args(sound);
     }
     ffmpeg.args(["-map_metadata", "0", "-movflags", "+faststart"]).arg(whole(target)?);
     run(&mut ffmpeg, None, "FFmpeg")?;
 
-    let (before, after) = (trim::cuts(tools, &file.path)?.frames, trim::cuts(tools, target)?.frames);
+    let after = trim::cuts(tools, target)?.frames;
+    if other {
+        let wanted = fragments::timing(tools, &file.path).map_or(0.0, |(length, _)| length);
+        let length = after.last().unwrap_or(&0.0) - after.first().unwrap_or(&0.0);
+        // Sound can last a little longer than the picture.
+        return if (wanted - length).abs() < 1.0 { Ok(()) } else { Err("The check after converting failed: a part of the clip is missing.".into()) };
+    }
+    let before = trim::cuts(tools, &file.path)?.frames;
     let length = |frames: &[f64]| frames.last().unwrap_or(&0.0) - frames.first().unwrap_or(&0.0);
     let same = match fix.rate {
         Some(_) => (length(&before) - length(&after)).abs() < 0.1,
@@ -262,4 +308,15 @@ fn ordinary(signal: Signal, color: [f64; 3]) -> [f64; 3] {
         -0.018_151 * r - 0.100_579 * g + 1.118_730 * b,
     ];
     narrow.map(|v| v.clamp(0.0, 1.0).powf(1.0 / 2.4))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_preview_remembers_the_whole_fix() {
+        let fix = Fix { label: "H.264 at 25 fps".into(), must: false, rate: Some((25, 1)), keep: false };
+        assert_eq!(serde_json::from_str::<Fix>(&serde_json::to_string(&fix).unwrap()).unwrap(), fix);
+    }
 }

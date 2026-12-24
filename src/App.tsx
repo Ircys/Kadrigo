@@ -218,7 +218,7 @@ export function App() {
       api.others(from, to).then((others) => here === looks.current && setOthers(others), () => {});
       if (found.length === 0) {
         setWork(null);
-        setMessage({ text: "No JPG, HEIC, TIFF, MP4 or MOV files in this folder.", error: true });
+        setMessage({ text: "No photos or clips that Kadrigo can open in this folder.", error: true });
         return;
       }
       const written: number[] = [];
@@ -630,7 +630,7 @@ export function App() {
   const used = useMemo(() => items.filter((i) => !i.out), [items]);
   const fixable = [
     ...(used.some((i) => i.kind === "photo" && i.info?.fix && !i.info.fix.must) ? ["JPG in sRGB"] : []),
-    ...(used.some((i) => i.kind === "video" && i.info?.fix) ? ["H.264"] : []),
+    ...(used.some((i) => i.kind === "video" && i.info?.fix && !i.info.fix.must) ? ["H.264"] : []),
   ];
   const warnings = useMemo(() => repeats(used, alikes), [used, alikes]);
   const waiting = used.filter((i) => i.info && (!i.draft || isBlank(i.draft)));
@@ -1010,7 +1010,8 @@ function Home(props: { onPick: () => void; message: string }) {
         <Icon name="folder" />
         <button className="primary big" onClick={props.onPick}>Choose folder</button>
         <p>or drag it here</p>
-        <p className="hint">JPG, HEIC, TIFF, MP4, MOV</p>
+        <p className="hint">Photos: JPG, PNG, HEIC, TIFF, WebP, AVIF, BMP</p>
+        <p className="hint">Clips: MP4, MOV, M4V, MKV, AVI, WebM, MTS, MPG, WMV, 3GP</p>
       </div>
       {props.message && <p className="error" role="alert">{props.message}</p>}
     </section>

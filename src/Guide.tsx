@@ -8,7 +8,7 @@ const PAGES = [
   },
   {
     title: "Pick a folder",
-    text: ["Choose the folder with your photos (JPG, HEIC, TIFF) and clips (MP4, MOV). Subfolders are included.", "The folder stays in the side bar with everything you have done, also when it is not saved to files yet. The cross next to it takes it off the list."],
+    text: ["Choose the folder with your photos (JPG, PNG, HEIC, TIFF and more) and clips (MP4, MOV, MKV, AVI and more). Subfolders are included.", "The folder stays in the side bar with everything you have done, also when it is not saved to files yet. The cross next to it takes it off the list."],
   },
   {
     title: "Describe your files",
@@ -39,7 +39,7 @@ const PAGES = [
     title: "Save",
     text: [
       "Tagged copies go to a new folder next to the old one, with “- tagged” in its name. The originals are not touched.",
-      "Photos and clips in formats that agencies refuse are converted on the way, for example HEIC to JPG. The panel on the right shows what the copy will be.",
+      "Photos and clips in formats that agencies refuse are converted on the way, for example HEIC to JPG or MKV to MP4. A PNG with an empty background stays a PNG. The panel on the right shows what the copy will be.",
       "The same folder gets a CSV file for each chosen agency that takes one. Agencies read the texts from the files, and you can also upload the CSV if a field comes up empty.",
       "History keeps every text you made, with a Copy button.",
     ],

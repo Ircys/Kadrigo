@@ -8,6 +8,7 @@ use kadrigo_core::agency::{self, Agency};
 use kadrigo_core::ask::{self, Ai, Maker};
 use kadrigo_core::ai::{self, AiError, Described, Editorial, Notes, Quality};
 use kadrigo_core::brands::{self, Checked};
+use kadrigo_core::convert;
 use kadrigo_core::dust::Spot;
 use kadrigo_core::fill::Rect;
 use kadrigo_core::history::{Entry, Folder, History, Original};
@@ -51,6 +52,8 @@ struct App {
     retouched: Mutex<Option<(u64, Session)>>,
     /// The clip in the retouch window with the places marked so far.
     marked: Mutex<Option<(u64, Clip, Marks)>>,
+    /// Held while a clip is turned into an ordinary MP4.
+    plain: Mutex<()>,
     /// Ends the work on a single clip.
     stop: AtomicBool,
     next_id: AtomicU64,
@@ -72,8 +75,8 @@ struct Item {
     size: u64,
     /// Name of the copy when the original name is too long for Adobe Stock.
     short: Option<String>,
-    /// Name of the copy of a photo that becomes a JPEG.
-    jpg: Option<String>,
+    /// Name of the copy when it is converted to another type of file.
+    remade: Option<String>,
     /// Texts from an earlier session. `saved` only if the copy is still in the output folder.
     past: Option<Entry>,
     /// The preview, if it is there from the last time.
@@ -110,6 +113,23 @@ impl App {
         }
     }
 
+    /// The clip for the windows that change it. One in an unusual type of file is first turned into an ordinary MP4.
+    fn clip_file(&self, id: u64) -> Result<MediaFile, String> {
+        let file = self.file(id)?;
+        if !scan::is_other_clip(&file.path) {
+            return Ok(file);
+        }
+        // A window asks for a few things at once, and one copy is enough for all of them.
+        let _one = self.plain.lock().unwrap();
+        let copy = self.cache.join(format!("plain-{id}.mp4"));
+        if !copy.exists() {
+            let partial = self.cache.join(format!("plain-{id}.part.mp4"));
+            convert::plain_clip(&self.tools, &file, &partial, &self.cache.join(format!("plain-{id}")))?;
+            fs::rename(&partial, &copy).map_err(|e| format!("Working folder: {e}"))?;
+        }
+        Ok(MediaFile { path: copy, rel: file.rel.with_extension("mp4"), ..file })
+    }
+
     /// The file with everything that the user wants from its copy.
     fn file_to_save(&self, id: u64, wanted: Saving) -> Result<MediaFile, String> {
         let file = self.file(id)?;
@@ -128,7 +148,7 @@ impl App {
         });
         let last = |path: &Option<PathBuf>| path.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
         let name = file.rel.to_string_lossy().into_owned();
-        (id, Item { id, name, short: last(&file.short), jpg: last(&file.jpg), kind: file.kind, size: file.size, past, seen: None })
+        (id, Item { id, name, short: last(&file.short), remade: last(&file.remade), kind: file.kind, size: file.size, past, seen: None })
     }
 
     /// Puts a file made by the app on the list.
@@ -159,7 +179,7 @@ impl App {
     fn playable(&self, id: u64) -> Result<PathBuf, String> {
         let copy = self.cache.join(format!("playable-{id}.mp4"));
         if !copy.exists() {
-            preview::playable(&self.tools, &self.file(id)?, &copy)?;
+            preview::playable(&self.tools, &self.clip_file(id)?, &copy)?;
         }
         Ok(copy)
     }
@@ -255,7 +275,7 @@ async fn frames(app: tauri::AppHandle, id: u64) -> Result<Vec<Shot>, String> {
 async fn cuts(app: tauri::AppHandle, id: u64) -> Result<Cuts, String> {
     blocking(move || {
         let state = app.state::<App>();
-        trim::cuts(&state.tools, &state.file(id)?.path)
+        trim::cuts(&state.tools, &state.clip_file(id)?.path)
     })
     .await
 }
@@ -294,7 +314,7 @@ async fn trim_clip(
         let state = app.state::<App>();
         let report = state.watched(progress);
         let source = state.batch.lock().unwrap().source.clone();
-        let file = state.file(id)?;
+        let file = state.clip_file(id)?;
         let Changes { steady, degrees, slower } = changes;
         let mut rel = if steady || degrees != 0.0 {
             let work = state.cache.join(format!("adjust-{id}"));
@@ -323,7 +343,7 @@ async fn save_frame(app: tauri::AppHandle, id: u64, at: f64, degrees: f64, outpu
         let source = state.batch.lock().unwrap().source.clone();
         let work = state.cache.join(format!("frame-{id}"));
         fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
-        let rel = still::save(&state.tools, &state.file(id)?, &source, at, degrees, &work);
+        let rel = still::save(&state.tools, &state.clip_file(id)?, &source, at, degrees, &work);
         let _ = fs::remove_dir_all(&work);
         state.add(&source, rel?, &output)
     })
@@ -411,7 +431,7 @@ struct OpenedClip {
 async fn clip_open(app: tauri::AppHandle, id: u64) -> Result<OpenedClip, String> {
     blocking(move || {
         let state = app.state::<App>();
-        let clip = Clip::open(&state.tools, &state.file(id)?.path)?;
+        let clip = Clip::open(&state.tools, &state.clip_file(id)?.path)?;
         let opened = OpenedClip { width: clip.width, height: clip.height, frames: clip.times.clone() };
         *state.marked.lock().unwrap() = Some((id, clip, Vec::new()));
         Ok(opened)
@@ -519,7 +539,7 @@ async fn clip_save(app: tauri::AppHandle, id: u64, output: PathBuf, progress: Ch
         let report = state.watched(progress);
         let source = state.batch.lock().unwrap().source.clone();
         let (clip, marks) = state.clip(id, |clip, marks| Ok((clip.clone(), std::mem::take(marks).concat())))?;
-        let rel = clip.save(&state.tools, &state.file(id)?, &source, &marks, &report)?;
+        let rel = clip.save(&state.tools, &state.clip_file(id)?, &source, &marks, &report)?;
         state.add(&source, rel, &output)
     })
     .await
@@ -817,6 +837,7 @@ fn main() {
             });
             Ok(())
         })
+                plain: Mutex::default(),
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, set_uploaded, write_csv, history, delete_past, folders, keep_folder,

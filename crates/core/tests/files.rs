@@ -13,7 +13,7 @@ use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::Clip;
 use kadrigo_core::scan::{self, MediaFile};
 use kadrigo_core::tools::{Progress, Tools};
-use kadrigo_core::{preview, still, trim, write};
+use kadrigo_core::{convert, preview, still, trim, write};
 
 const GO_ON: Progress = &|_| true;
 
@@ -771,6 +771,50 @@ fn photos_are_converted_to_srgb() {
 }
 
 #[test]
+fn pictures_from_other_programs_become_jpeg() {
+    let work = tempfile::tempdir().unwrap();
+    let work = work.path().join("work");
+    let flat = |format| ["color=c=0xC8783C:s=300x200,format=rgb24", "-frames:v", "1", "-pix_fmt", format];
+    let avif = ["color=c=0xC8783C:s=300x200,format=yuv444p", "-frames:v", "1", "-c:v", "libaom-av1", "-still-picture", "1"];
+    let webp = [&flat("bgra")[..], &["-c:v", "libwebp", "-lossless", "1"]].concat();
+    let types = [("głębia.png", &flat("rgb48be")[..]), ("warstwa.png", &flat("rgba")), ("lista.bmp", &flat("bgr24")), ("sieć.webp", &webp), ("nowe.avif", &avif)];
+    for (name, how) in types {
+        let s = Setup::new(name, how, &[]);
+        let info = preview::make(&tools(), &s.file, &work).unwrap().info;
+        assert_eq!((info.width, info.height, info.fix.unwrap().must), (300, 200, true), "{name}");
+        let (label, saved) = converted(&s.file, &work, &s.output());
+        assert_eq!((label.as_str(), saved.extension().unwrap()), ("JPG", "jpg".as_ref()), "{name}");
+        close(color(&saved, 100, 100), [200, 120, 60], 4);
+    }
+}
+
+#[test]
+fn an_empty_background_stays_in_png_and_is_white_elsewhere() {
+    // The left half was erased, but its red color is still in the file.
+    let half = "color=c=red:s=400x300,format=rgba,geq=r=255:g=0:b=0:a='if(lt(X,200),0,255)'";
+    let s = Setup::new("wycięte.png", &[half, "-frames:v", "1"], &["-XMP-dc:Title=FOREIGN", "-Description=FOREIGN"]);
+    let work = s.dir.path().join("work");
+    let seen = preview::make(&tools(), &s.file, &work).unwrap();
+    assert!(seen.info.transparent && seen.info.fix.is_none());
+    let shown = s.dir.path().join("shown.jpg");
+    fs::write(&shown, &seen.frames[0].jpeg).unwrap();
+    close(color(&shown, 50, 150), [255, 255, 255], 3);
+    close(color(&shown, 350, 150), [254, 0, 0], 4);
+
+    let saved = write::write(&tools(), &s.file, &s.output(), &meta()).unwrap();
+    assert_eq!((saved.extension().unwrap(), write::read(&tools(), &saved).unwrap()), ("png".as_ref(), meta()));
+    no_foreign_text(&saved);
+    let bytes = fs::read(&saved).unwrap();
+    let at = |text: &[u8]| bytes.windows(text.len()).position(|part| part == text).unwrap();
+    assert!(at(b"adobe.xmp") < at(b"IDAT"));
+    assert!(preview::make(&tools(), &scan::scan(&s.output(), None).unwrap()[0], &work).unwrap().info.transparent);
+
+    let session = Session::open(&tools(), &s.file, &work).unwrap();
+    let rel = session.save(&tools(), &s.file, s.file.path.parent().unwrap(), None).unwrap();
+    close(color(&s.file.path.parent().unwrap().join(rel), 50, 150), [255, 255, 255], 3);
+}
+
+#[test]
 fn clips_are_converted_to_h264() {
     let hevc = ["-c:v", "libx265", "-tag:v", "hvc1", "-x265-params"];
     let phone = Setup::new(
@@ -797,4 +841,73 @@ fn clips_are_converted_to_h264() {
     assert_eq!(label, "H.264 at 25 fps");
     let frames = trim::cuts(&tools(), &saved).unwrap().frames;
     assert!((149..=151).contains(&(frames.len() - 1)), "{}", frames.len());
+}
+
+#[test]
+fn clips_in_other_files_become_mp4() {
+    let scene = ["testsrc2=s=640x480:r=30000/1001:d=3", "-f", "lavfi", "-i", "sine=d=3"];
+    let types: [(&str, &[&str]); 9] = [
+        ("ekran.mkv", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "libopus"]),
+        ("sieć.webm", &["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-c:a", "libopus"]),
+        ("aparat.AVI", &["-c:v", "mjpeg", "-pix_fmt", "yuvj422p", "-c:a", "pcm_s16le"]),
+        ("strumień.avi", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "mp3"]),
+        ("kamera.MTS", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "ac3", "-f", "mpegts"]),
+        ("taśma.mpg", &["-c:v", "mpeg2video", "-q:v", "3", "-c:a", "mp2", "-f", "vob"]),
+        ("stary.wmv", &["-c:v", "wmv2", "-q:v", "3", "-c:a", "wmav2"]),
+        ("telefon.3gp", &["-c:v", "mpeg4", "-q:v", "3", "-c:a", "aac"]),
+        ("gotowe.m4v", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-f", "mp4"]),
+    ];
+    std::thread::scope(|threads| {
+        for (name, how) in types {
+            threads.spawn(move || {
+                let s = Setup::new(name, &[&scene[..], how].concat(), &[]);
+                let before = fs::read(&s.file.path).unwrap();
+                let work = s.dir.path().join("work");
+                let info = preview::make(&tools(), &s.file, &work).unwrap_or_else(|e| panic!("{name}: {e}")).info;
+                assert_eq!((info.width, info.height, info.sound), (640, 480, true), "{name}");
+                assert!((info.duration - 3.0).abs() < 0.2 && (info.fps - 29.97).abs() < 0.01, "{name}: {} s, {} fps", info.duration, info.fps);
+                let (label, saved) = converted(&s.file, &work, &s.output());
+                assert_eq!(label, if name == "gotowe.m4v" { "MP4" } else { "MP4 in H.264" }, "{name}");
+                assert_eq!(saved.extension().unwrap(), "mp4");
+                let copy = scan::scan(&s.output(), None).unwrap().remove(0);
+                let info = preview::make(&tools(), &copy, &work).unwrap().info;
+                assert_eq!((info.fix.clone(), info.codec.as_str(), info.sound), (None, "avc1", true), "{name}");
+                assert!((info.fps - 29.97).abs() < 0.01, "{name}: {} fps", info.fps);
+                let frames = trim::cuts(&tools(), &saved).unwrap().frames;
+                assert!((88..=93).contains(&frames.len()), "{name}: {} frames", frames.len());
+                assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
+                let silent = s.file.clone().without_sound(true).converted(preview::make(&tools(), &s.file, &work).unwrap().info.fix);
+                let saved = write::write(&tools(), &silent, &s.dir.path().join("ciche"), &meta()).unwrap();
+                let copy = MediaFile::open(saved.parent().unwrap(), saved.file_name().unwrap().into()).unwrap();
+                assert!(!preview::make(&tools(), &copy, &work).unwrap().info.sound, "{name}");
+            });
+        }
+    });
+}
+
+#[test]
+fn clips_from_older_cameras_get_square_pixels_and_whole_frames() {
+    let tape = "testsrc2=s=1440x1080:r=50:d=2,interlace,setsar=4/3";
+    let s = Setup::new("kaseta.m2ts", &[tape, "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-q:v", "3", "-f", "mpegts"], &[]);
+    let work = s.dir.path().join("work");
+    let info = preview::make(&tools(), &s.file, &work).unwrap().info;
+    assert_eq!((info.width, info.height, info.fps), (1920, 1080, 25.0));
+    let (_, saved) = converted(&s.file, &work, &s.output());
+    let about = Command::new("ffmpeg").arg("-i").arg(&saved).output().unwrap().stderr;
+    let about = String::from_utf8_lossy(&about);
+    assert!(about.contains("1920x1080 [SAR 1:1") && about.contains("progressive"), "{about}");
+}
+
+/// Trimming and retouching work on an ordinary copy of such a clip.
+#[test]
+fn clips_in_other_files_can_be_trimmed() {
+    let s = Setup::new("ekran.webm", &["testsrc2=s=640x480:r=25:d=3", "-c:v", "libvpx", "-deadline", "realtime"], &[]);
+    let plain = s.dir.path().join("plain.mp4");
+    convert::plain_clip(&tools(), &s.file, &plain, &s.dir.path().join("work")).unwrap();
+    let file = MediaFile { path: plain, rel: "ekran.mp4".into(), ..s.file.clone() };
+    let source = s.file.path.parent().unwrap();
+    let cuts = trim::cuts(&tools(), &file.path).unwrap();
+    let rel = trim::cut(&tools(), &file, source, (cuts.frames[10], cuts.frames[60]), GO_ON).unwrap();
+    assert_eq!(rel, Path::new("Trimmed/ekran-cut1.mp4"));
+    assert_eq!(trim::cuts(&tools(), &source.join(rel)).unwrap().frames.len(), 51);
 }

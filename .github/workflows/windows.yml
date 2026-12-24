@@ -77,10 +77,15 @@ jobs:
           "$ff" -v error -f lavfi -i testsrc2=s=1920x1080:r=24:d=2 -c:v libx265 -pix_fmt yuv420p10le -tag:v hvc1 -x265-params log-level=error "Próba/telefon.mov"
           "$ff" -v error -f lavfi -i "testsrc2=s=1920x1080:r=30:d=2,format=yuv420p10le" -c:v libx265 -tag:v hvc1 -x265-params log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc "Próba/jasność HDR.mov"
           cp "$GITHUB_WORKSPACE/crates/core/tests/data/phone.heic" "Próba/zdjęcie z telefonu.HEIC"
+          "$ff" -v error -f lavfi -i testsrc2=s=2400x1800 -frames:v 1 -update 1 "Próba/zrzut.png"
+          "$ff" -v error -f lavfi -i "color=black@0:s=2400x1800,format=rgba,drawbox=x=600:y=400:w=900:h=800:c=red@1:t=fill:replace=1" -frames:v 1 -update 1 "Próba/bez tła.png"
+          "$ff" -v error -f lavfi -i testsrc2=s=1920x1080:r=25:d=2 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 "Próba/z ekranu.mkv"
+          "$ff" -v error -f lavfi -i testsrc2=s=1920x1080:r=25:d=2 -f lavfi -i sine=d=2 -pix_fmt yuv420p -c:a ac3 -f mpegts "Próba/kamera.MTS"
           for tools in "$app" "$PWD/Program Żółw"; do
             rm -rf Gotowe
             "$GITHUB_WORKSPACE/pipeline/pipeline.exe" "$(cygpath -w "$tools")" "$(cygpath -w "$PWD/Próba")" "$(cygpath -w "$PWD/Gotowe")" | tee result.txt
-            grep -q "7 files, 0 failed" result.txt
+            grep -q "11 files, 0 failed" result.txt
+            test -f "Gotowe/bez tła.png" && test -f "Gotowe/zrzut.jpg" && test -f "Gotowe/kamera.mp4"
           done
       - name: Read-only files in folders with a path over 260 characters
         shell: bash
@@ -112,7 +117,7 @@ jobs:
         run: |
           $shell = New-Object -ComObject Shell.Application
           $clips = Get-ChildItem "$env:LOCALAPPDATA\Temp\Gotowe" -Recurse -Include *.mp4, *.mov
-          if ($clips.Count -ne 5) { throw "Clips: $($clips.Count)" }
+          if ($clips.Count -ne 7) { throw "Clips: $($clips.Count)" }
           foreach ($clip in $clips) {
             $item = $shell.Namespace($clip.DirectoryName).ParseName($clip.Name)
             $title = $item.ExtendedProperty('System.Title')
@@ -171,6 +176,8 @@ jobs:
           "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i testsrc2=s=1080x1920:r=50:d=3 -f lavfi -i sine=d=3 -pix_fmt yuv420p "Okno z telefonu/phone fast.mp4"
           "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i "color=0xa0b0c0:s=2400x1700,drawbox=x=600:y=500:w=16:h=16:c=0x708090:t=fill,gblur=sigma=4" -frames:v 1 -update 1 -q:v 2 "Okno z telefonu/phone sky.jpg"
           "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i "color=0xa0b0c0:s=1400x900:r=25:d=2,noise=alls=40:all_seed=5,gblur=sigma=9,crop=1280:720:x='3*n':y=40,drawbox=x=600:y=200:w=14:h=14:c=0x808890:t=fill,gblur=sigma=3" -pix_fmt yuv420p "Okno z telefonu/phone dusty.mp4"
+          "$app/ffmpeg/ffmpeg.exe" -v error -i "Okno z telefonu/phone fast.mp4" -t 2 -r 25 -c:v mpeg4 -q:v 3 -c:a pcm_s16le "Okno z telefonu/old camera.avi"
+          "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i "color=black@0:s=2400x1800,format=rgba,drawbox=x=600:y=400:w=900:h=800:c=red@1:t=fill:replace=1" -frames:v 1 -update 1 "Okno z telefonu/logo.png"
           npm install --no-save --silent playwright-core
           # Since version 150 WebView2 ignores the environment variable in programs that run as administrator.
           reg add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' //v kadrigo.exe //t REG_SZ //d --remote-debugging-port=9222 //f

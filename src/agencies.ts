@@ -16,6 +16,8 @@ export type Agency = {
     megabytes?: number;
     /** Takes TIFF too. */
     tiff?: boolean;
+    /** Takes PNG files with an empty background, up to this many megapixels. */
+    png?: number;
   };
   /** Missing when the agency takes no clips, or does not publish its rules. */
   clip?: {
@@ -45,7 +47,7 @@ export const AGENCIES: Agency[] = [
   {
     id: "adobe",
     name: "Adobe Stock",
-    photo: { pixels: [4, 100], megabytes: 45 },
+    photo: { pixels: [4, 100], megabytes: 45, png: 100 },
     clip: { seconds: [5, 60], gigabytes: 3.9, least: FULL_HD, rates: RATES, hevc: false },
     keywords: [1, 49],
     csv: "adobe-stock.csv",
@@ -123,7 +125,7 @@ export const AGENCIES: Agency[] = [
   {
     id: "vecteezy",
     name: "Vecteezy",
-    photo: { pixels: [4], megabytes: 50 },
+    photo: { pixels: [4], megabytes: 50, png: 25 },
     clip: { seconds: [5, 120], gigabytes: 4, least: FULL_HD, rates: MORE_RATES, hevc: false },
     keywords: [5, 50],
     csv: "vecteezy.csv",
@@ -201,6 +203,14 @@ export function agencyLimits(ids: AgencyId[], info: Info, kind: Kind, size: numb
     below(brief, (a) => a.photo.side?.[0], (names, limit) => `Too small for ${names}: ${width} × ${height}, at least ${limit} pixels on each side needed`);
     above(long, (a) => a.photo.side?.[1], (names, limit) => `Too large for ${names}: ${width} × ${height}, up to ${limit} pixels on each side allowed`);
     if (fixed) return found;
+    if (info.transparent) {
+      const without = all.filter((agency) => !agency.photo.png);
+      if (without.length) found.push(`PNG with an empty background does not go to ${namesOf(without, "or")}`);
+      above(pixels, (a) => (a.photo.pixels?.[1] ? undefined : a.photo.png), (names, limit) => `Too large for a PNG at ${names}: ${pixels.toFixed(0)} MP, up to ${limit} MP allowed`);
+      above(size / MB, (a) => a.photo.png && a.photo.megabytes, (names, limit) => `Too big for ${names}: ${(size / MB).toFixed(0)} MB, up to ${limit} MB allowed`);
+      if (profile && !sRGB(profile)) found.push(`Agencies want sRGB colors, this picture uses ${profile}`);
+      return found;
+    }
     const jpegOnly = all.filter((agency) => !agency.photo.tiff);
     if (/\.tiff?$/i.test(name)) {
       if (jpegOnly.length) found.push(`Only JPEG photos go to ${namesOf(jpegOnly)}`);
@@ -231,7 +241,7 @@ const between = ([least, most]: Range, unit: string) =>
 /** The rules in words, for the list of agencies. */
 export function rulesOf({ photo, clip, keywords, csv }: Agency): [string, string][] {
   const photos = [
-    photo.tiff ? "JPEG or TIFF" : "JPEG",
+    photo.tiff ? "JPEG or TIFF" : photo.png ? "JPEG, or PNG with an empty background" : "JPEG",
     ...(photo.pixels ? [between(photo.pixels, " MP")] : []),
     ...(photo.side ? [`${between(photo.side, "")} pixels on each side`] : []),
     ...(photo.megabytes ? [`up to ${photo.megabytes} MB`] : []),

@@ -50,6 +50,30 @@ pub fn timing(tools: &Tools, path: &Path) -> Option<(f64, f64)> {
     parse_timing(&String::from_utf8_lossy(&output.stderr))
 }
 
+/// Size, compression and sound of a clip in a file that ExifTool knows little about.
+pub struct Look {
+    /// The way it is shown: some cameras save narrow pixels, for example 1440x1080 for a picture 1920 wide.
+    pub size: (u64, u64),
+    pub codec: String,
+    pub sound: bool,
+}
+
+pub fn look(tools: &Tools, path: &Path) -> Option<Look> {
+    let output = command(&tools.ffmpeg).args(["-hide_banner", "-nostdin", "-i"]).arg(path).output().ok()?;
+    parse_look(&String::from_utf8_lossy(&output.stderr))
+}
+
+fn parse_look(text: &str) -> Option<Look> {
+    let video = text.lines().find_map(|l| Some(l.split_once(" Video: ")?.1))?;
+    let number = |text: &str| text.parse::<u64>().ok().filter(|&n| n > 0);
+    let pair = |text: &str, sign| text.split_once(sign).and_then(|(a, b)| Some((number(a)?, number(b)?)));
+    let mut words = video.split([' ', ',', '[', ']']);
+    let codec = words.next()?.to_string();
+    let (width, height) = words.find_map(|word| pair(word, 'x'))?;
+    let (wide, high) = video.split_once("SAR ").and_then(|(_, rest)| pair(rest.split(' ').next()?, ':')).unwrap_or((1, 1));
+    Some(Look { size: (width * wide / high, height), codec, sound: text.contains(" Audio: ") })
+}
+
 fn parse_timing(text: &str) -> Option<(f64, f64)> {
     let line = text.lines().find_map(|l| l.trim().strip_prefix("Duration: "))?;
     let mut duration = 0.0;
@@ -91,6 +115,12 @@ mod tests {
         let text = "  Duration: 00:01:04.50, start: 0.000000, bitrate: 1 kb/s\n  \
                     Stream #0:0: Video: h264 (avc1 / 0x31637661), yuv420p, 2160x3840, 60 kb/s, 59.94 fps, 60 tbr";
         assert_eq!(parse_timing(text), Some((64.5, 59.94)));
+        let look = parse_look(text).unwrap();
+        assert_eq!((look.size, look.codec.as_str(), look.sound), ((2160, 3840), "h264", false));
+        let tape = "Stream #0:0[0x1011]: Video: mpeg2video (Main), yuv420p(tv, bt709, top first), 1440x1080 [SAR 4:3 DAR 16:9], 25 fps\n\
+                    Stream #0:1: Audio: mp2, 48000 Hz";
+        let look = parse_look(tape).unwrap();
+        assert_eq!((look.size, look.codec.as_str(), look.sound), ((1920, 1080), "mpeg2video", true));
         assert_eq!(parse_timing("  Duration: N/A, bitrate: N/A"), None);
     }
 }

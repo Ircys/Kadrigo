@@ -9,7 +9,7 @@ import type { Chosen, Maker } from "./makers";
 export type Kind = "photo" | "video";
 export type Quality = "fast" | "precise";
 export type Meta = { title: string; description: string; keywords: string[] };
-export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; sound?: boolean; blurred?: boolean; damaged?: boolean; profile: string; texts?: Meta | null; fix?: Fix | null };
+export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; transparent?: boolean; sound?: boolean; blurred?: boolean; damaged?: boolean; profile: string; texts?: Meta | null; fix?: Fix | null };
 /** What agencies need the copy converted to. `must`: they never take the original format. */
 export type Fix = { label: string; must: boolean };
 /** `adobe` is a category number, counted from 1. `shutterstock` holds up to two names. */
@@ -19,7 +19,7 @@ export type Check = { clean: [number, number] | null };
 /** `brands` lists logos and texts that the AI noticed. `person`: somebody can be recognized. `origin` is the name of the clip this one was cut out of. */
 export type Entry = Meta & Picked & { brands: string[]; person: boolean; check: Check | null; origin: string; dateline: string; license: License; city: string; country: string; date: string };
 export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null; uploaded: AgencyId[] };
-export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; jpg: string | null; past?: PastEntry | null; seen?: Seen | null };
+export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; remade: string | null; past?: PastEntry | null; seen?: Seen | null };
 export type Seen = { info: Info; thumb: string };
 /** Options for all copies in the folder. */
 export type Saving = { short: boolean; silent: boolean; convert: boolean };

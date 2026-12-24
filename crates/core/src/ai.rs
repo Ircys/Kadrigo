@@ -252,7 +252,7 @@ mod tests {
             rel: "a.mp4".into(),
             copy: "a.mp4".into(),
             short: None,
-            jpg: None,
+            remade: None,
             path: "/x/a.mp4".into(),
             kind: Kind::Video,
             size: 1,
