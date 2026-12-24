@@ -4,6 +4,7 @@
 
 - Fixed: trimming or retouching a ProRes clip saved it as H.264. It stays ProRes now, with the same amount of color
 - Files with the same name in different subfolders get unique names of copies, so that the CSV and the agencies can tell them apart
+- A big folder waits out the limit of requests per minute instead of reporting an error, and a used-up spending limit of the API key is explained and stops the work
 
 ## 0.7.0
 

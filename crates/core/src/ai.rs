@@ -137,7 +137,9 @@ fn editorial_rules(editorial: &Editorial) -> String {
 }
 
 pub fn client(key: &str) -> Result<Client, AiError> {
-    Client::new(key.trim()).map_err(|_| AiError { message: "The API key has an invalid format.".into(), fatal: true })
+    // A big folder can run into the limit of requests per minute, which passes after a short wait.
+    let client = Client::builder().api_key(key.trim()).max_retries(5).build();
+    client.map_err(|_| AiError { message: "The API key has an invalid format.".into(), fatal: true })
 }
 
 /// The smallest possible request: checks the key and the account balance.
@@ -254,9 +256,16 @@ pub(crate) fn explain(error: CallError) -> AiError {
             ApiErrorKind::Authentication => ("The API key is invalid or has been deleted.".into(), true),
             ApiErrorKind::PaymentRequired => (NO_FUNDS.into(), true),
             ApiErrorKind::PermissionDenied => ("This API key has no access to the selected model.".into(), true),
+            // A spending limit comes as a bad request or, for the limit of the whole account, as too many requests.
+            ApiErrorKind::BadRequest | ApiErrorKind::RateLimit if api.to_string().contains("API usage limits") => {
+                (SPENDING_LIMIT.into(), true)
+            }
             ApiErrorKind::RateLimit => ("Too many requests at once. Wait a minute and try again.".into(), false),
             // The API also reports missing credit as an ordinary bad request.
             ApiErrorKind::BadRequest if api.to_string().contains("credit balance") => (NO_FUNDS.into(), true),
+            ApiErrorKind::Overloaded | ApiErrorKind::ServiceUnavailable => {
+                ("The AI service is busy. Try again in a few minutes.".into(), false)
+            }
             _ => (format!("The AI service reported an error: {api}"), false),
         },
         CallError::Timeout(_) => ("The AI did not answer in time. Try again.".into(), false),
@@ -267,6 +276,7 @@ pub(crate) fn explain(error: CallError) -> AiError {
 }
 
 const NO_FUNDS: &str = "Your API account is out of credit. Add credit in the Claude Console.";
+const SPENDING_LIMIT: &str = "This API key has reached its spending limit. You can change the limit in the Claude Console.";
 
 /// Placeholder texts for `examples/pipeline.rs`, without asking the AI.
 pub fn sample(file: &MediaFile) -> Described {
@@ -365,6 +375,23 @@ mod tests {
         api.push_message(Message::mock(format!(r#"{{"description":"{long}"}}"#)));
         let got = describe(&api.client(), Quality::Fast, &file, &preview, "", None).await.unwrap();
         assert_eq!(got.meta.description, long);
+    }
+
+    #[tokio::test]
+    async fn a_reached_spending_limit_stops_the_work() {
+        let limits = [
+            (400, "invalid_request_error", "You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."),
+            (429, "rate_limit_error", "You have reached your API usage limits: your organization has crossed its monthly API usage threshold."),
+        ];
+        for (status, kind, message) in limits {
+            let api = MockHttpClient::new();
+            // The answer to a rate limit is repeated for every retry.
+            for _ in 0..3 {
+                api.push_json(status, serde_json::json!({"type": "error", "error": {"type": kind, "message": message}}));
+            }
+            let error = check_key(&api.client()).await.unwrap_err();
+            assert!(error.fatal && error.message == SPENDING_LIMIT, "{}", error.message);
+        }
     }
 
     #[tokio::test]
