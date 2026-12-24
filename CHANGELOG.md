@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - A folder can be dragged onto the window to open it. So can a few files from it
 - The window opens in the size and place where you left it
