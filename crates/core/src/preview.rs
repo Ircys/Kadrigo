@@ -2,6 +2,7 @@
 
 use crate::fill::Picture;
 use crate::fragments;
+use crate::meta::Metadata;
 use crate::scan::{Kind, MediaFile};
 use crate::tools::{Tools, command, run};
 use serde::Serialize;
@@ -25,6 +26,8 @@ pub struct Info {
     pub codec: String,
     /// Color profile of a photo, empty when there is none.
     pub profile: String,
+    /// Texts written into the file earlier, for example in Lightroom.
+    pub texts: Option<Metadata>,
 }
 
 #[derive(Clone, Debug)]
@@ -62,12 +65,18 @@ pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, Str
 fn read_info(tools: &Tools, path: &Path) -> Result<(Info, u64), String> {
     let args = ["-j", "-n", "-ImageWidth", "-ImageHeight", "-Duration", "-VideoFrameRate", "-Orientation", "-CompressorID", "-ICC_Profile:ProfileDescription"];
     let mut args: Vec<String> = args.map(String::from).to_vec();
-    args.extend(DATES.map(|tag| format!("-{tag}")));
+    args.extend([&DATES[..], &TITLES, &DESCRIPTIONS, &KEYWORDS].concat().iter().map(|tag| format!("-{tag}")));
     args.push(path.to_string_lossy().into_owned());
     let json = tools.exiftool(&args).map_err(|_| unreadable())?;
     let parsed: serde_json::Value = serde_json::from_str(&json).map_err(|_| unreadable())?;
     let tag = |name: &str| parsed[0][name].as_f64().unwrap_or(0.0);
     let text = |name: &str| parsed[0][name].as_str().unwrap_or_default().trim().to_string();
+    let first = |names: &[&str]| names.iter().map(|name| text(name)).find(|text| !text.is_empty()).unwrap_or_default();
+    let texts = Metadata {
+        title: first(&TITLES),
+        description: first(&DESCRIPTIONS),
+        keywords: KEYWORDS.iter().map(|name| words(&parsed[0][*name])).find(|list| !list.is_empty()).unwrap_or_default(),
+    };
     let info = Info {
         width: tag("ImageWidth") as u64,
         height: tag("ImageHeight") as u64,
@@ -76,12 +85,29 @@ fn read_info(tools: &Tools, path: &Path) -> Result<(Info, u64), String> {
         date: DATES.iter().find_map(|name| day(parsed[0][*name].as_str()?)),
         codec: text("CompressorID"),
         profile: text("ProfileDescription"),
+        // Cameras and drones leave a title or a description of their own, but never keywords.
+        texts: Some(texts.cleaned()).filter(|texts| !texts.keywords.is_empty()),
     };
     Ok((info, tag("Orientation") as u64))
 }
 
 /// Local camera time comes first; CreateDate in clips is often in UTC.
 const DATES: [&str; 3] = ["DateTimeOriginal", "CreationDate", "CreateDate"];
+
+/// The newer fields come first: programs that write both keep the older ones only for compatibility.
+const TITLES: [&str; 3] = ["Title", "ObjectName", "Headline"];
+const DESCRIPTIONS: [&str; 3] = ["Description", "Caption-Abstract", "ImageDescription"];
+const KEYWORDS: [&str; 3] = ["Subject", "Keywords", "Keyword"];
+
+/// A list, or one text with commas. A keyword made of digits comes as a number.
+fn words(value: &serde_json::Value) -> Vec<String> {
+    match value {
+        serde_json::Value::Array(list) => list.iter().flat_map(words).collect(),
+        serde_json::Value::String(text) => vec![text.clone()],
+        serde_json::Value::Number(number) => vec![number.to_string()],
+        _ => vec![],
+    }
+}
 
 /// `2026:12:23 18:24:32` -> `2026-12-23`; empty dates `0000:00:00` are dropped.
 fn day(value: &str) -> Option<String> {

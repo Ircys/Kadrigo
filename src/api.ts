@@ -5,7 +5,7 @@ import type { License } from "./license";
 export type Kind = "photo" | "video";
 export type Quality = "fast" | "precise";
 export type Meta = { title: string; description: string; keywords: string[] };
-export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; profile: string };
+export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; profile: string; texts?: Meta | null };
 /** `adobe` is a category number, counted from 1. `shutterstock` holds up to two names. */
 export type Picked = { adobe: number | null; shutterstock: string[] };
 /** The outcome of a closer look for brands. `clean` is the longest part of a clip without them, in seconds. */

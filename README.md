@@ -21,7 +21,8 @@ The app isn't signed yet, so Windows may warn you about it. Click "More info", t
 
 Choose a folder with JPG, TIFF, MP4 or MOV files, then click **Describe** or **Write myself**. When the texts look right,
 click **Save**. Copies land in a new folder next to the original one, along with CSV files for Adobe Stock and
-Shutterstock. The originals stay as they were.
+Shutterstock. The originals stay as they were. If a file already has texts inside, from Lightroom for example, you start
+with those.
 
 The app also tells you when a file does not meet the technical rules of Adobe Stock or Shutterstock, for example when a
 photo is under 4 MP or a clip is longer than 60 seconds. It warns you about shots that look almost the same too, since

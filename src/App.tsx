@@ -129,13 +129,18 @@ export function App() {
         setMessage({ text: "No JPG, TIFF, MP4 or MOV files in this folder.", error: true });
         return;
       }
+      const written: number[] = [];
       await run("Preparing previews", found.map((f) => f.id), 2, async (id) => {
         try {
           const seen = await api.preview(id);
           await compare(id, seen.thumb);
           const before = past.get(id);
-          if (!before) return update(id, { ...seen, status: "ready" });
-          const item: Partial<Item> = { ...seen, ...restore(before), status: before.saved ? "saved" : "described" };
+          const texts = before ? null : seen.info.texts;
+          if (!before && !texts) return update(id, { ...seen, status: "ready" });
+          if (texts) written.push(id);
+          const item: Partial<Item> = before
+            ? { ...seen, ...restore(before), status: before.saved ? "saved" : "described" }
+            : { ...seen, draft: toDraft({ ...texts!, adobe: null, shutterstock: [] }), status: "described" };
           if (!item.draft) item.status = "ready";
           known.current.set(id, JSON.stringify(toEntry(item as Item, shared)));
           update(id, item);
@@ -143,6 +148,7 @@ export function App() {
           update(id, { status: "error", error: String(e) });
         }
       });
+      if (written.length) setMessage({ text: `${files(written.length)} already had texts inside.`, show: Math.min(...written) });
       // Files skipped by Stop come back after Reload.
       if (stop.current) {
         setItems((all) => all.filter((item) => item.status !== "loading"));

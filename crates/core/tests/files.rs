@@ -126,6 +126,30 @@ fn fragmented_video() {
     assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
 }
 
+/// Someone may have described the files in another program already.
+#[test]
+fn texts_already_in_the_file_are_found() {
+    let photo = ["testsrc2=s=640x480", "-frames:v", "1", "-update", "1"];
+    let clip = ["testsrc2=s=640x480:d=1", "-pix_fmt", "yuv420p"];
+    let found = |name: &str, lavfi: &[&str], tags: &[&str]| {
+        let s = Setup::new(name, lavfi, tags);
+        preview::make(&tools(), &s.file, &s.dir.path().join("work")).unwrap().info.texts
+    };
+    let texts = |title: &str, description: &str, keywords: &[&str]| {
+        Some(Metadata { title: title.into(), description: description.into(), keywords: keywords.iter().map(|k| k.to_string()).collect() })
+    };
+    let xmp = ["-XMP-dc:Title=Żuraw", "-XMP-dc:Description=Nad  morzem", "-XMP-dc:Subject=2026", "-XMP-dc:Subject=żuraw", "-IPTC:Keywords=old"];
+    assert_eq!(found("xmp.jpg", &photo, &xmp), texts("Żuraw", "Nad morzem", &["2026", "żuraw"]));
+    let iptc = ["-IPTC:ObjectName=Crane", "-IPTC:Caption-Abstract=By the sea", "-IPTC:Keywords=crane"];
+    assert_eq!(found("iptc.jpg", &photo, &iptc), texts("Crane", "By the sea", &["crane"]));
+    assert_eq!(found("clip.mp4", &clip, &["-Keys:Title=Sea", "-Keys:Keywords=sea, wave"]), texts("Sea", "", &["sea", "wave"]));
+    assert_eq!(found("drone.jpg", &photo, &["-ImageDescription=default", "-XMP-dc:Title=DJI_0012"]), None);
+    let s = Setup::new("saved.mp4", &clip, &[]);
+    write::write(&tools(), &s.file, &s.output(), &meta()).unwrap();
+    let saved = scan::scan(&s.output(), None).unwrap().remove(0);
+    assert_eq!(preview::make(&tools(), &saved, &s.dir.path().join("work")).unwrap().info.texts, Some(meta()));
+}
+
 #[test]
 fn previews_are_small_rotated_and_private() {
     let s = Setup::new(
