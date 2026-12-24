@@ -38,7 +38,7 @@ async fn one(client: &anthropic::Client, quality: Quality, task: &str, path: &Pa
     if task == "brands" {
         let (duration, pictures) = preview::details(&tools, &file, &work)?;
         let got = brands::check(client, quality, file.kind, duration, &pictures).await.map_err(|e| e.message)?;
-        println!("{} pictures, ${:.4}", pictures.len(), got.cost);
+        println!("{} pictures, ${:.5}", pictures.len(), got.cost);
         println!("brands: {:#?}\nclean: {:?} of {duration:.1} s", got.brands, got.check.clean);
         return Ok(got.cost);
     }
@@ -47,6 +47,6 @@ async fn one(client: &anthropic::Client, quality: Quality, task: &str, path: &Pa
     println!("title ({}): {}", got.meta.title.chars().count(), got.meta.title);
     println!("description ({}): {}", got.meta.description.chars().count(), got.meta.description);
     println!("keywords ({}): {}", got.meta.keywords.len(), got.meta.keywords.join(", "));
-    println!("categories: {:?} {:?}\nbrands: {:?}, person: {}\n${:.4}", got.adobe, got.shutterstock, got.brands, got.person, got.cost);
+    println!("categories: {:?} {:?}\nbrands: {:?}, person: {}\n${:.5}", got.adobe, got.shutterstock, got.brands, got.person, got.cost);
     Ok(got.cost)
 }
