@@ -32,7 +32,8 @@ export type Area = { shape: "brush"; points: [number, number][]; radius: number 
 /** Where a marked place is in a clip. Each move turns a point of the marked frame into a point of the frame number `first`, `first + 1` and so on. */
 export type Followed = { first: number; moves: [number, number, number, number, number, number][] };
 export type Categories = { adobe: string[]; photo: string[]; video: string[] };
-export type AiError = { message: string; fatal: boolean };
+/** `cost`: an answer that cannot be used is paid for too. */
+export type AiError = { message: string; fatal: boolean; cost?: number };
 
 export type Spot = { x: number; y: number; radius: number };
 

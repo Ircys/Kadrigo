@@ -55,10 +55,12 @@ pub struct Described {
 }
 
 /// `fatal` means that the next files would fail too.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct AiError {
     pub message: String,
     pub fatal: bool,
+    /// Dollars. An answer that cannot be used is paid for too.
+    pub cost: f64,
 }
 
 /// An editorial description starts with the place and date, for example
@@ -150,7 +152,7 @@ pub async fn describe(
     let adobe = agency::adobe_number(&answer.adobe_category);
     let shutterstock = agency::shutterstock_known(&answer.shutterstock_categories, file.kind);
     if meta.missing().is_some() {
-        return Err(skip("The AI returned incomplete metadata. Try again."));
+        return Err(AiError { cost, ..skip("The AI returned incomplete metadata. Try again.") });
     }
     if meta.description.chars().count() > room {
         let (shorter, extra) = shorten(ai, quality, &meta.description, room).await;
@@ -184,7 +186,10 @@ async fn shorten(ai: &Ai, quality: Quality, text: &str, room: usize) -> (Option<
         room * 4 / 5
     );
     let question = Question { parts: vec![Part::Text(prompt)], ..Default::default() };
-    let Ok((answer, cost)) = ai.ask::<Shorter>(quality, question).await else { return (None, 0.0) };
+    let (answer, cost) = match ai.ask::<Shorter>(quality, question).await {
+        Ok(answer) => answer,
+        Err(error) => return (None, error.cost),
+    };
     let shorter = Some(answer.description.split_whitespace().collect::<Vec<_>>().join(" "));
     (shorter.filter(|text| !text.is_empty() && text.chars().count() <= room), cost)
 }

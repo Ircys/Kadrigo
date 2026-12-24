@@ -423,6 +423,7 @@ export function App() {
         update(id, { status: "described", brands: item.brands, person, draft: toDraft({ ...result.meta, adobe: result.adobe, shutterstock: result.shutterstock }) });
       } catch (e) {
         const error = e as AiError;
+        pay(error.cost ?? 0);
         failed += 1;
         update(id, { status: "error", error: error.message });
         // Wrong key or no credit: asking about the next files makes no sense.
@@ -501,6 +502,7 @@ export function App() {
         const text = count === 0 ? "No brands found." : count === 1 ? "Found 1 brand or text." : `Found ${count} brands or texts.`;
         setMessage({ text, show: id });
       } catch (e) {
+        pay((e as AiError).cost ?? 0);
         setMessage({ text: (e as AiError).message, error: true });
       }
     });

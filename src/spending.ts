@@ -14,5 +14,5 @@ export const spend = (cost: number) => localStorage.setItem("spent", JSON.string
 export const limit = () => read<number | null>("limit", null);
 export const setLimit = (value: number | null) => localStorage.setItem("limit", JSON.stringify(value));
 
-/** Whether something at this price still fits in the limit. */
-export const fits = (price: number) => spent() + price <= (limit() ?? Infinity);
+/** Whether something at this price still fits in the limit. What is free always does. */
+export const fits = (price: number) => price === 0 || spent() + price <= (limit() ?? Infinity);

@@ -544,7 +544,7 @@ impl Chosen {
     fn ready(&self) -> Result<Ai, AiError> {
         let key = match self.maker {
             Maker::Local => String::new(),
-            maker => key::load(maker).ok_or(AiError { message: "Add an API key first.".into(), fatal: true })?,
+            maker => key::load(maker).ok_or(AiError { message: "Add an API key first.".into(), fatal: true, ..Default::default() })?,
         };
         Ai::new(self.maker, &key, &self.model)
     }
@@ -562,7 +562,7 @@ async fn describe(
     editorial: Option<Editorial>,
     many: bool,
 ) -> Result<Described, AiError> {
-    let local = |message: String| AiError { message, fatal: false };
+    let local = |message: String| AiError { message, ..Default::default() };
     let file = state.file(id).map_err(local)?;
     let ai = chosen.ready()?;
     let preview = state.cached_preview(id).map_err(local)?;
@@ -572,7 +572,7 @@ async fn describe(
 /// A closer look for brands, only when the user asks for it.
 #[tauri::command]
 async fn check_brands(app: tauri::AppHandle, id: u64, chosen: Chosen, quality: Quality) -> Result<Checked, AiError> {
-    let local = |message: String| AiError { message, fatal: false };
+    let local = |message: String| AiError { message, ..Default::default() };
     let ai = chosen.ready()?;
     let file = app.state::<App>().file(id).map_err(local)?;
     let kind = file.kind;
@@ -705,7 +705,7 @@ async fn has_key(maker: Maker) -> bool {
 #[tauri::command]
 async fn save_key(maker: Maker, key: String) -> Result<(), AiError> {
     Ai::new(maker, &key, "")?.check().await?;
-    key::store(maker, key.trim()).map_err(|message| AiError { message, fatal: true })
+    key::store(maker, key.trim()).map_err(|message| AiError { message, fatal: true, ..Default::default() })
 }
 
 #[tauri::command]
