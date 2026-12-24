@@ -12,10 +12,10 @@ and check screenshots for it too.
 
 A file goes through `scan`, `preview`, `ai`, `write` and `history`. Each is a module in `crates/core/src`.
 
-Run these before you open a pull request. The tests need `ffmpeg` and `exiftool` 13.
+Run these before you open a pull request. `scripts/test-tools.sh` downloads the FFmpeg and ExifTool that ship with the app.
 
 ```bash
-cargo test -p kadrigo-core
+PATH="$(scripts/test-tools.sh):$PATH" cargo test -p kadrigo-core
 cargo clippy --workspace --all-targets
 npm run build
 ```

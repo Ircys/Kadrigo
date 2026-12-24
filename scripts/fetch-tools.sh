@@ -2,8 +2,7 @@
 # Downloads the Windows programs bundled with the app (FFmpeg and ExifTool) to res/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-FFMPEG_WHEEL=0.8.2
-EXIFTOOL=13.69.0
+source scripts/versions.env
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

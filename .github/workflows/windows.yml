@@ -13,13 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: ExifTool, the same version as in the installer
-        run: |
-          version=$(sed -n 's/^EXIFTOOL=//p' scripts/fetch-tools.sh)
-          cd "$RUNNER_TEMP"
-          npm pack --silent "exiftool-vendored.pl@$version" | xargs tar xzf
-          echo "$RUNNER_TEMP/package/bin" >> "$GITHUB_PATH"
+      - run: scripts/test-tools.sh >> "$GITHUB_PATH"
       - run: cargo test -p kadrigo-core
 
   key:

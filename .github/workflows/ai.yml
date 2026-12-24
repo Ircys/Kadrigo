@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libimage-exiftool-perl
+      - run: scripts/test-tools.sh >> "$GITHUB_PATH"
       - uses: actions/cache@v4
         with:
           path: samples
