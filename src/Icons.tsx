@@ -12,13 +12,34 @@ const SHAPES = {
   pause: <path d="M8 5v14M16 5v14" strokeWidth="3.5" />,
   back: <path d="m14 6-6 6 6 6" />,
   forward: <path d="m10 6 6 6-6 6" />,
+  home: <path d="M4 11 12 4l8 7v9h-5.5v-6h-5v6H4z" />,
+  folder: <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2.5 3h8A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />,
+  history: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+  agency: <path d="M12 15V4M8 7.5 12 3.5l4 4M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" />,
+  key: <><circle cx="8" cy="15" r="4" /><path d="M11 12 20 3.5M16 7.5l3 3" /></>,
+  guide: <><circle cx="12" cy="12" r="8.5" /><path d="M9.8 9.6a2.3 2.3 0 1 1 3.3 2.1c-.7.4-1.1.9-1.1 1.7M12 16.3v.1" /></>,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  alert: <path d="M12 7v6M12 16.5v.1" strokeWidth="2.6" />,
+  leave: <><circle cx="12" cy="12" r="8.5" /><path d="M6 18 18 6" /></>,
   close: <path d="M6 6l12 12M18 6 6 18" />,
 };
 
-export function Icon({ name }: { name: keyof typeof SHAPES }) {
+export type IconName = keyof typeof SHAPES;
+
+export function Icon({ name }: { name: IconName }) {
   return (
     <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {SHAPES[name]}
+    </svg>
+  );
+}
+
+/** The same drawing as in assets/icon.svg, without its background. */
+export function Logo() {
+  return (
+    <svg className="logo" viewBox="88 88 336 336" fill="none" strokeLinejoin="round" aria-hidden="true">
+      <path stroke="currentColor" strokeWidth="28" strokeLinecap="round" d="M108 184v-76h76M328 108h76v76M404 328v76h-76M184 404h-76v-76" />
+      <path stroke="var(--accent)" strokeWidth="50" d="M206 158v196M332 158 206 272M242 240l96 114" />
     </svg>
   );
 }

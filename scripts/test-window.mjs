@@ -26,13 +26,15 @@ page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 
 const button = (name) => page.getByRole("button", { name, exact: true });
-const card = (name) => page.locator(".card").filter({ has: page.getByRole("heading", { name, exact: true }) });
-/** What a card says. Cards outside the window are not drawn and have no text yet. */
-async function says(name) {
-  await card(name).scrollIntoViewIfNeeded();
-  await page.waitForFunction((found) => found.innerText, await card(name).elementHandle());
-  return card(name).innerText();
+/** Clicks a file in the grid. Its texts and tools show up on the right. */
+async function pick(name) {
+  await page.locator(".tiles").getByRole("button", { name, exact: true }).click();
+  await card.getByRole("heading", { name, exact: true }).waitFor();
+  return card;
 }
+const card = page.locator(".card");
+/** What the panel says about a file. */
+const says = async (name) => (await pick(name)).innerText();
 const text = (what) => page.getByText(what).first().waitFor();
 let count = 0;
 const shot = (name) => page.screenshot({ path: `${pictures}/${++count}-${name}.png` });
@@ -47,9 +49,10 @@ const happen = (kind, event, payload) =>
   page.evaluate((event) => window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", event), { target: { kind, label: "main" }, event, payload });
 const drop = (path) => happen("Webview", "tauri://drag-drop", { paths: [path], position: { x: 0, y: 0 } });
 async function fill(name, title, description, keywords) {
-  await card(name).getByLabel("Title").fill(title);
-  await card(name).getByLabel("Description").fill(description);
-  await card(name).getByLabel("Keywords").fill(keywords);
+  await pick(name);
+  await card.getByLabel("Title").fill(title);
+  await card.getByLabel("Description").fill(description);
+  await card.getByLabel("Keywords").fill(keywords);
 }
 /** Drags across a part of the picture. Positions go from 0 to 1. */
 async function drag(...points) {
@@ -75,7 +78,7 @@ const red = (selector) =>
   }, selector);
 
 async function trim(name) {
-  await card(name).getByRole("button", { name: "Trim" }).click();
+  await (await pick(name)).getByRole("button", { name: "Trim" }).click();
   await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
 }
 async function steady() {
@@ -117,7 +120,7 @@ try {
   await button("Save frame as photo").click();
   await text("Saved Frames");
 
-  await card("clip.mp4").getByRole("button", { name: "Retouch" }).click();
+  await (await pick("clip.mp4")).getByRole("button", { name: "Retouch" }).click();
   await idle();
   await page.waitForFunction(() => document.querySelectorAll(".paper video")[1]?.readyState >= 2);
   await page.waitForTimeout(500);
@@ -136,7 +139,7 @@ try {
   await button("Save as new clip").click();
   await text("Saved Retouched");
 
-  await card("photo.jpg").getByRole("button", { name: "Retouch" }).click();
+  await (await pick("photo.jpg")).getByRole("button", { name: "Retouch" }).click();
   await idle();
   const photo = ".paper canvas:first-child";
   assert((await red(photo)) > 100, "no red box in the photo");
@@ -157,20 +160,21 @@ try {
   await shot("list");
 
   assert.match(await says("clip.mp4"), /25 fps · sound/);
+  await page.getByRole("tab", { name: "Whole folder" }).click();
   await page.getByLabel("Save clips without sound").check();
   await fill("clip.mp4", "Ściana", "A red box and a gray wall.", "wall, żółty");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");
   await open(`${folder} - tagged`);
   await text("2 files already had texts inside.");
-  assert.equal(await card("clip.mp4").getByLabel("Title").inputValue(), "Ściana");
-  assert.equal(await card("clip.mp4").getByLabel("Keywords").inputValue(), "wall, żółty");
+  assert.equal(await (await pick("clip.mp4")).getByLabel("Title").inputValue(), "Ściana");
+  assert.equal(await (await pick("clip.mp4")).getByLabel("Keywords").inputValue(), "wall, żółty");
   assert.doesNotMatch(await says("clip.mp4"), /sound/);
   await shot("saved copies");
 
   const phone = `${folder} z telefonu`;
   await drop(`${phone}\\phone.heic`);
-  await text("Copy: phone.jpg · JPG in sRGB");
+  assert.match(await says("phone.heic"), /Copy: phone\.jpg · JPG in sRGB/);
   await button("Write myself").click();
   await trim("phone fast.mp4");
   await page.getByLabel("Speed").selectOption({ label: "2× slower, 25 fps" });
@@ -181,7 +185,7 @@ try {
   await text("Straightening: ");
   await text(/^Saved Trimmed.phone fast-slow1\.mp4/);
   assert.doesNotMatch(await says(/fast-slow1/), /50 fps|sound/);
-  await card("phone sky.jpg").getByRole("button", { name: "Retouch" }).click();
+  await (await pick("phone sky.jpg")).getByRole("button", { name: "Retouch" }).click();
   await idle();
   await button("Dust").click();
   await text("Found 1 small dark spot.");
@@ -190,7 +194,7 @@ try {
   await text("No dust found");
   await button("Save as new photo").click();
   await text(/^Saved Retouched.phone sky-edit1\.jpg/);
-  await card("phone dusty.mp4").getByRole("button", { name: "Retouch" }).click();
+  await (await pick("phone dusty.mp4")).getByRole("button", { name: "Retouch" }).click();
   await idle();
   await button("Dust").click();
   await text("Found 1 small dark spot.");
@@ -207,7 +211,7 @@ try {
   await fill("phone.heic", "Green and orange", "Two flat colors.", "green, orange");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");
-  await card("phone.heic").getByRole("checkbox", { name: "Pond5" }).check();
+  await (await pick("phone.heic")).getByRole("checkbox", { name: "Pond5" }).check();
   const csv = readdirSync(`${phone} - tagged`).filter((name) => name.endsWith(".csv"));
   assert.deepEqual(csv.sort(), ["pond5.csv", "shutterstock.csv"]);
   assert.match(readFileSync(`${phone} - tagged/pond5.csv`, "utf8"), /phone\.jpg,Green and orange,Two flat colors\.,"green, orange",,,no/);
