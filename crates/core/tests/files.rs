@@ -285,3 +285,21 @@ fn retouched_photo_keeps_its_details_but_not_the_removed_thing() {
     assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
     assert_eq!(fs::read_dir(source.join("Retouched")).unwrap().count(), 1, "a temporary file is left");
 }
+
+/// `plate.jpg` is a part of a frame from a Pexels clip: text on a plate, with buttons, an edge and a dark line nearby.
+#[test]
+fn nothing_from_nearby_appears_where_text_was() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let file = MediaFile::open(&folder, "plate.jpg".into()).unwrap();
+    let work = tempfile::tempdir().unwrap();
+    for (left, top, right, bottom) in [(217, 217, 362, 273), (210, 215, 370, 280), (215, 215, 365, 275), (218, 218, 361, 272)] {
+        let mut session = Session::open(&tools(), &file, &work.path().join("work")).unwrap();
+        let area = Area::Box { x: left as f64, y: top as f64, width: (right - left) as f64, height: (bottom - top) as f64 };
+        session.apply(Effect::Remove, &area).unwrap();
+        let view = session.view(Some(Rect { x: left, y: top, width: right - left, height: bottom - top }));
+        let mut greens: Vec<u8> = view.chunks_exact(4).map(|p| p[1]).collect();
+        greens.sort_unstable();
+        let (darkest, middle, lightest) = (greens[0], greens[greens.len() / 2], greens[greens.len() - 1]);
+        assert!(middle - darkest < 20 && lightest - middle < 20, "{left},{top}: {darkest} {middle} {lightest}");
+    }
+}

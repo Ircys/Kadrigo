@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: removing text from a plain surface could leave a line or a copy of something nearby
+
 ## 0.5.0
 
 - Retouch for photos: paint over a logo or text and it is gone, or blurred. It runs on your computer, without AI and at no cost. The new photo is saved in the Retouched folder and the original stays as it was

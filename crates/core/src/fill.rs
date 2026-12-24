@@ -59,6 +59,8 @@ struct Level {
     targets: Vec<usize>,
     /// Centers of patches that lie fully outside it.
     sources: Mask,
+    /// A smooth guess of the colors in the hole, used at the smallest size only.
+    guess: Option<Vec<[f32; 3]>>,
 }
 
 impl Level {
@@ -70,7 +72,7 @@ impl Level {
         };
         let sources = (0..w * h).map(|i| !near[i] && inside(i)).collect();
         let targets = (0..w * h).filter(|&i| near[i]).collect();
-        Self { w, h, color, hole, targets, sources }
+        Self { w, h, color, hole, targets, sources, guess: None }
     }
 
     fn half(&self) -> Self {
@@ -118,11 +120,25 @@ impl Level {
         // Patches at the edge of the picture have fewer pixels to compare.
         let rows = (ay + REACH).min(self.h as i32 - 1) - (ay - REACH).max(0) + 1;
         let columns = (ax + REACH).min(self.w as i32 - 1) - (ax - REACH).max(0) + 1;
-        sum * (SIZE * SIZE) as f32 / (rows * columns) as f32
+        let mut cost = sum * (SIZE * SIZE) as f32 / (rows * columns) as f32;
+        if let Some(guess) = &self.guess {
+            // Otherwise a line or a button from nearby could settle on a plain surface.
+            let (p, q) = (guess[a], self.color[b]);
+            cost += UNLIKELY * (0..3).map(|c| (p[c] - q[c]).powi(2)).sum::<f32>();
+        }
+        cost
+    }
+
+    /// Whether patches in the middle of the hole are still close enough to its edge to fit what is around.
+    fn is_small(&self) -> bool {
+        let known: Mask = self.hole.iter().map(|on| !on).collect();
+        grow(&known, self.w, self.h, REACH as usize + 1).iter().all(|near| *near)
     }
 }
 
 const SIZE: i32 = 2 * REACH + 1;
+/// How much a color far from the smooth guess counts against a source.
+const UNLIKELY: f32 = 7.0;
 
 /// Marks everything up to `by` pixels away, in a square.
 fn grow(mask: &[bool], w: usize, h: usize, by: usize) -> Mask {
@@ -305,9 +321,7 @@ pub fn remove(picture: &mut Picture, hole: &[bool]) -> Result<(), String> {
     let mut levels = vec![Level::new(w, h, color, hole.to_vec())];
     loop {
         let last = levels.last().unwrap();
-        // At the smallest size the hole should be hardly larger than a patch.
-        let thin = last.hole.iter().filter(|on| **on).count() < 30;
-        if thin || last.w.min(last.h) < 40 {
+        if last.is_small() || last.w.min(last.h) < 40 {
             break;
         }
         let next = last.half();
@@ -352,6 +366,7 @@ pub fn remove(picture: &mut Picture, hole: &[bool]) -> Result<(), String> {
             _ => {
                 let known = level.color.iter().zip(&level.hole).map(|(c, on)| (*c, if *on { 0.0 } else { 1.0 })).collect();
                 level.color = spread(level.w, level.h, known);
+                level.guess = Some(level.color.clone());
                 level.targets.iter().map(|_| sources[random.below(sources.len())]).collect()
             }
         };
@@ -394,7 +409,9 @@ fn finish(picture: &mut Picture, level: &Level, votes: Vec<([f32; 3], f32)>) {
             if level.hole[i] || (ring[i] && votes[i].1 == 0.0) {
                 ([0.0; 3], 0.0)
             } else if ring[i] {
-                (std::array::from_fn(|c| (level.color[i][c] - votes[i].0[c]).clamp(-24.0, 24.0)), 1.0)
+                let miss: [f32; 3] = std::array::from_fn(|c| level.color[i][c] - votes[i].0[c]);
+                // A large difference is another thing, not another light.
+                (miss, if miss.iter().all(|m| m.abs() < 16.0) { 1.0 } else { 0.0 })
             } else {
                 // Farther away nothing is needed, and it must not weigh in.
                 ([0.0; 3], 0.0)
