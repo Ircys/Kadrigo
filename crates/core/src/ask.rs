@@ -150,7 +150,8 @@ impl Ai {
                     "model": chat.maker.model(Quality::Fast),
                     "messages": [{"role": "user", "content": "Reply with: ok"}],
                     "reasoning_effort": "low",
-                    "max_completion_tokens": 256,
+                    // OpenAI refuses the whole request when the thinking does not fit. Only what is used costs money.
+                    "max_completion_tokens": 2000,
                 });
                 chat.send(&body).await.map(|_| ())
             }
@@ -167,26 +168,25 @@ impl Ai {
         match self {
             Ai::Claude(client) => {
                 let reply = client.messages().parse::<T>(claude_request(quality, question)).await.map_err(explain)?;
-                match reply.message.stop_reason {
-                    Some(StopReason::EndTurn) => {}
-                    Some(StopReason::Refusal) => return Err(skip(DECLINED)),
-                    _ => return Err(skip(CUT_OFF)),
-                }
                 let cost = Tokens::of_claude(&reply.message.usage).cost(Maker::Claude, quality);
-                Ok((reply.parsed_output.map_err(|_| skip(WRONG_FORMAT))?, cost))
+                let answer = match reply.message.stop_reason {
+                    Some(StopReason::EndTurn) => reply.parsed_output.map_err(|_| skip(WRONG_FORMAT)),
+                    Some(StopReason::Refusal) => Err(skip(DECLINED)),
+                    _ => Err(skip(CUT_OFF)),
+                };
+                paid(answer, cost)
             }
             Ai::Chat(chat) => {
                 let reply = chat.send(&chat_request(chat.maker, quality, question, schema::<T>())).await?;
                 let choice = &reply["choices"][0];
                 let refused = choice["message"]["refusal"].as_str().is_some_and(|why| !why.is_empty());
-                match choice["finish_reason"].as_str() {
-                    Some("content_filter") => return Err(skip(DECLINED)),
-                    _ if refused => return Err(skip(DECLINED)),
-                    Some("stop") => {}
-                    _ => return Err(skip(CUT_OFF)),
-                }
-                let cost = Tokens::of_chat(&reply["usage"]).cost(chat.maker, quality);
-                Ok((read(&choice["message"]["content"])?, cost))
+                let answer = match choice["finish_reason"].as_str() {
+                    Some("content_filter") => Err(skip(DECLINED)),
+                    _ if refused => Err(skip(DECLINED)),
+                    Some("stop") => read(&choice["message"]["content"]),
+                    _ => Err(skip(CUT_OFF)),
+                };
+                paid(answer, Tokens::of_chat(&reply["usage"]).cost(chat.maker, quality))
             }
             Ai::Local(local) => Ok((local.ask(question).await?, 0.0)),
         }
@@ -204,12 +204,12 @@ const RETRIES: u32 = 5;
 
 /// An error of one file.
 pub(crate) fn skip(message: &str) -> AiError {
-    AiError { message: message.into(), fatal: false }
+    AiError { message: message.into(), ..Default::default() }
 }
 
 /// An error that the next files would run into too.
 fn stop(message: impl Into<String>) -> AiError {
-    AiError { message: message.into(), fatal: true }
+    AiError { message: message.into(), fatal: true, ..Default::default() }
 }
 
 fn bad_format() -> AiError {
@@ -222,6 +222,11 @@ fn no_funds(maker: Maker) -> AiError {
 
 fn spending_limit(maker: Maker) -> AiError {
     stop(format!("This API key has reached its spending limit. You can change the limit in {}.", maker.console()))
+}
+
+/// An answer that cannot be used costs as much as a good one.
+fn paid<T>(answer: Result<T, AiError>, cost: f64) -> Result<(T, f64), AiError> {
+    answer.map(|answer| (answer, cost)).map_err(|error| AiError { cost, ..error })
 }
 
 fn read<T: DeserializeOwned>(content: &Value) -> Result<T, AiError> {
@@ -577,7 +582,7 @@ pub(crate) mod tests {
         for (finish, content, message) in [("length", "{\"ti", CUT_OFF), ("content_filter", "", DECLINED), ("stop", "Sure!", WRONG_FORMAT)] {
             let (address, _questions) = server(vec![(200, answer(finish, content))]);
             let error = chat(Maker::OpenAi, &address).ask::<Answer>(Quality::Fast, question()).await.unwrap_err();
-            assert!(!error.fatal && error.message == message, "{}", error.message);
+            assert!(!error.fatal && error.message == message && error.cost > 0.0, "{error:?}");
         }
     }
 
