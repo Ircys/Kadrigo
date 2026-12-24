@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Slow motion: clips shot at 48 or more frames per second can be slowed down in the Trim window. The AI is told about it
+- Straighten: photos with a crooked horizon can be turned in the Retouch window. Draw a line along the horizon or move the slider
 
 ## 0.10.0
 

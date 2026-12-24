@@ -1,16 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Area, type Effect, type Rect } from "./api";
+import { api, type Area, type Effect, type Rect, type Shown } from "./api";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
+import { clamp } from "./player";
 import { follow, pointIn, useZoom } from "./zoom";
 
-type Tool = Effect | "crop";
+type Tool = Effect | "crop" | "straighten";
 type Props = { item: Item; editorial: boolean; onClose: () => void; onSave: (crop: Rect | null) => void };
 
-const TOOLS = [["remove", "Remove"], ["blur", "Blur"], ["crop", "Crop"]] as const;
+const TOOLS = [["remove", "Remove"], ["blur", "Blur"], ["crop", "Crop"], ["straighten", "Straighten"]] as const;
 const SHAPES = [["brush", "Brush"], ["box", "Rectangle"]] as const;
 const BRUSH = { min: 4, max: 60, step: 4 };
+const MAX_ANGLE = 15;
 const MIN_PIXELS = 4e6;
+
+const HINTS: Record<Tool, string> = {
+  remove: "Paint over a logo or text to remove it.",
+  blur: "Paint over a logo or text to blur it.",
+  crop: "Drag a frame around the part to keep.",
+  straighten: "Draw a line along the horizon or a wall, or move the slider.",
+};
 
 /** Full window for one photo: mark a place, and it is removed or blurred at once. */
 export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
@@ -19,24 +28,28 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
   const before = useRef<HTMLCanvasElement>(null);
   const marks = useRef<HTMLCanvasElement>(null);
   const saving = useRef(false);
-  const [photo, setPhoto] = useState<{ width: number; height: number; step: number } | null>(null);
+  /** The photo from before each turn. */
+  const level = useRef<OffscreenCanvas[]>([]);
+  const [photo, setPhoto] = useState<Shown | null>(null);
   const [tool, setTool] = useState<Tool>("remove");
   const [shape, setShape] = useState<"brush" | "box">("brush");
   const [brush, setBrush] = useState(20);
   const [crop, setCrop] = useState<Rect | null>(null);
-  const [changes, setChanges] = useState(0);
+  /** The angle on the slider. The app turns the full photo to it a moment later. */
+  const [angle, setAngle] = useState(0);
   const [busy, setBusy] = useState(true);
   const [comparing, setComparing] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
   const { frame, paper, scale, width: wide, height: high, buttons } = useZoom(photo);
 
-  /** Loads a part of the photo from the app and draws it. */
-  const draw = useCallback(async (part: Rect | null, wide: number, high: number) => {
-    const { x, y, width, height } = part ?? { x: 0, y: 0, width: wide, height: high };
-    const pixels = new Uint8ClampedArray(await api.retouch.view(item.id, part));
-    const image = new ImageData(pixels, width, height);
-    picture.current?.getContext("2d")!.putImageData(image, x, y);
+  /** Loads the changed part of the photo from the app and draws it. */
+  const draw = useCallback(async ({ width, height, step, part }: Shown) => {
+    const image = new ImageData(new Uint8ClampedArray(await api.retouch.view(item.id, part)), part.width, part.height);
+    const [wide, high] = [Math.ceil(width / step), Math.ceil(height / step)];
+    for (const canvas of [picture.current, marks.current])
+      if (canvas && (canvas.width !== wide || canvas.height !== high)) Object.assign(canvas, { width: wide, height: high });
+    picture.current?.getContext("2d")!.putImageData(image, part.x, part.y);
     return image;
   }, [item.id]);
 
@@ -47,13 +60,9 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
     (async () => {
       const opened = await api.retouch.open(item.id);
       if (!current) return;
-      const [wide, high] = [Math.ceil(opened.width / opened.step), Math.ceil(opened.height / opened.step)];
-      for (const canvas of [picture, before, marks]) {
-        canvas.current!.width = wide;
-        canvas.current!.height = high;
-      }
-      const image = await draw(null, wide, high);
+      const image = await draw(opened);
       if (!current) return;
+      Object.assign(before.current!, { width: image.width, height: image.height });
       before.current!.getContext("2d")!.putImageData(image, 0, 0);
       setPhoto(opened);
       setBusy(false);
@@ -64,32 +73,64 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
     };
   }, [item.id, draw]);
 
-  async function work(change: () => Promise<Rect | null>, count: number) {
+  async function work(change: () => Promise<Shown>) {
     if (!photo) return;
     setBusy(true);
     setError("");
     try {
-      const part = await change();
-      if (part) {
-        await draw(part, 0, 0);
-        setChanges((n) => n + count);
-      }
+      const next = await change();
+      await draw(next);
+      level.current.length = next.turns;
+      if (next.width !== photo.width || next.height !== photo.height) setCrop(null);
+      setPhoto(next);
+      // The slider may have moved on in the meantime.
+      setAngle((now) => (now === angle ? next.degrees : now));
     } catch (e) {
       setError(String(e));
+      setAngle(photo.degrees);
     }
     marks.current?.getContext("2d")!.clearRect(0, 0, marks.current.width, marks.current.height);
     setBusy(false);
   }
-  const undo = () => changes > 0 && !busy && work(() => api.retouch.undo(item.id), -1);
+  const undo = () => changes > 0 && !waiting && work(() => api.retouch.undo(item.id));
+
+  /** Shows the turned photo at once, without the empty corners. */
+  function straighten(degrees: number) {
+    if (!photo) return;
+    const canvas = picture.current!;
+    if (!photo.degrees && level.current.length === photo.turns) {
+      const copy = new OffscreenCanvas(canvas.width, canvas.height);
+      copy.getContext("2d")!.drawImage(canvas, 0, 0);
+      level.current.push(copy);
+    }
+    const from = level.current[level.current.length - 1];
+    const next = clamp(Math.round(degrees * 10) / 10, -MAX_ANGLE, MAX_ANGLE);
+    const turn = (next * Math.PI) / 180;
+    const [sin, cos] = [Math.abs(Math.sin(turn)), Math.cos(turn)];
+    const grow = Math.max(cos + (from.height / from.width) * sin, cos + (from.width / from.height) * sin) * (canvas.width / from.width);
+    const context = canvas.getContext("2d")!;
+    context.save();
+    context.translate(canvas.width / 2, canvas.height / 2);
+    context.rotate(turn);
+    context.scale(grow, grow);
+    context.drawImage(from, -from.width / 2, -from.height / 2);
+    context.restore();
+    setAngle(next);
+  }
+  useEffect(() => {
+    if (!photo || busy || angle === photo.degrees) return;
+    const timer = setTimeout(() => void work(() => api.retouch.straighten(item.id, angle)), 250);
+    return () => clearTimeout(timer);
+  });
 
   function start(e: React.PointerEvent) {
-    if (!photo || busy || e.button !== 0) return;
+    if (!photo || waiting || e.button !== 0) return;
     e.preventDefault();
     const canvas = marks.current!;
     const at = pointIn(canvas, photo);
     const first = at(e);
-    const radius = brush / scale;
-    const boxed = tool === "crop" || shape === "box";
+    const radius = (tool === "straighten" ? 1 : brush) / scale;
+    const boxed = tool === "crop" || (tool !== "straighten" && shape === "box");
     const points = [first];
     const context = canvas.getContext("2d")!;
     context.strokeStyle = context.fillStyle = "rgb(240 166 58)";
@@ -102,6 +143,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
     const show = () => {
       if (tool === "crop") return setCrop(whole(rect()));
       context.clearRect(0, 0, canvas.width, canvas.height);
+      if (tool === "straighten") points.splice(1, points.length - 2);
       if (boxed) {
         const { x, y, width, height } = rect();
         return context.fillRect(x / photo.step, y / photo.step, width / photo.step, height / photo.step);
@@ -119,14 +161,23 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
       const { width, height } = rect();
       const tiny = boxed && Math.min(width, height) * scale < 4;
       if (tool === "crop") return tiny ? setCrop(null) : undefined;
-      if (!done || tiny) return context.clearRect(0, 0, canvas.width, canvas.height);
+      if (tool === "straighten" || !done || tiny) context.clearRect(0, 0, canvas.width, canvas.height);
+      if (!done || tiny) return;
+      if (tool === "straighten") {
+        const [x, y] = points[points.length - 1];
+        const tilt = (Math.atan2(y - first[1], x - first[0]) * 180) / Math.PI;
+        if (Math.hypot(width, height) * scale > 20) straighten(angle - (tilt - 90 * Math.round(tilt / 90)));
+        return;
+      }
       const area: Area = boxed ? { shape: "box", ...rect() } : { shape: "brush", points, radius };
-      void work(() => api.retouch.apply(item.id, tool, area), 1);
+      void work(() => api.retouch.apply(item.id, tool, area));
     };
     if (!boxed) show();
     follow(move, stop);
   }
 
+  const changes = photo?.changes ?? 0;
+  const waiting = busy || angle !== photo?.degrees;
   const dirty = changes > 0 || !!crop;
   const leave = () => (dirty ? setLeaving(true) : onClose());
   function onKey(e: React.KeyboardEvent) {
@@ -138,7 +189,8 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
   }
 
   const [width, height] = crop ? [crop.width, crop.height] : [photo?.width ?? 0, photo?.height ?? 0];
-  const painting = tool !== "crop" && shape === "brush";
+  const marking = tool === "remove" || tool === "blur";
+  const painting = marking && shape === "brush";
   const percent = (part: number, all: number) => `${(part / all) * 100}%`;
 
   return (
@@ -160,15 +212,21 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
 
       <div className="controls">
         <Choice label="Tool" options={TOOLS} value={tool} onChange={setTool} />
-        {tool !== "crop" && <Choice label="Shape" options={SHAPES} value={shape} onChange={setShape} />}
+        {marking && <Choice label="Shape" options={SHAPES} value={shape} onChange={setShape} />}
         {painting && (
           <label className="size" title="[ and ]">
             Size <input type="range" min={BRUSH.min} max={BRUSH.max} value={brush} onChange={(e) => setBrush(Number(e.target.value))} />
           </label>
         )}
+        {tool === "straighten" && (
+          <label className="size">
+            Angle <input type="range" min={-MAX_ANGLE} max={MAX_ANGLE} step={0.1} value={angle} onChange={(e) => straighten(Number(e.target.value))} />
+            <span className="angle">{angle.toFixed(1)}°</span>
+          </label>
+        )}
         {tool === "crop" && crop && <button onClick={() => setCrop(null)}>Clear crop</button>}
         <div className="right">
-          <button className="quiet square" disabled={!changes || busy} aria-label="Undo" title="Undo (Ctrl+Z)" onClick={undo}><Icon name="undo" /></button>
+          <button className="quiet square" disabled={!changes || waiting} aria-label="Undo" title="Undo (Ctrl+Z)" onClick={undo}><Icon name="undo" /></button>
           <button
             className="quiet"
             disabled={!changes}
@@ -197,6 +255,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
           <canvas ref={picture} />
           <canvas ref={before} hidden={!comparing} />
           <canvas ref={marks} className="marks" />
+          {tool === "straighten" && <i className="grid" />}
           {crop && photo && (
             <i
               className="crop"
@@ -224,7 +283,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
                 <p role="status">Working…</p>
               ) : (
                 <p>
-                  {tool === "crop" ? "Drag a frame around the part to keep." : `Paint over a logo or text to ${tool} it.`}
+                  {HINTS[tool]}
                   {photo && <span className="hint"> {width} × {height}, {((width * height) / 1e6).toFixed(1)} MP</span>}
                   {photo && width * height < MIN_PIXELS && <span className="over"> Agencies want at least 4 MP.</span>}
                 </p>
@@ -236,7 +295,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
             <button className="quiet" onClick={leave}>Cancel</button>
             <button
               className="primary"
-              disabled={!dirty || busy}
+              disabled={!dirty || waiting}
               onClick={() => {
                 saving.current = true;
                 onClose();

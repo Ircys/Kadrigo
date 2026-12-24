@@ -66,8 +66,9 @@ The window can also save a single frame as a photo. A frame of a 4K clip has 8 M
 
 ![Trimming a clip](docs/trim.png)
 
-**Retouch** removes what you mark and fills the place with its surroundings. It can also blur, and crop photos. This runs on
-your computer, without AI, so it costs nothing.
+**Retouch** removes what you mark and fills the place with its surroundings. It can also blur, and crop or straighten
+photos: draw a line along a crooked horizon and it becomes level. This runs on your computer, without AI, so it costs
+nothing.
 
 ![Retouching a photo](docs/retouch.png)
 

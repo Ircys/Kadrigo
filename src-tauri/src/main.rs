@@ -11,7 +11,7 @@ use kadrigo_core::history::{Entry, History, Original};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::{Clip, Mark};
 use kadrigo_core::preview::{self, Info, Preview};
-use kadrigo_core::retouch::{Area, Effect, Opened, Session};
+use kadrigo_core::retouch::{Area, Effect, Session, Shown};
 use kadrigo_core::scan::{self, Kind, MediaFile};
 use kadrigo_core::steady;
 use kadrigo_core::still;
@@ -327,16 +327,16 @@ async fn save_frame(app: tauri::AppHandle, id: u64, at: f64, output: PathBuf) ->
 }
 
 #[tauri::command]
-async fn retouch_open(app: tauri::AppHandle, id: u64) -> Result<Opened, String> {
+async fn retouch_open(app: tauri::AppHandle, id: u64) -> Result<Shown, String> {
     blocking(move || {
         let state = app.state::<App>();
         let mut place = state.retouched.lock().unwrap();
         // The previous photo goes first: two large ones need a lot of memory.
         *place = None;
         let session = Session::open(&state.tools, &state.file(id)?, &state.cache.join(format!("retouch-{id}")))?;
-        let opened = session.opened();
+        let shown = session.shown();
         *place = Some((id, session));
-        Ok(opened)
+        Ok(shown)
     })
     .await
 }
@@ -348,12 +348,17 @@ async fn retouch_view(app: tauri::AppHandle, id: u64, part: Option<Rect>) -> Res
 }
 
 #[tauri::command]
-async fn retouch_apply(app: tauri::AppHandle, id: u64, effect: Effect, area: Area) -> Result<Rect, String> {
+async fn retouch_apply(app: tauri::AppHandle, id: u64, effect: Effect, area: Area) -> Result<Shown, String> {
     blocking(move || app.state::<App>().retouch(id, |session| session.apply(effect, &area))).await
 }
 
 #[tauri::command]
-async fn retouch_undo(app: tauri::AppHandle, id: u64) -> Result<Option<Rect>, String> {
+async fn retouch_straighten(app: tauri::AppHandle, id: u64, degrees: f64) -> Result<Shown, String> {
+    blocking(move || app.state::<App>().retouch(id, |session| Ok(session.straighten(degrees)))).await
+}
+
+#[tauri::command]
+async fn retouch_undo(app: tauri::AppHandle, id: u64) -> Result<Shown, String> {
     blocking(move || app.state::<App>().retouch(id, |session| Ok(session.undo()))).await
 }
 
@@ -692,7 +697,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_undo,
+            scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_straighten, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_page, open_folder, folder_of
         ])

@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use kadrigo_core::fill::Rect;
-use kadrigo_core::retouch::{Area, Effect, Opened, Session};
+use kadrigo_core::retouch::{Area, Effect, Shown, Session};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::Clip;
 use kadrigo_core::scan::{self, MediaFile};
@@ -490,16 +490,24 @@ fn retouched_photo_keeps_its_details_but_not_the_removed_thing() {
 
     let source = s.file.path.parent().unwrap();
     let mut session = Session::open(&tools(), &s.file, &s.dir.path().join("work")).unwrap();
-    let Opened { width, height, step } = session.opened();
+    let Shown { width, height, step, .. } = session.shown();
     assert_eq!((width, height, step), (600, 900, 1), "upright");
     let red = |view: &[u8]| view.chunks_exact(4).filter(|p| p[0] > 150 && p[1] < 90).count();
     // Turned a quarter clockwise, the box is 40 wide and 60 high.
     assert_eq!(red(&session.view(None)) / 100, 24);
     let area = Area::Box { x: 300.0, y: 390.0, width: 70.0, height: 80.0 };
     let changed = session.apply(Effect::Remove, &area).unwrap();
-    assert_eq!((red(&session.view(None)), red(&session.view(Some(changed)))), (0, 0));
-    assert_eq!(session.undo(), Some(changed));
-    assert_eq!((red(&session.view(None)) / 100, session.undo()), (24, None));
+    assert_eq!((red(&session.view(None)), red(&session.view(Some(changed.part))), changed.changes), (0, 0, 1));
+    let undone = session.undo();
+    assert_eq!((undone.part, undone.changes, red(&session.view(None)) / 100), (changed.part, 0, 24));
+    // Trying a few angles counts as one change and does not blur the photo again and again.
+    let straight = session.straighten(2.0);
+    let sharp = session.view(None);
+    session.straighten(-9.0);
+    assert_eq!(session.straighten(2.0), straight);
+    assert_eq!((straight.changes, straight.turns, straight.degrees), (1, 1, 2.0));
+    assert!(straight.width < 600 && straight.width > 550 && session.view(None) == sharp, "{straight:?}");
+    assert_eq!((session.undo().width, session.undo().changes, red(&session.view(None)) / 100), (600, 0, 24));
     let stroke = Area::Brush { points: vec![(330.0, 390.0), (330.0, 470.0)], radius: 40.0 };
     session.apply(Effect::Remove, &stroke).unwrap();
     assert!(session.apply(Effect::Blur, &Area::Box { x: 700.0, y: 0.0, width: 9.0, height: 9.0 }).is_err(), "outside");

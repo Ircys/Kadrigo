@@ -31,6 +31,10 @@ export type Followed = { first: number; moves: [number, number, number, number, 
 export type Categories = { adobe: string[]; photo: string[]; video: string[] };
 export type AiError = { message: string; fatal: boolean };
 
+/** A photo in the retouch window after a change. One pixel on the screen is a square of `step` pixels, and `part` has to
+ * be drawn again. `turns` says how many of the `changes` turned the photo, and `degrees` by how much the last one did. */
+export type Shown = { width: number; height: number; step: number; part: Rect; changes: number; turns: number; degrees: number };
+
 /** `slower` says how many times longer each frame is shown. */
 export type Changes = { steady: boolean; slower: number };
 
@@ -53,10 +57,11 @@ export const api = {
     invoke<ScanItem>("trim_clip", { id, start, end, changes, output, progress: channel(onProgress) }),
   saveFrame: (id: number, at: number, output: string) => invoke<ScanItem>("save_frame", { id, at, output }),
   retouch: {
-    open: (id: number) => invoke<{ width: number; height: number; step: number }>("retouch_open", { id }),
+    open: (id: number) => invoke<Shown>("retouch_open", { id }),
     view: (id: number, part: Rect | null) => invoke<ArrayBuffer>("retouch_view", { id, part }),
-    apply: (id: number, effect: Effect, area: Area) => invoke<Rect>("retouch_apply", { id, effect, area }),
-    undo: (id: number) => invoke<Rect | null>("retouch_undo", { id }),
+    apply: (id: number, effect: Effect, area: Area) => invoke<Shown>("retouch_apply", { id, effect, area }),
+    straighten: (id: number, degrees: number) => invoke<Shown>("retouch_straighten", { id, degrees }),
+    undo: (id: number) => invoke<Shown>("retouch_undo", { id }),
     save: (id: number, crop: Rect | null, output: string) => invoke<ScanItem>("retouch_save", { id, crop, output }),
     close: (id: number) => invoke<void>("retouch_close", { id }),
   },

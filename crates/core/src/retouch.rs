@@ -1,9 +1,10 @@
-//! Removing and blurring things in a photo. The result is a new JPEG next to the originals.
+//! Removing and blurring things in a photo, and straightening it. The result is a new JPEG next to the originals.
 
 use crate::fill::{self, Picture, Rect};
 use crate::preview;
 use crate::scan::{MediaFile, UNFINISHED, new_name};
 use crate::tools::{Tools, command, run};
+use crate::turn::turned;
 use crate::write::rename;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -34,17 +35,32 @@ pub enum Area {
 /// One photo open for retouching.
 pub struct Session {
     picture: Picture,
-    /// What the changed places looked like before, the newest last.
-    undo: Vec<(Rect, Picture)>,
+    /// The changes so far, the newest last.
+    undo: Vec<Change>,
     /// One pixel on the screen is a square of this many pixels in the photo.
     step: usize,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
-pub struct Opened {
+/// What the photo looked like before a change.
+enum Change {
+    Place(Rect, Picture),
+    Turn { before: Picture, degrees: f64 },
+}
+
+/// The photo after a change.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Shown {
     pub width: usize,
     pub height: usize,
     pub step: usize,
+    /// Part of the screen to draw again.
+    pub part: Rect,
+    /// How many changes can be taken back.
+    pub changes: usize,
+    /// How many of them turned the photo.
+    pub turns: usize,
+    /// By how much, if that was the last change.
+    pub degrees: f64,
 }
 
 impl Session {
@@ -57,8 +73,18 @@ impl Session {
         Ok(Self { picture, undo: Vec::new(), step })
     }
 
-    pub fn opened(&self) -> Opened {
-        Opened { width: self.picture.width, height: self.picture.height, step: self.step }
+    /// The whole photo as it is now.
+    pub fn shown(&self) -> Shown {
+        let Picture { width, height, .. } = self.picture;
+        Shown {
+            width,
+            height,
+            step: self.step,
+            part: self.on_screen(Rect { x: 0, y: 0, width, height }),
+            changes: self.undo.len(),
+            turns: self.undo.iter().filter(|change| matches!(change, Change::Turn { .. })).count(),
+            degrees: if let Some(Change::Turn { degrees, .. }) = self.undo.last() { *degrees } else { 0.0 },
+        }
     }
 
     /// Part of the photo scaled down for the screen, as RGBA. `part` is in screen pixels, `None` means everything.
@@ -84,8 +110,8 @@ impl Session {
         out
     }
 
-    /// Changes the marked area and returns the part of the screen to draw again.
-    pub fn apply(&mut self, effect: Effect, area: &Area) -> Result<Rect, String> {
+    /// Changes the marked area.
+    pub fn apply(&mut self, effect: Effect, area: &Area) -> Result<Shown, String> {
         let (w, h) = (self.picture.width, self.picture.height);
         let nothing = || "Mark a place in the photo.".to_string();
         let marked = area.bounds(w, h).ok_or_else(nothing)?;
@@ -114,15 +140,35 @@ impl Session {
             Effect::Blur => fill::blur(&mut part, &mask),
         }
         self.picture.paste(&part, x, y);
-        self.undo.push((around, before));
-        Ok(self.on_screen(around))
+        self.undo.push(Change::Place(around, before));
+        Ok(Shown { part: self.on_screen(around), ..self.shown() })
+    }
+
+    /// Turns the photo clockwise. Right after another turn it starts from the photo before that one, so that trying
+    /// different angles does not blur it.
+    pub fn straighten(&mut self, degrees: f64) -> Shown {
+        if matches!(self.undo.last(), Some(Change::Turn { .. })) {
+            self.undo();
+        }
+        if degrees != 0.0 {
+            let picture = turned(&self.picture, degrees);
+            let before = std::mem::replace(&mut self.picture, picture);
+            self.undo.push(Change::Turn { before, degrees });
+        }
+        self.shown()
     }
 
     /// Takes back the last change.
-    pub fn undo(&mut self) -> Option<Rect> {
-        let (place, before) = self.undo.pop()?;
-        self.picture.paste(&before, place.x, place.y);
-        Some(self.on_screen(place))
+    pub fn undo(&mut self) -> Shown {
+        match self.undo.pop() {
+            Some(Change::Place(place, before)) => {
+                self.picture.paste(&before, place.x, place.y);
+                return Shown { part: self.on_screen(place), ..self.shown() };
+            }
+            Some(Change::Turn { before, .. }) => self.picture = before,
+            None => {}
+        }
+        self.shown()
     }
 
     fn on_screen(&self, r: Rect) -> Rect {

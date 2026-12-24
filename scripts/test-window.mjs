@@ -143,6 +143,12 @@ try {
   await drag([0.41, 0.42], [0.5, 0.5], [0.56, 0.585]);
   await idle();
   assert.equal(await red(photo), 0, "the red box is still in the photo");
+  await button("Straighten").click();
+  await page.getByLabel("Angle").fill("-1.5");
+  await text("Working");
+  await idle();
+  await text("2446 × 1376");
+  assert.equal(await red(photo), 0, "the red box came back after turning the photo");
   await shot("photo");
   await button("Save as new photo").click();
   await text("Saved Retouched");
