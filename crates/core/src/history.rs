@@ -3,6 +3,7 @@
 //! The history fills the fields in when a folder is opened again, feeds the CSV
 //! files and lets people copy a text by hand months later.
 
+use crate::brands::Check;
 use crate::meta::Metadata;
 use crate::scan::Kind;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -41,6 +42,9 @@ pub struct Entry {
     /// Brands and texts that the AI noticed in the picture.
     #[serde(default)]
     pub brands: Vec<String>,
+    /// Set after the closer look for brands.
+    #[serde(default)]
+    pub check: Option<Check>,
     /// Seconds since 1970.
     #[serde(default)]
     pub updated: i64,
@@ -99,10 +103,13 @@ CREATE INDEX IF NOT EXISTS entries_updated ON entries (updated DESC);
 ";
 
 /// Each step takes the file one version up. Version 1 is `SCHEMA`.
-const UPGRADES: [&str; 1] = ["ALTER TABLE entries ADD COLUMN brands TEXT NOT NULL DEFAULT ''"];
+const UPGRADES: [&str; 2] = [
+    "ALTER TABLE entries ADD COLUMN brands TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE entries ADD COLUMN checked TEXT",
+];
 
 const COLUMNS: &str = "id, name, title, description, keywords, dateline, license, city, country, date, adobe, \
-                       shutterstock, brands, updated, copy, fresh";
+                       shutterstock, brands, checked, updated, copy, fresh";
 
 impl History {
     /// A damaged file is set aside so that the app still starts.
@@ -142,15 +149,19 @@ impl History {
         replaced
             .and_then(|_| db.execute(
                 "INSERT INTO entries (path, size, name, kind, thumb, title, description, keywords, dateline, license,
-                                      city, country, date, adobe, shutterstock, updated, copy, fresh, brands)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17 IS NOT NULL, ?18)
+                                      city, country, date, adobe, shutterstock, updated, copy, fresh, brands, checked)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17 IS NOT NULL, ?18, ?19)
                  ON CONFLICT (path, size) DO UPDATE SET
                      name = excluded.name, thumb = excluded.thumb, title = excluded.title,
                      description = excluded.description, keywords = excluded.keywords, dateline = excluded.dateline,
                      license = excluded.license, city = excluded.city, country = excluded.country,
                      date = excluded.date, adobe = excluded.adobe, shutterstock = excluded.shutterstock,
-                     brands = excluded.brands,
-                     updated = excluded.updated, copy = coalesce(excluded.copy, copy), fresh = excluded.fresh",
+                     brands = excluded.brands, checked = excluded.checked,
+                     updated = excluded.updated, copy = coalesce(excluded.copy, copy),
+                     fresh = excluded.fresh OR (fresh AND title = excluded.title AND keywords = excluded.keywords
+                         AND dateline || description = excluded.dateline || excluded.description
+                         AND license = excluded.license AND adobe IS excluded.adobe
+                         AND shutterstock = excluded.shutterstock)",
                 params![
                     original.path.to_string_lossy(),
                     original.size as i64,
@@ -170,6 +181,7 @@ impl History {
                     now(),
                     copy.map(Path::to_string_lossy),
                     entry.brands.join("\n"),
+                    entry.check.as_ref().and_then(|check| serde_json::to_string(check).ok()),
                 ],
             ))
             .map(|_| ())
@@ -194,7 +206,7 @@ impl History {
             let db = self.db();
             let mut query = db.prepare(&format!(
                 "SELECT {COLUMNS}, thumb FROM entries
-                 WHERE name || ' ' || title || ' ' || dateline || description || ' ' || keywords LIKE ?1 ESCAPE '\\'
+                 WHERE title || description || keywords <> '' AND name || ' ' || title || ' ' || dateline || description || ' ' || keywords LIKE ?1 ESCAPE '\\'
                  ORDER BY updated DESC, id DESC LIMIT ?2 OFFSET ?3"
             ))?;
             let rows = query.query_map(params![format!("%{escaped}%"), limit as i64, offset as i64], |row| {
@@ -240,6 +252,7 @@ fn read(row: &Row) -> rusqlite::Result<Entry> {
         text.split(',').map(str::trim).filter(|word| !word.is_empty()).map(String::from).collect()
     };
     let copy: Option<String> = row.get("copy")?;
+    let check: Option<String> = row.get("checked")?;
     let fresh: bool = row.get("fresh")?;
     Ok(Entry {
         id: row.get("id")?,
@@ -257,6 +270,7 @@ fn read(row: &Row) -> rusqlite::Result<Entry> {
         adobe: row.get("adobe")?,
         shutterstock: list(row.get("shutterstock")?),
         brands: row.get::<_, String>("brands")?.lines().map(String::from).collect(),
+        check: check.and_then(|text| serde_json::from_str(&text).ok()),
         updated: row.get("updated")?,
         saved: copy.filter(|_| fresh).map(PathBuf::from),
     })
@@ -278,7 +292,7 @@ mod tests {
         let keywords = vec!["sea".into(), "blue sky".into()];
         let meta = Metadata { title: title.into(), description: "100% calm sea.".into(), keywords };
         let shutterstock = vec!["Nature".into(), "Parks/Outdoor".into()];
-        Entry { meta, adobe: Some(11), shutterstock, brands: vec!["Logo, on a cup".into()], ..Entry::default() }
+        Entry { meta, adobe: Some(11), shutterstock, brands: vec!["Logo, on a cup".into()], check: Some(Check { clean: Some((2.5, 9.0)) }), ..Entry::default() }
     }
 
     #[test]
@@ -298,12 +312,15 @@ mod tests {
         let history = History::open(&file);
         let found = history.find(source, 10).unwrap();
         assert_eq!((found.meta.clone(), found.adobe, &found.shutterstock), (entry("Second").meta, Some(11), &entry("").shutterstock));
-        assert_eq!(found.brands, ["Logo, on a cup"]);
+        assert_eq!((found.brands, found.check), (entry("").brands, entry("").check));
         assert_eq!(found.saved.as_deref(), Some(copy.as_path()));
         assert!(history.find(source, 11).is_none(), "another size means another file");
         assert_eq!(history.saved_in(&output).unwrap().len(), 1);
         assert!(history.saved_in(Path::new("/elsewhere")).unwrap().is_empty());
 
+        let checked = Entry { brands: vec![], ..entry("Second") };
+        history.record(&original(source, "Żuk.jpg"), &checked, None).unwrap();
+        assert!(history.find(source, 10).unwrap().saved.is_some(), "brands are not in the copy");
         history.record(&original(source, "Żuk.jpg"), &entry("Third"), None).unwrap();
         assert_eq!(history.find(source, 10).unwrap().saved, None, "edited after saving");
         assert_eq!(history.saved_in(&output).unwrap()[0].meta.title, "Third");

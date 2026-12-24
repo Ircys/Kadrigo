@@ -5,6 +5,7 @@ mod key;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use kadrigo_core::agency;
 use kadrigo_core::ai::{self, AiError, Described, Editorial, Quality};
+use kadrigo_core::brands::{self, Checked};
 use kadrigo_core::history::{Entry, History, Original};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::preview::{self, Info, Preview};
@@ -218,6 +219,22 @@ async fn describe(
     ai::describe(&ai::client(&key)?, quality, &file, &preview, &note, editorial.as_ref()).await
 }
 
+/// A closer look for brands, only when the user asks for it.
+#[tauri::command]
+async fn check_brands(app: tauri::AppHandle, id: u64, quality: Quality) -> Result<Checked, AiError> {
+    let local = |message: String| AiError { message, fatal: false };
+    let key = key::load().ok_or(AiError { message: "Add an API key first.".into(), fatal: true })?;
+    let file = app.state::<App>().file(id).map_err(local)?;
+    let kind = file.kind;
+    let (duration, pictures) = blocking(move || {
+        let state = app.state::<App>();
+        preview::details(&state.tools, &file, &state.cache.join(format!("details-{id}")))
+    })
+    .await
+    .map_err(local)?;
+    brands::check(&ai::client(&key)?, quality, kind, duration, &pictures).await
+}
+
 /// Checks the output folder and returns the files that are already in it.
 #[tauri::command]
 async fn prepare_save(app: tauri::AppHandle, ids: Vec<u64>, output: PathBuf, short: bool) -> Result<Vec<u64>, String> {
@@ -358,7 +375,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, make_preview, frames, cuts, still, trim_clip, describe, prepare_save, save_file, remember, write_csv, history, delete_past,
+            scan_folder, make_preview, frames, cuts, still, trim_clip, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_console, open_folder
         ])
         .run(tauri::generate_context!())

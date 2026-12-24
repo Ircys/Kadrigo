@@ -108,13 +108,15 @@ fn rotation(orientation: u64) -> &'static str {
 
 type Images = (Vec<Frame>, Vec<u8>);
 
-fn photo(tools: &Tools, path: &Path, orientation: u64, work: &Path) -> Result<Images, String> {
+fn open_photo(tools: &Tools, path: &Path) -> std::process::Command {
     let mut ffmpeg = command(&tools.ffmpeg);
     // pattern_type none: a % in the photo's name is not a frame number.
+    ffmpeg.args(["-v", "error", "-y", "-noautorotate", "-f", "image2", "-pattern_type", "none", "-i"]).arg(path);
     ffmpeg
-        .args(["-v", "error", "-y", "-noautorotate", "-f", "image2", "-pattern_type", "none", "-i"])
-        .arg(path);
-    let jpeg = render(ffmpeg, rotation(orientation), PHOTO_SIDE, work)?;
+}
+
+fn photo(tools: &Tools, path: &Path, orientation: u64, work: &Path) -> Result<Images, String> {
+    let jpeg = render(open_photo(tools, path), rotation(orientation), PHOTO_SIDE, work)?;
     let thumb = thumbnail(tools, &jpeg, work)?;
     Ok((vec![Frame { at: 0.0, jpeg }], thumb))
 }
@@ -150,6 +152,47 @@ pub fn still(tools: &Tools, file: &MediaFile, at: f64, work: &Path) -> Result<Ve
     jpeg
 }
 
+/// Longer side of the pictures in which the AI looks for brands.
+const DETAIL_SIDE: u32 = 1920;
+/// The API allows larger sizes only in requests with up to 20 pictures.
+const DETAIL_FRAMES: u32 = 20;
+
+/// Pictures for a closer look: frames about every two seconds, or a photo in four overlapping parts.
+/// `src/text.ts` estimates the price from the same numbers.
+pub fn details(tools: &Tools, file: &MediaFile, work: &Path) -> Result<(f64, Vec<Frame>), String> {
+    let (info, orientation) = read_info(tools, &file.path)?;
+    let duration = if file.kind == Kind::Video && fragments::has_fragments(&file.path) {
+        fragments::timing(tools, &file.path).map_or(info.duration, |(duration, _)| duration)
+    } else {
+        info.duration
+    };
+    let one = |index: u32, count: u32| -> Result<Frame, String> {
+        let work = work.join(index.to_string());
+        fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
+        if file.kind == Kind::Photo {
+            let (x, y) = (index % 2, index / 2);
+            let part = format!("{}crop=iw*0.55:ih*0.55:iw*0.45*{x}:ih*0.45*{y},", rotation(orientation));
+            return Ok(Frame { at: 0.0, jpeg: render(open_photo(tools, &file.path), &part, DETAIL_SIDE, &work)? });
+        }
+        // From the very first frame almost to the very last one.
+        let at = (duration - 0.2).max(0.0) * f64::from(index) / f64::from(count - 1);
+        Ok(Frame { at, jpeg: frame(tools, &file.path, at, DETAIL_SIDE, &work)? })
+    };
+    let count = if file.kind == Kind::Photo { 4 } else { ((duration / 2.0).ceil() as u32 + 1).clamp(2, DETAIL_FRAMES) };
+    // Four at a time: jumping around a 4K clip is slow, but every FFmpeg needs a lot of memory.
+    let made = std::thread::scope(|scope| {
+        let one = &one;
+        let workers: Vec<_> = (0..4)
+            .map(|worker| scope.spawn(move || (worker..count).step_by(4).map(|i| one(i, count)).collect::<Vec<_>>()))
+            .collect();
+        workers.into_iter().flat_map(|worker| worker.join().unwrap_or_default()).collect::<Vec<_>>()
+    });
+    let _ = fs::remove_dir_all(work);
+    let mut frames = made.into_iter().collect::<Result<Vec<_>, _>>()?;
+    frames.sort_by(|a, b| a.at.total_cmp(&b.at));
+    if frames.len() == count as usize { Ok((duration, frames)) } else { Err(unreadable()) }
+}
+
 fn thumbnail(tools: &Tools, jpeg: &[u8], work: &Path) -> Result<Vec<u8>, String> {
     let input = work.join("in.jpg");
     fs::write(&input, jpeg).map_err(|e| format!("Working folder: {e}"))?;
@@ -158,13 +201,14 @@ fn thumbnail(tools: &Tools, jpeg: &[u8], work: &Path) -> Result<Vec<u8>, String>
     render(ffmpeg, "", THUMB_SIDE, work)
 }
 
-fn render(mut ffmpeg: std::process::Command, rotate: &str, side: u32, work: &Path) -> Result<Vec<u8>, String> {
+/// `before` holds filters to run before scaling, each followed by a comma.
+fn render(mut ffmpeg: std::process::Command, before: &str, side: u32, work: &Path) -> Result<Vec<u8>, String> {
     let out = work.join("out.jpg");
     let _ = fs::remove_file(&out);
     // map_metadata -1: no GPS or camera data reaches the AI.
     ffmpeg
         .args(["-map", "0:v:0", "-frames:v", "1", "-map_metadata", "-1", "-vf"])
-        .arg(format!("{rotate}{},format=yuvj420p", fit(side)))
+        .arg(format!("{before}{},format=yuvj420p", fit(side)))
         .args(["-q:v", "4", "-update", "1"])
         .arg(&out);
     run(&mut ffmpeg, None, "FFmpeg").map_err(|_| unreadable())?;

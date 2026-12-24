@@ -1,8 +1,8 @@
 import { memo } from "react";
-import type { Categories } from "./api";
+import type { Categories, Quality } from "./api";
 import { brandsOf, isBlank, licenseOf, LIMITS, placeOf, prefixOf, problemOf, type Draft, type Item, type Shared, type Status } from "./item";
 import { NOWHERE, type License, type Place } from "./license";
-import { details, parseKeywords, size } from "./text";
+import { checkPrice, details, dollars, parseKeywords, shortClock, size } from "./text";
 
 const LABEL: Record<Status, string> = {
   loading: "Loading…",
@@ -20,21 +20,24 @@ type Props = {
   busy: boolean;
   shared: Shared;
   short: boolean;
+  quality: Quality;
   categories: Categories;
   onEdit: (id: number, draft: Draft) => void;
   onSet: (id: number, change: Pick<Item, "license" | "place">) => void;
   onHideBrands: (id: number) => void;
   onDescribe: (id: number) => void;
   onView: (id: number) => void;
-  onTrim: (id: number) => void;
+  onTrim: (id: number, part?: [number, number]) => void;
+  onCheck: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim }: Props) {
+export const Card = memo(function Card({ item, shared, short, quality, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim, onCheck }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
   const editorial = licenseOf(item, shared) === "editorial";
   const brands = brandsOf(item, shared);
+  const clean = brands.length > 0 && item.check?.clean;
   const prefix = prefixOf(item, shared);
   const place = placeOf(item, shared);
   const setPlace = (change: Partial<Place>) => onSet(item.id, { place: { ...NOWHERE, ...item.place, ...change } });
@@ -81,11 +84,16 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
         )}
         {brands.length > 0 && (
           <div className="brands">
-            <p>
-              Check before selling as commercial: {brands.join("; ")}
-            </p>
+            <p>Check before selling as commercial: {brands.join("; ")}</p>
             <button className="link" onClick={() => onHideBrands(item.id)}>Hide</button>
           </div>
+        )}
+        {!editorial && item.check && !brands.length && <p className="hint">No brands found</p>}
+        {clean && (
+          <p>
+            No brands from {shortClock(clean[0])} to {shortClock(clean[1])}.{" "}
+            {!busy && <button className="link" onClick={() => onTrim(item.id, clean)}>Trim to this part</button>}
+          </p>
         )}
         {draft && (
           <fieldset disabled={locked}>
@@ -107,6 +115,11 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
             {hasKey && draft && (
               <button className="link" onClick={() => onDescribe(item.id)}>
                 {isBlank(draft) ? "Describe with AI" : "Describe again with AI"}
+              </button>
+            )}
+            {hasKey && !editorial && (
+              <button className="link" title="A closer look for small logos and texts" onClick={() => onCheck(item.id)}>
+                Check for brands ({dollars(checkPrice(item.info, item.kind, quality))})
               </button>
             )}
             {item.kind === "video" && <button className="link" onClick={() => onTrim(item.id)}>Trim</button>}

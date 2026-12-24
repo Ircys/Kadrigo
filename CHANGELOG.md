@@ -2,6 +2,7 @@
 
 ## 0.4.0
 
+- Check for brands: a closer look for small logos and texts, with the price shown up front. For clips, it says when each one is visible and suggests the longest part without any
 - Trimming clips without losing quality. The new clip is saved next to the originals, in the Trimmed folder
 - Shortened names keep the number at the end
 - The AI checks its keywords once more and drops guesses, for example about places, species and ethnicity

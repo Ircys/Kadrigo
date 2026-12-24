@@ -1,4 +1,4 @@
-import type { Entry, Info, Meta, PastEntry, Picked, ScanItem } from "./api";
+import type { Check, Entry, Info, Meta, PastEntry, Picked, ScanItem } from "./api";
 import { dateline, mergePlace, missingPlace, NOWHERE, type License, type Place } from "./license";
 import { parseKeywords } from "./text";
 
@@ -18,6 +18,8 @@ export type Item = Omit<ScanItem, "past"> & {
   place?: Place;
   /** Logos and texts noticed by the AI. */
   brands?: string[];
+  /** Set after a closer look for brands. */
+  check?: Check | null;
 };
 export type Shared = { license: License; place: Place };
 
@@ -40,12 +42,19 @@ export function toEntry(item: Item, shared: Shared): Entry {
   const draft = item.draft ?? BLANK;
   const license = licenseOf(item, shared);
   const place = license === "editorial" ? placeOf(item, shared) : NOWHERE;
-  return { ...draft, keywords: parseKeywords(draft.keywords), license, brands: item.brands ?? [], dateline: prefixOf(item, shared), ...place };
+  return { ...draft, keywords: parseKeywords(draft.keywords), license, brands: item.brands ?? [], check: item.check ?? null, dateline: prefixOf(item, shared), ...place };
 }
 
 /** Puts the texts from an earlier session back. */
-export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place" | "brands"> {
-  return { draft: toDraft(past), brands: past.brands, license: past.license, place: { city: past.city, country: past.country, date: past.date } };
+export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place" | "brands" | "check"> {
+  const draft = toDraft(past);
+  return {
+    draft: isBlank(draft) ? undefined : draft,
+    brands: past.brands,
+    check: past.check,
+    license: past.license,
+    place: { city: past.city, country: past.country, date: past.date },
+  };
 }
 
 export const missing = (draft: Draft) => [

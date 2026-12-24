@@ -186,3 +186,18 @@ fn trimmed_clip_keeps_the_same_picture() {
     assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
     assert_eq!(fs::read_dir(source.join("Trimmed")).unwrap().count(), 2, "a temporary file is left");
 }
+
+#[test]
+fn closer_look_covers_the_whole_file() {
+    let clip = Setup::new("klip.mp4", &["testsrc2=s=2560x1440:r=10:d=9", "-pix_fmt", "yuv420p"], &[]);
+    let (duration, frames) = preview::details(&tools(), &clip.file, &clip.dir.path().join("work")).unwrap();
+    assert!((duration - 9.0).abs() < 0.1 && frames.len() == 6, "{duration} {}", frames.len());
+    assert!(frames[0].at == 0.0 && frames[5].at > 8.5 && frames.windows(2).all(|pair| pair[0].at < pair[1].at));
+
+    let photo = Setup::new("a.jpg", &["testsrc2=s=3000x2000", "-frames:v", "1", "-update", "1"], &["-n", "-Orientation=6"]);
+    let (_, parts) = preview::details(&tools(), &photo.file, &photo.dir.path().join("work")).unwrap();
+    let out = photo.dir.path().join("part.jpg");
+    fs::write(&out, &parts[3].jpeg).unwrap();
+    let size = Command::new("exiftool").args(["-s3", "-ImageSize"]).arg(&out).output().unwrap();
+    assert_eq!((parts.len(), String::from_utf8_lossy(&size.stdout).trim()), (4, "1100x1650"));
+}

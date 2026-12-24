@@ -34,7 +34,7 @@ impl Quality {
         }
     }
 
-    fn cost(self, usage: &Usage) -> f64 {
+    pub(crate) fn cost(self, usage: &Usage) -> f64 {
         let (input, output) = self.price();
         (usage.input_tokens as f64 * input + usage.output_tokens as f64 * output) / 1e6
     }
@@ -243,7 +243,7 @@ fn request(
         .output_config(OutputConfig::new().effort(EffortLevel::Low))
 }
 
-fn explain(error: CallError) -> AiError {
+pub(crate) fn explain(error: CallError) -> AiError {
     let (message, fatal) = match &error {
         CallError::Api(api) => match api.kind() {
             ApiErrorKind::Authentication => ("The API key is invalid or has been deleted.".into(), true),

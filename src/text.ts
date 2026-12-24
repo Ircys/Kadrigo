@@ -18,6 +18,9 @@ export function clock(seconds: number) {
   return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
 }
 
+/** `0:38`, the way the brand check writes times. */
+export const shortClock = (seconds: number) => clock(Math.floor(seconds)).slice(0, -2);
+
 export function details(info: Info, kind: Kind) {
   const parts = [`${info.width} × ${info.height}`];
   if (kind === "video") {
@@ -35,6 +38,17 @@ const COST: Record<Quality, Record<Kind, number>> = {
 
 export const estimate = (kinds: Kind[], quality: Quality) =>
   kinds.reduce((sum, kind) => sum + COST[quality][kind], 0);
+
+/** Dollars for a closer look for brands, from the same picture sizes as `details` in crates/core/src/preview.rs. */
+export function checkPrice(info: Info, kind: Kind, quality: Quality) {
+  const [input, output] = quality === "fast" ? [0.1, 0.5] : [2, 10];
+  const count = kind === "photo" ? 4 : Math.min(20, Math.max(2, Math.ceil(info.duration / 2) + 1));
+  const part = kind === "photo" ? 0.55 : 1;
+  const scale = Math.min(1, 1920 / (Math.max(info.width, info.height) * part));
+  const patches = (side: number) => Math.ceil((side * part * scale) / 28);
+  const tokens = count * patches(info.width) * patches(info.height) + 1000;
+  return (tokens * input + 1000 * output) / 1e6;
+}
 
 /** Adds words at the end. When there is no room, the last old ones make way. */
 export function addKeywords(text: string, added: string[], max: number) {

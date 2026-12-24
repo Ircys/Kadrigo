@@ -6,10 +6,10 @@ import { clock } from "./text";
 /** Agencies take clips of 5 to 60 seconds. */
 const LENGTH = { min: 5, max: 60 };
 
-type Props = { item: Item; onClose: () => void; onTrim: (start: number, end: number) => void };
+type Props = { item: Item; part?: [number, number]; onClose: () => void; onTrim: (start: number, end: number) => void };
 
 /** Picks the first and the last frame of a new, shorter clip. */
-export function TrimDialog({ item, onClose, onTrim }: Props) {
+export function TrimDialog({ item, part, onClose, onTrim }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [cuts, setCuts] = useState<Cuts | null>(null);
   const [first, setFirst] = useState(0);
@@ -22,11 +22,15 @@ export function TrimDialog({ item, onClose, onTrim }: Props) {
     api.cuts(item.id).then(
       (found) => {
         setCuts(found);
-        setLast(found.ends.length - 1);
+        // Stay inside the suggested part, with some room for rounding.
+        const from = part ? found.starts.findIndex((time) => time >= part[0] - 0.05) : 0;
+        const to = part ? found.ends.filter((time) => time <= part[1] + 0.05).length - 1 : -1;
+        setFirst(Math.max(0, from));
+        setLast(to < 0 ? found.ends.length - 1 : to);
       },
       (e) => setError(String(e)),
     );
-  }, [item.id]);
+  }, [item.id, part]);
 
   const start = cuts?.starts[first] ?? 0;
   const end = cuts?.ends[last] ?? total;

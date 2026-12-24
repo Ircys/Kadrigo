@@ -8,8 +8,10 @@ export type Meta = { title: string; description: string; keywords: string[] };
 export type Info = { width: number; height: number; duration: number; fps: number; date: string | null };
 /** `adobe` is a category number, counted from 1. `shutterstock` holds up to two names. */
 export type Picked = { adobe: number | null; shutterstock: string[] };
+/** The outcome of a closer look for brands. `clean` is the longest part of a clip without them, in seconds. */
+export type Check = { clean: [number, number] | null };
 /** `brands` lists logos and texts that the AI noticed. */
-export type Entry = Meta & Picked & { brands: string[]; dateline: string; license: License; city: string; country: string; date: string };
+export type Entry = Meta & Picked & { brands: string[]; check: Check | null; dateline: string; license: License; city: string; country: string; date: string };
 export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null };
 export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; past?: PastEntry | null };
 /** Seconds where a clip can start and end. */
@@ -26,6 +28,7 @@ export const api = {
   trim: (id: number, start: number, end: number, output: string) => invoke<ScanItem>("trim_clip", { id, start, end, output }),
   describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null) =>
     invoke<{ meta: Meta; brands: string[]; cost: number } & Picked>("describe", { id, quality, note, editorial }),
+  checkBrands: (id: number, quality: Quality) => invoke<{ brands: string[]; check: Check; cost: number }>("check_brands", { id, quality }),
   prepareSave: (ids: number[], output: string, short: boolean) => invoke<number[]>("prepare_save", { ids, output, short }),
   save: (id: number, output: string, short: boolean, entry: Entry) =>
     invoke<Entry>("save_file", { id, output, short, entry }),

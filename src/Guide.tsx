@@ -15,7 +15,7 @@ const PAGES = [
   {
     title: "Commercial or editorial",
     text: [
-      "Commercial is for shots with no visible brands, and with a release for any recognizable person. The AI points out the brands and texts it sees, but it can miss small ones.",
+      "Commercial is for shots with no visible brands, and with a release for any recognizable person. The AI points out the brands and texts it sees, but it can miss small ones. Check for brands takes a closer look.",
       "Editorial is for news, events, brands and people without a release. Add the city, country and date, and the app puts them in front of the description the way Shutterstock wants.",
       "Adobe Stock takes only illustrative editorial, without recognizable people.",
     ],

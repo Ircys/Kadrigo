@@ -37,7 +37,7 @@ export function App() {
   const [guideOpen, setGuideOpen] = useState(!stored("guide"));
   const [inHistory, setInHistory] = useState(false);
   const [viewed, setViewed] = useState<number | null>(null);
-  const [trimmed, setTrimmed] = useState<number | null>(null);
+  const [trimming, setTrimming] = useState<{ id: number; part?: [number, number] } | null>(null);
   const [againOpen, setAgainOpen] = useState(false);
   const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
   const stop = useRef(false);
@@ -68,7 +68,7 @@ export function App() {
     }
   }, [shared]);
   useEffect(() => {
-    pending.current = items.filter((i) => i.info && i.draft && !isBlank(i.draft) && i.status !== "saving" && i.status !== "saved");
+    pending.current = items.filter((i) => i.info && ((i.draft && !isBlank(i.draft)) || i.check !== undefined) && i.status !== "saving");
     const timer = setTimeout(flush, EDIT_PAUSE);
     return () => clearTimeout(timer);
   }, [items, flush]);
@@ -112,6 +112,7 @@ export function App() {
           const before = past.get(id);
           if (!before) return update(id, { ...seen, status: "ready" });
           const item: Partial<Item> = { ...seen, ...restore(before), status: before.saved ? "saved" : "described" };
+          if (!item.draft) item.status = "ready";
           known.current.set(id, JSON.stringify(toEntry(item as Item, shared)));
           update(id, item);
         } catch (e) {
@@ -184,9 +185,11 @@ export function App() {
           licenseOf(byId.get(id)!, shared) === "editorial" ? { dateline: prefixOf(byId.get(id)!, shared) } : null,
         );
         setCost((c) => c + result.cost);
-        const item = { ...byId.get(id)!, brands: result.brands };
+        // A closer look is worth more than what the AI noticed in passing.
+        const known = byId.get(id)!;
+        const item = known.check ? known : { ...known, brands: result.brands };
         if (brandsOf(item, shared).length) branded.push(id);
-        update(id, { status: "described", brands: result.brands, draft: toDraft({ ...result.meta, adobe: result.adobe, shutterstock: result.shutterstock }) });
+        update(id, { status: "described", brands: item.brands, draft: toDraft({ ...result.meta, adobe: result.adobe, shutterstock: result.shutterstock }) });
       } catch (e) {
         const error = e as AiError;
         failed += 1;
@@ -230,6 +233,21 @@ export function App() {
     setItems((all) => all.map((i) => (i.short && i.status === "saved" ? { ...i, status: "described" } : i)));
   }
 
+  async function checkBrands(id: number) {
+    await run("Checking for brands", [id], 1, async () => {
+      try {
+        const { cost: price, ...found } = await api.checkBrands(id, quality);
+        setCost((c) => c + price);
+        update(id, found);
+        const count = found.brands.length;
+        const text = count === 0 ? "No brands found." : count === 1 ? "Found 1 brand or text." : `Found ${count} brands or texts.`;
+        setMessage({ text, show: id });
+      } catch (e) {
+        setMessage({ text: (e as AiError).message, error: true });
+      }
+    });
+  }
+
   function writeMyself() {
     setMessage(null);
     setItems((all) => all.map((item) => (item.info && !item.draft ? { ...item, draft: BLANK, status: "ready", error: undefined } : item)));
@@ -252,8 +270,10 @@ export function App() {
     await run("Saving", ids, 2, async (id) => {
       update(id, { status: "saving", error: undefined });
       try {
-        const saved = await api.save(id, output, short, toEntry(byId.get(id)!, shared));
-        update(id, { status: "saved", draft: toDraft(saved) });
+        const item = byId.get(id)!;
+        const draft = toDraft(await api.save(id, output, short, toEntry(item, shared)));
+        known.current.set(id, JSON.stringify(toEntry({ ...item, draft }, shared)));
+        update(id, { status: "saved", draft });
       } catch (e) {
         failed += 1;
         update(id, { status: "error", error: String(e) });
@@ -280,7 +300,7 @@ export function App() {
       all.map((item) => (item.id === id ? { ...item, ...change, status: item.status === "saved" ? "described" : item.status } : item)),
     );
   }, []);
-  const hideBrands = useCallback((id: number) => update(id, { brands: [] }), [update]);
+  const hideBrands = useCallback((id: number) => update(id, { brands: [], check: null }), [update]);
   function setAll(change: { license?: License; place?: Partial<Place> }) {
     if (change.license) setLicense(change.license);
     if (change.place) setPlace({ ...place, ...change.place });
@@ -309,6 +329,10 @@ export function App() {
   }
   const describeOne = useRef(describe);
   describeOne.current = describe;
+  const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
+  const checkOneNow = useRef(checkBrands);
+  checkOneNow.current = checkBrands;
+  const checkOne = useCallback((id: number) => void checkOneNow.current(id), []);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
   // Empty fields opened for typing can still go to the AI.
@@ -316,7 +340,7 @@ export function App() {
   const untouched = waiting.filter((i) => !i.draft);
   const unsaved = items.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
   const failed = items.find((i) => i.status === "error");
-  const toTrim = items.find((i) => i.id === trimmed);
+  const toTrim = items.find((i) => i.id === trimming?.id);
   const inView = items.find((i) => i.id === viewed);
   const show = message?.error ? failed?.id : message?.show;
   const texts = items.filter((i) => i.info && i.draft && !isBlank(i.draft));
@@ -404,7 +428,7 @@ export function App() {
 
         <section className="list">
           {items.map((item) => (
-            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onTrim={setTrimmed} />
+            <Card key={item.id} item={item} shared={shared} short={short} quality={quality} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onTrim={openTrim} onCheck={checkOne} />
           ))}
         </section>
       </main>
@@ -465,7 +489,7 @@ export function App() {
 
       {keyOpen && <KeyDialog hasKey={hasKey} onChange={setHasKey} onClose={() => setKeyOpen(false)} />}
       {guideOpen && <Guide onClose={closeGuide} />}
-      {toTrim && <TrimDialog item={toTrim} onClose={() => setTrimmed(null)} onTrim={(start, end) => trim(toTrim, start, end)} />}
+      {toTrim && <TrimDialog item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end) => trim(toTrim, start, end)} />}
       {inView && <Viewer item={inView} onClose={() => setViewed(null)} />}
       {againOpen && (
         <AgainDialog
