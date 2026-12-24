@@ -12,7 +12,7 @@ and check screenshots for it too.
 
 A file goes through `scan`, `preview`, `ai`, `write` and `history`. Each is a module in `crates/core/src`.
 
-Run these before you open a pull request. The tests need `ffmpeg` and `exiftool`.
+Run these before you open a pull request. The tests need `ffmpeg` and `exiftool` 13.
 
 ```bash
 cargo test -p kadrigo-core

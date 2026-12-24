@@ -66,14 +66,14 @@ pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, Str
 }
 
 fn read_info(tools: &Tools, path: &Path) -> Result<(Info, u64), String> {
-    let args = ["-j", "-n", "-ImageWidth", "-ImageHeight", "-Duration", "-VideoFrameRate", "-Orientation", "-CompressorID", "-AudioFormat", "-ICC_Profile:ProfileDescription"];
+    let args = ["-j", "-api", "StructFormat=JSONQ", "-n", "-ImageWidth", "-ImageHeight", "-Duration", "-VideoFrameRate", "-Orientation", "-CompressorID", "-AudioFormat", "-ICC_Profile:ProfileDescription"];
     let mut args: Vec<String> = args.map(String::from).to_vec();
     args.extend([&DATES[..], &TITLES, &DESCRIPTIONS, &KEYWORDS].concat().iter().map(|tag| format!("-{tag}")));
     args.push(path.to_string_lossy().into_owned());
     let json = tools.exiftool(&args).map_err(|_| unreadable())?;
     let parsed: serde_json::Value = serde_json::from_str(&json).map_err(|_| unreadable())?;
-    let tag = |name: &str| parsed[0][name].as_f64().unwrap_or(0.0);
     let text = |name: &str| parsed[0][name].as_str().unwrap_or_default().trim().to_string();
+    let tag = |name: &str| text(name).parse::<f64>().unwrap_or(0.0);
     let first = |names: &[&str]| names.iter().map(|name| text(name)).find(|text| !text.is_empty()).unwrap_or_default();
     let texts = Metadata {
         title: first(&TITLES),
@@ -103,12 +103,11 @@ const TITLES: [&str; 3] = ["Title", "ObjectName", "Headline"];
 const DESCRIPTIONS: [&str; 3] = ["Description", "Caption-Abstract", "ImageDescription"];
 const KEYWORDS: [&str; 3] = ["Subject", "Keywords", "Keyword"];
 
-/// A list, or one text with commas. A keyword made of digits comes as a number.
+/// A list, or one text with commas.
 fn words(value: &serde_json::Value) -> Vec<String> {
     match value {
         serde_json::Value::Array(list) => list.iter().flat_map(words).collect(),
         serde_json::Value::String(text) => vec![text.clone()],
-        serde_json::Value::Number(number) => vec![number.to_string()],
         _ => vec![],
     }
 }

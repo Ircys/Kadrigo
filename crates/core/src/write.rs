@@ -178,17 +178,15 @@ fn write_args(kind: Kind, meta: &Metadata) -> Vec<String> {
 
 /// Reads the texts from a file (from XMP, which photos and clips share).
 pub fn read(tools: &Tools, path: &Path) -> Result<Metadata, String> {
+    // JSONQ: texts such as "1.50" or "True" come back as they are, not as numbers and flags.
     let mut args: Vec<String> =
-        ["-j", "-struct", "-XMP-dc:Title", "-XMP-dc:Description", "-XMP-dc:Subject"].map(String::from).to_vec();
+        ["-j", "-api", "StructFormat=JSONQ", "-XMP-dc:Title", "-XMP-dc:Description", "-XMP-dc:Subject"]
+            .map(String::from)
+            .to_vec();
     args.push(path.to_string_lossy().into_owned());
     let json: serde_json::Value =
         serde_json::from_str(&tools.exiftool(&args)?).map_err(|e| format!("ExifTool: {e}"))?;
-    // ExifTool returns a keyword made of digits, such as "2026", as a number.
-    let text = |v: &serde_json::Value| match v {
-        serde_json::Value::String(s) => s.clone(),
-        serde_json::Value::Null => String::new(),
-        other => other.to_string(),
-    };
+    let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
     let tags = &json[0];
     let keywords = match &tags["Subject"] {
         serde_json::Value::Array(list) => list.iter().map(text).collect(),

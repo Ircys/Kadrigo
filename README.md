@@ -96,7 +96,7 @@ Tauri 2, Rust and React. The Windows installer is built on Linux.
 
 ```bash
 npm install
-cargo test -p kadrigo-core   # needs ffmpeg and exiftool
+cargo test -p kadrigo-core   # needs ffmpeg and exiftool 13
 scripts/build-windows.sh
 ```
 

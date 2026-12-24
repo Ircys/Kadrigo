@@ -25,7 +25,7 @@ fn meta() -> Metadata {
     Metadata {
         title: "Nowy tytuł".into(),
         description: "Nowy opis, z „cudzysłowem” i znakiem = w środku".into(),
-        keywords: vec!["morze".into(), "2026".into(), "żółty liść".into()],
+        keywords: ["morze", "2026", "1.50", "True", "żółty liść"].map(String::from).to_vec(),
     }
 }
 
@@ -101,7 +101,7 @@ fn video_with_foreign_metadata() {
     let again = scan::scan(&source, None).unwrap().remove(0);
     let saved = write::write(&tools(), &again, &s.dir.path().join("drugie"), &meta()).unwrap();
     let out = Command::new("exiftool").args(["-s3", "-Microsoft:Category", "-Keys:all"]).arg(&saved).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "morze, 2026, żółty liść");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), meta().keywords.join(", "));
 }
 
 #[test]
