@@ -9,7 +9,7 @@ use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// What the copy of a file is converted to, because agencies refuse the original format.
@@ -113,13 +113,19 @@ fn photo(tools: &Tools, file: &MediaFile, target: &Path, work: &Path) -> Result<
     let size = size?;
 
     retouch::encode(tools, size, &raw, target)?;
-    let icc = work.join("srgb.icc");
-    fs::write(&icc, srgb.encode().map_err(unknown)?).map_err(failed)?;
-    retouch::copy_tags(tools, &file.path, target, size, Some(&icc))?;
+    retouch::copy_tags(tools, &file.path, target, size, Some(srgb_file(work)?.as_path()))?;
     if difference(tools, size, &raw, target)? > 6.0 {
         return Err("The check after converting failed: the picture differs from the original.".into());
     }
     Ok(())
+}
+
+/// The sRGB profile as a file for ExifTool.
+pub(crate) fn srgb_file(work: &Path) -> Result<PathBuf, String> {
+    let icc = work.join("srgb.icc");
+    let profile = ColorProfile::new_srgb().encode().map_err(|e| format!("Color profile: {e}"))?;
+    fs::write(&icc, profile).map_err(|e| format!("Working folder: {e}"))?;
+    Ok(icc)
 }
 
 /// How far apart the colors are on average, from 0 to 255.
@@ -189,11 +195,27 @@ pub(crate) enum Signal {
     Pq,
 }
 
-pub(crate) fn bright(tools: &Tools, path: &Path) -> Option<Signal> {
+/// The start of a filter that reads the colors of a clip the way players do. `scale` options can follow.
+pub(crate) fn ordinary_colors(ffmpeg: &mut Command, tools: &Tools, path: &Path, work: &Path) -> Result<String, String> {
+    if let Some(signal) = bright(tools, path) {
+        return Ok(format!("{},scale=in_color_matrix=bt709", darken(ffmpeg, signal, work)?));
+    }
+    let video = details(tools, path).unwrap_or_default();
+    // FFmpeg takes a clip that does not say for an old standard definition one.
+    let known = ["bt709", "smpte170m", "bt470bg", "bt2020"].iter().any(|name| video.contains(name));
+    Ok(format!("scale=in_color_matrix={}", if known { "auto" } else { "bt709" }))
+}
+
+/// What FFmpeg says about the picture: `Video: h264 (High), yuv420p(tv, bt709, progressive), 3840x2160`.
+fn details(tools: &Tools, path: &Path) -> Option<String> {
     // Without an output file FFmpeg prints the clip details and exits with an error.
     let output = command(&tools.ffmpeg).args(["-hide_banner", "-nostdin", "-i"]).arg(path).output().ok()?;
     let text = String::from_utf8_lossy(&output.stderr);
-    let video = text.lines().find(|line| line.contains(" Video: "))?;
+    text.lines().find(|line| line.contains(" Video: ")).map(String::from)
+}
+
+pub(crate) fn bright(tools: &Tools, path: &Path) -> Option<Signal> {
+    let video = details(tools, path)?;
     [("arib-std-b67", Signal::Hlg), ("smpte2084", Signal::Pq)].into_iter().find(|(name, _)| video.contains(name)).map(|(_, s)| s)
 }
 

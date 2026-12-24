@@ -10,7 +10,7 @@ use kadrigo_core::retouch::{Area, Effect, Opened, Session};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::Clip;
 use kadrigo_core::scan::{self, MediaFile};
-use kadrigo_core::{preview, tools::Tools, trim, write};
+use kadrigo_core::{preview, still, tools::Tools, trim, write};
 
 fn sh(program: &str, args: &[&str], path: &Path) {
     let done = Command::new(program).args(args).arg(path).status().unwrap();
@@ -270,6 +270,29 @@ fn trimmed_clip_keeps_the_same_picture() {
     assert!(trim::cut(&tools(), &s.file, source, 9.0, 9.5).is_err(), "after the end");
     assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
     assert_eq!(fs::read_dir(source.join("Trimmed")).unwrap().count(), 2, "a temporary file is left");
+}
+
+#[test]
+fn saved_frame_is_the_chosen_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = dir.path().join("clip.mp4");
+    // Red turns into green at the frame number 30. The clip says how its colors are stored, like the ones from cameras.
+    let input = "color=0xC03020:s=1280x720:r=25:d=2,drawbox=c=0x20A040:t=fill:enable='gte(n,30)',format=rgb24,\
+                 scale=out_color_matrix=bt709:out_range=limited,format=yuv420p,setparams=colorspace=bt709";
+    let date = ["-metadata", "creation_time=2026-12-23T18:24:32Z"];
+    sh("ffmpeg", &[&["-v", "error", "-f", "lavfi", "-i", input, "-bf", "2"][..], &date].concat(), &clip);
+    let file = MediaFile::open(dir.path(), "clip.mp4".into()).unwrap();
+    let times = trim::cuts(&tools(), &clip).unwrap().frames;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let save = |frame: usize| still::save(&tools(), &file, dir.path(), times[frame], &work).unwrap();
+    let (before, after) = (save(29), save(30));
+    assert_eq!((before.to_str(), after.to_str()), (Some("Frames/clip-frame1.jpg"), Some("Frames/clip-frame2.jpg")));
+    close(color(&dir.path().join(&before), 640, 360), [0xC0, 0x30, 0x20], 4);
+    close(color(&dir.path().join(&after), 640, 360), [0x20, 0xA0, 0x40], 4);
+    let photo = MediaFile::open(dir.path(), after).unwrap();
+    let info = preview::make(&tools(), &photo, &work).unwrap().info;
+    assert_eq!((info.width, info.height, info.date.as_deref(), info.fix), (1280, 720, Some("2026-12-23"), None));
 }
 
 #[test]

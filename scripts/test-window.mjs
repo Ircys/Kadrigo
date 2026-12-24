@@ -94,6 +94,12 @@ try {
   await button("Save as new clip").click();
   await text("Saved Trimmed");
 
+  await card("clip.mp4").getByRole("button", { name: "Trim" }).click();
+  await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
+  await button("Next frame").click();
+  await button("Save frame as photo").click();
+  await text("Saved Frames");
+
   await card("clip.mp4").getByRole("button", { name: "Retouch" }).click();
   await idle();
   await page.waitForFunction(() => document.querySelectorAll(".paper video")[1]?.readyState >= 2);

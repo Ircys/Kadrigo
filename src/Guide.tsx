@@ -25,7 +25,7 @@ const PAGES = [
     text: [
       "Fix anything you like. The counters show the agency limits: 70 characters for a title, 200 for a description, 49 keywords.",
       "To add or remove a word in the whole folder, use the Keywords bar above the list.",
-      "Trim cuts out a part of a clip. Retouch removes or blurs a logo. Both save a new file, and the original stays.",
+      "Trim cuts out a part of a clip or saves one frame as a photo. Retouch removes or blurs a logo. Both save a new file, and the original stays.",
       "The cross on a card leaves that file out.",
     ],
   },

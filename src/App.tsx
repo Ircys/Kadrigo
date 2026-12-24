@@ -653,7 +653,7 @@ export function App() {
           onCheck={() => checkBrands(toCheck)}
         />
       )}
-      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end) => addMade("Trimming", toTrim, () => api.trim(toTrim.id, start, end, output))} />}
+      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end) => addMade("Trimming", toTrim, () => api.trim(toTrim.id, start, end, output))} onFrame={(at) => addMade("Saving the frame", toTrim, () => api.saveFrame(toTrim.id, at, output))} />}
       {toRetouch?.kind === "video" && (
         <ClipEditor
           item={toRetouch}

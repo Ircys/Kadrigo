@@ -55,7 +55,8 @@ struct Answer {
     /// Visible brand names, logos and similar, empty when there are none.
     brands: Vec<String>,
     /// True when somebody in the picture could be recognized, by a visible face, also from the side or partly covered.
-    /// False for silhouettes, people seen only from behind, tiny figures far away, hands, statues and drawings.
+    /// False for silhouettes, people seen only from behind, tiny figures far away, faces hidden by a mask or a helmet,
+    /// hands, statues and drawings.
     person: bool,
 }
 

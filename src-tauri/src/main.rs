@@ -13,6 +13,7 @@ use kadrigo_core::moving::{Clip, Mark};
 use kadrigo_core::preview::{self, Info, Preview};
 use kadrigo_core::retouch::{Area, Effect, Opened, Session};
 use kadrigo_core::scan::{self, Kind, MediaFile};
+use kadrigo_core::still;
 use kadrigo_core::tools::Tools;
 use kadrigo_core::trim::{self, Cuts};
 use kadrigo_core::write;
@@ -263,6 +264,21 @@ async fn trim_clip(app: tauri::AppHandle, id: u64, start: f64, end: f64, output:
         let source = state.batch.lock().unwrap().source.clone();
         let rel = trim::cut(&state.tools, &state.file(id)?, &source, start, end)?;
         state.add(&source, rel, &output)
+    })
+    .await
+}
+
+/// Saves the frame at `at` seconds as a photo and adds it to the list.
+#[tauri::command]
+async fn save_frame(app: tauri::AppHandle, id: u64, at: f64, output: PathBuf) -> Result<Item, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let source = state.batch.lock().unwrap().source.clone();
+        let work = state.cache.join(format!("frame-{id}"));
+        fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
+        let rel = still::save(&state.tools, &state.file(id)?, &source, at, &work);
+        let _ = fs::remove_dir_all(&work);
+        state.add(&source, rel?, &output)
     })
     .await
 }
@@ -619,7 +635,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, retouch_open, retouch_view, retouch_apply, retouch_undo,
+            scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_console, open_folder, folder_of
         ])

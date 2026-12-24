@@ -39,6 +39,7 @@ export const api = {
   cuts: (id: number) => invoke<Cuts>("cuts", { id }),
   playable: (id: number) => invoke<ArrayBuffer>("playable", { id }),
   trim: (id: number, start: number, end: number, output: string) => invoke<ScanItem>("trim_clip", { id, start, end, output }),
+  saveFrame: (id: number, at: number, output: string) => invoke<ScanItem>("save_frame", { id, at, output }),
   retouch: {
     open: (id: number) => invoke<{ width: number; height: number; step: number }>("retouch_open", { id }),
     view: (id: number, part: Rect | null) => invoke<ArrayBuffer>("retouch_view", { id, part }),

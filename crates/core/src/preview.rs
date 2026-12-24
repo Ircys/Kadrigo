@@ -158,8 +158,9 @@ pub(crate) fn unreadable() -> String {
     "This file cannot be read. It may be damaged.".into()
 }
 
+/// JPEG files always store colors in the older way, BT.601.
 fn fit(side: u32) -> String {
-    format!("scale=w='if(gte(iw,ih),min({side},iw),-2)':h='if(gte(iw,ih),-2,min({side},ih))'")
+    format!("scale=w='if(gte(iw,ih),min({side},iw),-2)':h='if(gte(iw,ih),-2,min({side},ih))':out_color_matrix=bt601")
 }
 
 /// Rotation from the EXIF tag, because FFmpeg does not apply it to every format.

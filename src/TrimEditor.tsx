@@ -8,10 +8,10 @@ import { clock } from "./text";
 /** Agencies take clips of 5 to 60 seconds. */
 const LENGTH = { min: 5, max: 60 };
 
-type Props = { item: Item; part?: [number, number]; onClose: () => void; onTrim: (start: number, end: number) => void };
+type Props = { item: Item; part?: [number, number]; onClose: () => void; onTrim: (start: number, end: number) => void; onFrame: (at: number) => void };
 
 /** Full window with a player and a timeline. Positions are frame numbers, so nothing falls between frames. */
-export function TrimEditor({ item, part, onClose, onTrim }: Props) {
+export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const place = useRef(0);
@@ -163,6 +163,15 @@ export function TrimEditor({ item, part, onClose, onTrim }: Props) {
           </label>
         </div>
         <button className="quiet" onClick={onClose}>Cancel</button>
+        <button
+          disabled={!ready}
+          onClick={() => {
+            onClose();
+            onFrame(frames[now]);
+          }}
+        >
+          Save frame as photo
+        </button>
         <button
           className="primary"
           disabled={!ready || whole}
