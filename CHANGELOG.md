@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.2
+
+- Tried on 1,000 photos and clips from real phones, cameras and programs
+- Fixed: photos of 200 MP, for example from a Samsung Galaxy S24 Ultra, could not be saved
+- Fixed: a clip was refused when its sound was longer than the picture, as in some recordings of the screen
+
 ## 0.18.1
 
 - Fixed: installing or uninstalling while Kadrigo was open ended with an error about a file. Now you are asked to close the app first
