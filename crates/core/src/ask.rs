@@ -408,6 +408,9 @@ impl Local {
                 Part::Jpeg(bytes) => pictures.push(BASE64_STANDARD.encode(bytes)),
             }
         }
+        let schema = schema::<T>();
+        // Ollama only holds the model to the schema, without showing it, so the model would not know what each part means.
+        text.push(format!("\nAnswer with JSON that follows this schema:\n{schema}"));
         let mut messages = Vec::new();
         if !question.system.is_empty() {
             messages.push(json!({"role": "system", "content": question.system.join("\n\n")}));
@@ -416,7 +419,7 @@ impl Local {
         let body = json!({
             "model": self.model,
             "messages": messages,
-            "format": schema::<T>(),
+            "format": schema,
             "stream": false,
             "think": false,
             // The usual 4096 tokens are not enough for the instructions, six frames and the answer.
@@ -610,7 +613,9 @@ pub(crate) mod tests {
         assert_eq!((got.title.as_str(), cost), ("Sea", 0.0));
         let (head, body) = questions.recv().unwrap();
         assert!(head.starts_with("POST /api/chat"));
-        assert_eq!(body["messages"][1], json!({"role": "user", "content": "Look", "images": ["/9g="]}));
+        let message = &body["messages"][1];
+        assert_eq!(message["images"], json!(["/9g="]));
+        assert!(message["content"].as_str().is_some_and(|text| text.starts_with("Look\n") && text.contains("What it is called.")), "{message}");
         assert_eq!((&body["model"], &body["format"]["type"]), (&json!("qwen3-vl:4b"), &json!("object")));
     }
 

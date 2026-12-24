@@ -152,7 +152,7 @@ function Steps({ maker }: { maker: Maker }) {
         <ol>
           <li>Install {page("Ollama")} and start it.</li>
           <li>
-            Download a model that can see pictures. In the Terminal type <code>ollama pull qwen3-vl:4b</code>, which takes 3.3 GB.
+            Download a model that can see pictures. In the Terminal type <code>ollama pull gemma3:4b</code>, which takes 3.3 GB.
           </li>
           <li>Choose the model below.</li>
         </ol>
