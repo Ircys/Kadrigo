@@ -40,8 +40,13 @@ const COST: Record<Quality, Record<Kind, number>> = {
   precise: { photo: 0.008, video: 0.012 },
 };
 
+/** How many files the AI describes at the same time. */
+export const AT_ONCE = 4;
+/** How much less one file costs in a bigger batch, where the instructions are paid for once. */
+const SAVED: Record<Quality, number> = { fast: 0.0001, precise: 0.003 };
+
 export const estimate = (kinds: Kind[], quality: Quality) =>
-  kinds.reduce((sum, kind) => sum + COST[quality][kind], 0);
+  kinds.reduce((sum, kind) => sum + COST[quality][kind] - (kinds.length > AT_ONCE ? SAVED[quality] : 0), 0);
 
 /** How many pictures the AI gets in a closer look for brands. */
 export const checkPictures = (info: Info, kind: Kind) =>

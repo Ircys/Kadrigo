@@ -14,15 +14,13 @@ import { forgetFolder, leftOut, recentFolders, rememberFolder, rememberLeftOut }
 import { RetouchEditor } from "./RetouchEditor";
 import { alike, lookOf } from "./similar";
 import { fits, limit, spend } from "./spending";
-import { addKeywords, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
+import { addKeywords, AT_ONCE, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
 import { TrimEditor } from "./TrimEditor";
 import { Viewer } from "./Viewer";
 
 type Work = { label: string; done: number; total: number };
 
 const EDIT_PAUSE = 400;
-/** How many files the AI describes at the same time. */
-const AT_ONCE = 4;
 /** Shorter lists do not need buttons that show a part of them. */
 const LONG_LIST = 8;
 
