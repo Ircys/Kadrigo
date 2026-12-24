@@ -1,0 +1,222 @@
+//! Removing and blurring things in a photo. The result is a new JPEG next to the originals.
+
+use crate::fill::{self, Picture, Rect};
+use crate::preview;
+use crate::scan::{MediaFile, new_name};
+use crate::tools::{Tools, command, run};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Retouched photos land here, inside the folder with originals.
+pub const FOLDER: &str = "Retouched";
+/// Longer side of the picture on the screen.
+const VIEW_SIDE: usize = 3200;
+/// Adobe Stock takes photos up to this size.
+const MAX_BYTES: u64 = 45_000_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effect {
+    Remove,
+    Blur,
+}
+
+/// What the user marked, in pixels of the photo.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "shape", rename_all = "lowercase")]
+pub enum Area {
+    Brush { points: Vec<(f64, f64)>, radius: f64 },
+    Box { x: f64, y: f64, width: f64, height: f64 },
+}
+
+/// One photo open for retouching.
+pub struct Session {
+    picture: Picture,
+    /// What the changed places looked like before, the newest last.
+    undo: Vec<(Rect, Picture)>,
+    /// One pixel on the screen is a square of this many pixels in the photo.
+    step: usize,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Opened {
+    pub width: usize,
+    pub height: usize,
+    pub step: usize,
+}
+
+impl Session {
+    pub fn open(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Self, String> {
+        fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
+        let picture = preview::pixels(tools, file, work);
+        let _ = fs::remove_dir_all(work);
+        let picture = picture?;
+        let step = picture.width.max(picture.height).div_ceil(VIEW_SIDE).max(1);
+        Ok(Self { picture, undo: Vec::new(), step })
+    }
+
+    pub fn opened(&self) -> Opened {
+        Opened { width: self.picture.width, height: self.picture.height, step: self.step }
+    }
+
+    /// Part of the photo scaled down for the screen, as RGBA. `part` is in screen pixels, `None` means everything.
+    pub fn view(&self, part: Option<Rect>) -> Vec<u8> {
+        let Picture { width, height, data } = &self.picture;
+        let (wide, high) = (width.div_ceil(self.step), height.div_ceil(self.step));
+        let part = part.unwrap_or(Rect { x: 0, y: 0, width: wide, height: high });
+        let mut out = Vec::with_capacity(part.width * part.height * 4);
+        for y in part.y..(part.y + part.height).min(high) {
+            for x in part.x..(part.x + part.width).min(wide) {
+                let (rows, columns) = (y * self.step..((y + 1) * self.step).min(*height), x * self.step..((x + 1) * self.step).min(*width));
+                let count = (rows.len() * columns.len()) as u32;
+                let mut sum = [count / 2; 3];
+                for row in rows {
+                    for pixel in data[(row * width + columns.start) * 3..(row * width + columns.end) * 3].chunks_exact(3) {
+                        (0..3).for_each(|c| sum[c] += u32::from(pixel[c]));
+                    }
+                }
+                out.extend(sum.map(|s| (s / count) as u8));
+                out.push(255);
+            }
+        }
+        out
+    }
+
+    /// Changes the marked area and returns the part of the screen to draw again.
+    pub fn apply(&mut self, effect: Effect, area: &Area) -> Result<Rect, String> {
+        let (w, h) = (self.picture.width, self.picture.height);
+        let nothing = || "Mark a place in the photo.".to_string();
+        let marked = area.bounds(w, h).ok_or_else(nothing)?;
+        // Removing needs enough of the surroundings to copy from.
+        let margin = match effect {
+            Effect::Remove => (marked.width.max(marked.height) * 3 / 2).max(120),
+            Effect::Blur => marked.width.min(marked.height).max(20),
+        };
+        let (x, y) = (marked.x.saturating_sub(margin), marked.y.saturating_sub(margin));
+        let around = Rect {
+            x,
+            y,
+            width: (marked.x + marked.width + margin).min(w) - x,
+            height: (marked.y + marked.height + margin).min(h) - y,
+        };
+        let mask: fill::Mask = (0..around.width * around.height)
+            .map(|i| area.covers((x + i % around.width) as f64 + 0.5, (y + i / around.width) as f64 + 0.5))
+            .collect();
+        if !mask.contains(&true) {
+            return Err(nothing());
+        }
+        let before = self.picture.cut(around);
+        let mut part = before.clone();
+        match effect {
+            Effect::Remove => fill::remove(&mut part, &mask)?,
+            Effect::Blur => fill::blur(&mut part, &mask),
+        }
+        self.picture.paste(&part, x, y);
+        self.undo.push((around, before));
+        Ok(self.on_screen(around))
+    }
+
+    /// Takes back the last change.
+    pub fn undo(&mut self) -> Option<Rect> {
+        let (place, before) = self.undo.pop()?;
+        self.picture.paste(&before, place.x, place.y);
+        Some(self.on_screen(place))
+    }
+
+    fn on_screen(&self, r: Rect) -> Rect {
+        let (x, y) = (r.x / self.step, r.y / self.step);
+        Rect { x, y, width: (r.x + r.width).div_ceil(self.step) - x, height: (r.y + r.height).div_ceil(self.step) - y }
+    }
+
+    /// Saves a new photo and returns its path relative to `source`. `crop` is in pixels of the photo.
+    pub fn save(&self, tools: &Tools, file: &MediaFile, source: &Path, crop: Option<Rect>) -> Result<PathBuf, String> {
+        let folder = source.join(FOLDER);
+        fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Retouched folder: {e}"))?;
+        let name = new_name(&folder, &file.rel.with_extension("jpg"), "edit");
+        let partial = folder.join(format!(".saving-{name}"));
+        let raw = folder.join(format!(".saving-{name}.raw"));
+        let (w, h) = (self.picture.width, self.picture.height);
+        let crop = crop.filter(|r| r.width > 0 && r.height > 0 && r.x + r.width <= w && r.y + r.height <= h);
+        let cropped = crop.map(|r| self.picture.cut(r));
+        let picture = cropped.as_ref().unwrap_or(&self.picture);
+        let result = fs::write(&raw, &picture.data)
+            .map_err(|e| format!("Could not save the photo: {e}"))
+            .and_then(|()| encode(tools, picture, &raw, &partial))
+            .and_then(|()| copy_tags(tools, &file.path, &partial, picture))
+            .and_then(|()| fs::rename(&partial, folder.join(&name)).map_err(|e| format!("Could not save the photo: {e}")));
+        let _ = fs::remove_file(&raw);
+        if result.is_err() {
+            let _ = fs::remove_file(&partial);
+        }
+        result.map(|()| Path::new(FOLDER).join(name))
+    }
+}
+
+impl Area {
+    fn bounds(&self, w: usize, h: usize) -> Option<Rect> {
+        let (left, top, right, bottom) = match self {
+            Area::Box { x, y, width, height } => (*x, *y, x + width, y + height),
+            Area::Brush { points, radius } => points.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| {
+                (b.0.min(p.0 - radius), b.1.min(p.1 - radius), b.2.max(p.0 + radius), b.3.max(p.1 + radius))
+            }),
+        };
+        let (left, top) = (left.floor().max(0.0), top.floor().max(0.0));
+        let (right, bottom) = (right.ceil().min(w as f64), bottom.ceil().min(h as f64));
+        (right > left && bottom > top).then_some(Rect {
+            x: left as usize,
+            y: top as usize,
+            width: (right - left) as usize,
+            height: (bottom - top) as usize,
+        })
+    }
+
+    fn covers(&self, x: f64, y: f64) -> bool {
+        match self {
+            Area::Box { x: left, y: top, width, height } => {
+                (*left..left + width).contains(&x) && (*top..top + height).contains(&y)
+            }
+            Area::Brush { points, radius } => {
+                let near = |a: (f64, f64), b: (f64, f64)| {
+                    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                    let along = ((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy).max(f64::EPSILON);
+                    let along = along.clamp(0.0, 1.0);
+                    (x - a.0 - dx * along).powi(2) + (y - a.1 - dy * along).powi(2) <= radius * radius
+                };
+                points.first().is_some_and(|&p| near(p, p)) || points.windows(2).any(|pair| near(pair[0], pair[1]))
+            }
+        }
+    }
+}
+
+/// The best JPEG quality that fits the size limit.
+fn encode(tools: &Tools, picture: &Picture, raw: &Path, target: &Path) -> Result<(), String> {
+    for quality in 1..=5 {
+        let mut ffmpeg = command(&tools.ffmpeg);
+        ffmpeg.args(["-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s"]);
+        ffmpeg.arg(format!("{}x{}", picture.width, picture.height)).arg("-i").arg(raw);
+        ffmpeg.args(["-vf", "scale=flags=accurate_rnd+full_chroma_int:out_range=full,format=yuvj444p", "-c:v", "mjpeg"]);
+        ffmpeg.args(["-flags:v", "+bitexact", "-fflags", "+bitexact", "-huffman", "optimal", "-qmin", "1", "-q:v", &quality.to_string()]);
+        ffmpeg.args(["-f", "image2", "-update", "1", "-frames:v", "1"]).arg(target);
+        run(&mut ffmpeg, None, "FFmpeg")?;
+        if fs::metadata(target).map_err(|e| format!("Could not save the photo: {e}"))?.len() <= MAX_BYTES {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Date, camera, place and color profile come from the original. Its small built-in previews do not,
+/// because they still show what was removed.
+fn copy_tags(tools: &Tools, original: &Path, target: &Path, picture: &Picture) -> Result<(), String> {
+    let path = |p: &Path| p.to_string_lossy().into_owned();
+    let mut args = ["-overwrite_original", "-m", "-tagsfromfile"].map(String::from).to_vec();
+    args.push(path(original));
+    args.extend(["-all:all", "-icc_profile", "--IFD1:all", "--MPF:all", "--Preview:all", "--PhotoshopThumbnail"].map(String::from));
+    args.extend(["--ThumbnailImage", "--PreviewImage", "--JpgFromRaw", "--XMP-xmp:Thumbnails", "--Orientation"].map(String::from));
+    args.push(format!("-ExifIFD:ExifImageWidth={}", picture.width));
+    args.push(format!("-ExifIFD:ExifImageHeight={}", picture.height));
+    args.push("-IFD0:Orientation#=1".into());
+    args.push(path(target));
+    tools.exiftool(&args).map(|_| ())
+}

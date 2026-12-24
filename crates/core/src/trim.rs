@@ -4,7 +4,7 @@
 //! Between those places the picture stays exactly as the camera saved it. Everywhere else
 //! the part is compressed again, with a quality high enough not to see the difference.
 
-use crate::scan::{MediaFile, short_name};
+use crate::scan::{MediaFile, new_name};
 use crate::tools::{Tools, command, run};
 use serde::Serialize;
 use std::fs;
@@ -64,11 +64,7 @@ pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, start: f64, end: f64)
 
     let folder = source.join(FOLDER);
     fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Trimmed folder: {e}"))?;
-    let name = file.rel.file_name().unwrap_or_default().to_string_lossy();
-    let name = (1..)
-        .map(|number| short_name(&name, &format!("-cut{number}")))
-        .find(|name| !folder.join(name).exists())
-        .unwrap_or_default();
+    let name = new_name(&folder, &file.rel, "cut");
     let partial = folder.join(format!(".saving-{name}"));
 
     let mut ffmpeg = command(&tools.ffmpeg);

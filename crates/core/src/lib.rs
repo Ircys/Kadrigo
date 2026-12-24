@@ -11,6 +11,7 @@ pub mod fragments;
 pub mod history;
 pub mod meta;
 pub mod preview;
+pub mod retouch;
 pub mod scan;
 pub mod tools;
 pub mod trim;

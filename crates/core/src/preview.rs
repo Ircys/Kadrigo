@@ -1,5 +1,6 @@
 //! Lightweight previews: a photo scaled down to 1024 px, a clip turned into frames.
 
+use crate::fill::Picture;
 use crate::fragments;
 use crate::scan::{Kind, MediaFile};
 use crate::tools::{Tools, command, run};
@@ -169,6 +170,23 @@ pub fn playable(tools: &Tools, file: &MediaFile, copy: &Path) -> Result<(), Stri
 }
 
 const PLAYABLE_SIDE: u32 = 960;
+
+/// All pixels of a photo, turned the right way up.
+pub fn pixels(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Picture, String> {
+    let (info, orientation) = read_info(tools, &file.path)?;
+    let out = work.join("pixels.raw");
+    let mut ffmpeg = open_photo(tools, &file.path);
+    ffmpeg.args(["-map", "0:v:0", "-frames:v", "1", "-vf"]);
+    ffmpeg.arg(format!("{}scale=flags=accurate_rnd+full_chroma_int+full_chroma_inp+bicubic,format=rgb24", rotation(orientation)));
+    ffmpeg.args(["-f", "rawvideo"]).arg(&out);
+    run(&mut ffmpeg, None, "FFmpeg").map_err(|_| unreadable())?;
+    let data = fs::read(&out).map_err(|_| unreadable())?;
+    let (mut width, mut height) = (info.width as usize, info.height as usize);
+    if orientation >= 5 {
+        (width, height) = (height, width);
+    }
+    if data.is_empty() || data.len() != width * height * 3 { Err(unreadable()) } else { Ok(Picture { width, height, data }) }
+}
 
 /// Longer side of the pictures in which the AI looks for brands.
 const DETAIL_SIDE: u32 = 1920;

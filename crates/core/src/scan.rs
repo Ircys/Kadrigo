@@ -99,6 +99,15 @@ fn shorten_names(files: &mut [MediaFile]) {
     }
 }
 
+/// A free name in `folder` for a file made from `from`: `sea-cut1.mp4`, `sea-cut2.mp4` and so on.
+pub fn new_name(folder: &Path, from: &Path, tag: &str) -> String {
+    let name = from.file_name().unwrap_or_default().to_string_lossy();
+    (1..)
+        .map(|number| short_name(&name, &format!("-{tag}{number}")))
+        .find(|name| !folder.join(name).exists())
+        .unwrap_or_default()
+}
+
 /// Drops words from the end of the name, or cuts it when that would lose more than half.
 /// The number at the end stays, because it is often the only thing that identifies the file.
 pub fn short_name(name: &str, suffix: &str) -> String {

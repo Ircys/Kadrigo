@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { version } from "../package.json";
-import { api, pool, type AiError, type Categories, type Quality } from "./api";
+import { api, pool, type AiError, type Categories, type Quality, type ScanItem } from "./api";
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
 import { Guide } from "./Guide";
@@ -9,6 +9,7 @@ import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, resto
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
 import { forgetFolder, recentFolders, rememberFolder } from "./recent";
+import { RetouchEditor } from "./RetouchEditor";
 import { addKeywords, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
 import { TrimEditor } from "./TrimEditor";
 import { Viewer } from "./Viewer";
@@ -39,6 +40,7 @@ export function App() {
   const [inHistory, setInHistory] = useState(false);
   const [viewed, setViewed] = useState<number | null>(null);
   const [checking, setChecking] = useState<number | null>(null);
+  const [retouching, setRetouching] = useState<number | null>(null);
   const [trimming, setTrimming] = useState<{ id: number; part?: [number, number] } | null>(null);
   const [againOpen, setAgainOpen] = useState(false);
   const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
@@ -212,15 +214,16 @@ export function App() {
     } else setMessage({ text: `${files(ids.length)} described. Check the text, then save.` });
   }
 
-  async function trim(item: Item, start: number, end: number) {
+  /** Adds a file made by the app right after the one it was made from. */
+  async function addMade(label: string, from: Item, make: () => Promise<ScanItem>) {
     let added: Item | undefined;
     let failed = "";
-    await run("Trimming", [item.id], 1, async (id) => {
+    await run(label, [from.id], 1, async () => {
       try {
-        const { past: _, ...part } = await api.trim(id, start, end, output);
-        added = { ...part, status: "loading", license: item.license, place: item.place, origin: item.name };
-        setItems((all) => all.flatMap((i) => (i.id === id ? [i, added!] : [i])));
-        update(part.id, { ...(await api.preview(part.id)), status: "ready" });
+        const { past: _, ...made } = await make();
+        added = { ...made, status: "loading", license: from.license, place: from.place, origin: from.name };
+        setItems((all) => all.flatMap((i) => (i.id === from.id ? [i, added!] : [i])));
+        update(made.id, { ...(await api.preview(made.id)), status: "ready" });
       } catch (e) {
         failed = String(e);
         if (added) update(added.id, { status: "error", error: failed });
@@ -336,7 +339,7 @@ export function App() {
       const from = all.find((i) => i.name === all.find((item) => item.id === id)?.origin)?.draft;
       return from ? all.map((i) => (i.id === id ? { ...i, draft: { ...from }, status: "described" } : i)) : all;
     });
-    setMessage({ text: "Copied. Check that the text still fits this part.", show: id });
+    setMessage({ text: "Copied. Check that the text still fits.", show: id });
   }, []);
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
@@ -347,6 +350,7 @@ export function App() {
   const unsaved = items.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
   const failed = items.find((i) => i.status === "error");
   const toCheck = items.find((i) => i.id === checking);
+  const toRetouch = items.find((i) => i.id === retouching);
   const toTrim = items.find((i) => i.id === trimming?.id);
   const inView = items.find((i) => i.id === viewed);
   const show = message?.error ? failed?.id : message?.show;
@@ -436,7 +440,7 @@ export function App() {
 
         <section className="list">
           {items.map((item) => (
-            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onCheck={setChecking} />
+            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} />
           ))}
         </section>
       </main>
@@ -508,7 +512,15 @@ export function App() {
           onCheck={() => checkBrands(toCheck.id)}
         />
       )}
-      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end) => trim(toTrim, start, end)} />}
+      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end) => addMade("Trimming", toTrim, () => api.trim(toTrim.id, start, end, output))} />}
+      {toRetouch && (
+        <RetouchEditor
+          item={toRetouch}
+          editorial={licenseOf(toRetouch, shared) === "editorial"}
+          onClose={() => setRetouching(null)}
+          onSave={(crop) => addMade("Saving the photo", toRetouch, () => api.retouch.save(toRetouch.id, crop, output).finally(() => api.retouch.close(toRetouch.id)))}
+        />
+      )}
       {inView && <Viewer item={inView} onClose={() => setViewed(null)} />}
       {againOpen && (
         <AgainDialog

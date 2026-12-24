@@ -6,9 +6,11 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use kadrigo_core::agency;
 use kadrigo_core::ai::{self, AiError, Described, Editorial, Quality};
 use kadrigo_core::brands::{self, Checked};
+use kadrigo_core::fill::Rect;
 use kadrigo_core::history::{Entry, History, Original};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::preview::{self, Info, Preview};
+use kadrigo_core::retouch::{Area, Effect, Opened, Session};
 use kadrigo_core::scan::{self, Kind, MediaFile};
 use kadrigo_core::tools::Tools;
 use kadrigo_core::trim::{self, Cuts};
@@ -31,6 +33,8 @@ struct App {
     /// Previews stay on disk, so that hundreds of files do not fill the memory.
     cache: PathBuf,
     batch: Mutex<Batch>,
+    /// The photo in the retouch window.
+    retouched: Mutex<Option<(u64, Session)>>,
     next_id: AtomicU64,
 }
 
@@ -76,6 +80,22 @@ impl App {
         let short = file.short.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
         let name = file.rel.to_string_lossy().into_owned();
         (id, Item { id, name, short, kind: file.kind, size: file.size, past })
+    }
+
+    /// Puts a file made by the app on the list.
+    fn add(&self, source: &Path, rel: PathBuf, output: &Path) -> Result<Item, String> {
+        let file = MediaFile::open(source, rel)?;
+        let (id, item) = self.item(&file, output);
+        self.batch.lock().unwrap().files.insert(id, file);
+        Ok(item)
+    }
+
+    /// Works on the photo in the retouch window.
+    fn retouch<T>(&self, id: u64, work: impl FnOnce(&mut Session) -> Result<T, String>) -> Result<T, String> {
+        match self.retouched.lock().unwrap().as_mut() {
+            Some((open, session)) if *open == id => work(session),
+            _ => Err("This photo is no longer open.".into()),
+        }
     }
 
     fn frame_path(&self, id: u64, index: usize) -> PathBuf {
@@ -200,10 +220,61 @@ async fn trim_clip(app: tauri::AppHandle, id: u64, start: f64, end: f64, output:
         let state = app.state::<App>();
         let source = state.batch.lock().unwrap().source.clone();
         let rel = trim::cut(&state.tools, &state.file(id)?, &source, start, end)?;
-        let file = MediaFile::open(&source, rel)?;
-        let (id, item) = state.item(&file, &output);
-        state.batch.lock().unwrap().files.insert(id, file);
-        Ok(item)
+        state.add(&source, rel, &output)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn retouch_open(app: tauri::AppHandle, id: u64) -> Result<Opened, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let mut place = state.retouched.lock().unwrap();
+        // The previous photo goes first: two large ones need a lot of memory.
+        *place = None;
+        let session = Session::open(&state.tools, &state.file(id)?, &state.cache.join(format!("retouch-{id}")))?;
+        let opened = session.opened();
+        *place = Some((id, session));
+        Ok(opened)
+    })
+    .await
+}
+
+/// Pixels for the screen, as RGBA.
+#[tauri::command]
+async fn retouch_view(app: tauri::AppHandle, id: u64, part: Option<Rect>) -> Result<tauri::ipc::Response, String> {
+    blocking(move || app.state::<App>().retouch(id, |session| Ok(tauri::ipc::Response::new(session.view(part))))).await
+}
+
+#[tauri::command]
+async fn retouch_apply(app: tauri::AppHandle, id: u64, effect: Effect, area: Area) -> Result<Rect, String> {
+    blocking(move || app.state::<App>().retouch(id, |session| session.apply(effect, &area))).await
+}
+
+#[tauri::command]
+async fn retouch_undo(app: tauri::AppHandle, id: u64) -> Result<Option<Rect>, String> {
+    blocking(move || app.state::<App>().retouch(id, |session| Ok(session.undo()))).await
+}
+
+/// Saves the photo from the retouch window as a new file and adds it to the list.
+#[tauri::command]
+async fn retouch_save(app: tauri::AppHandle, id: u64, crop: Option<Rect>, output: PathBuf) -> Result<Item, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let source = state.batch.lock().unwrap().source.clone();
+        let file = state.file(id)?;
+        let rel = state.retouch(id, |session| session.save(&state.tools, &file, &source, crop))?;
+        state.add(&source, rel, &output)
+    })
+    .await
+}
+
+/// Frees the memory, which can be hundreds of megabytes.
+#[tauri::command]
+async fn retouch_close(app: tauri::AppHandle, id: u64) -> Result<(), String> {
+    blocking(move || {
+        app.state::<App>().retouched.lock().unwrap().take_if(|(open, _)| *open == id);
+        Ok(())
     })
     .await
 }
@@ -374,12 +445,14 @@ fn main() {
                 history: History::open(&app.path().app_data_dir()?.join("history.db")),
                 cache: app.path().app_local_data_dir()?.join("previews"),
                 batch: Mutex::default(),
+                retouched: Mutex::default(),
                 next_id: AtomicU64::new(1),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, make_preview, frames, cuts, playable, trim_clip, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
+            scan_folder, make_preview, frames, cuts, playable, trim_clip, retouch_open, retouch_view, retouch_apply, retouch_undo,
+            retouch_save, retouch_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_console, open_folder
         ])
         .run(tauri::generate_context!())

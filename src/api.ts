@@ -16,6 +16,10 @@ export type PastEntry = Entry & { id: number; name: string; updated: number; sav
 export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; past?: PastEntry | null };
 /** Seconds where a clip can start and end. */
 export type Cuts = { frames: number[]; starts: number[]; ends: number[] };
+export type Rect = { x: number; y: number; width: number; height: number };
+export type Effect = "remove" | "blur";
+/** A marked place, in pixels of the photo. */
+export type Area = { shape: "brush"; points: [number, number][]; radius: number } | ({ shape: "box" } & Rect);
 export type Categories = { adobe: string[]; photo: string[]; video: string[] };
 export type AiError = { message: string; fatal: boolean };
 
@@ -26,6 +30,14 @@ export const api = {
   cuts: (id: number) => invoke<Cuts>("cuts", { id }),
   playable: (id: number) => invoke<ArrayBuffer>("playable", { id }),
   trim: (id: number, start: number, end: number, output: string) => invoke<ScanItem>("trim_clip", { id, start, end, output }),
+  retouch: {
+    open: (id: number) => invoke<{ width: number; height: number; step: number }>("retouch_open", { id }),
+    view: (id: number, part: Rect | null) => invoke<ArrayBuffer>("retouch_view", { id, part }),
+    apply: (id: number, effect: Effect, area: Area) => invoke<Rect>("retouch_apply", { id, effect, area }),
+    undo: (id: number) => invoke<Rect | null>("retouch_undo", { id }),
+    save: (id: number, crop: Rect | null, output: string) => invoke<ScanItem>("retouch_save", { id, crop, output }),
+    close: (id: number) => invoke<void>("retouch_close", { id }),
+  },
   describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null) =>
     invoke<{ meta: Meta; brands: string[]; cost: number } & Picked>("describe", { id, quality, note, editorial }),
   checkBrands: (id: number, quality: Quality) => invoke<{ brands: string[]; check: Check; cost: number }>("check_brands", { id, quality }),

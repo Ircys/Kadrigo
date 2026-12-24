@@ -5,6 +5,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use kadrigo_core::fill::Rect;
+use kadrigo_core::retouch::{Area, Effect, Opened, Session};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::scan::{self, MediaFile};
 use kadrigo_core::{preview, tools::Tools, trim, write};
@@ -239,4 +241,47 @@ fn closer_look_covers_the_whole_file() {
     fs::write(&out, &parts[3].jpeg).unwrap();
     let size = Command::new("exiftool").args(["-s3", "-ImageSize"]).arg(&out).output().unwrap();
     assert_eq!((parts.len(), String::from_utf8_lossy(&size.stdout).trim()), (4, "1100x1650"));
+}
+
+#[test]
+fn retouched_photo_keeps_its_details_but_not_the_removed_thing() {
+    let red = "color=c=gray:s=900x600,drawbox=x=400:y=250:w=60:h=40:c=red:t=fill";
+    let s = Setup::new(
+        "wakacje nad morzem w sierpniu 2026.jpg",
+        &[red, "-frames:v", "1", "-update", "1", "-q:v", "1"],
+        &["-n", "-Orientation=6", "-DateTimeOriginal=2026:05:04 10:00:00", "-XMP-dc:Creator=Ola"],
+    );
+    // The built-in preview still shows the red box.
+    let small = s.dir.path().join("small.jpg");
+    fs::copy(&s.file.path, &small).unwrap();
+    let thumb = format!("-ThumbnailImage<={}", small.display());
+    assert!(Command::new("exiftool").args(["-q", "-overwrite_original", &thumb]).arg(&s.file.path).status().unwrap().success());
+    let before = fs::read(&s.file.path).unwrap();
+
+    let source = s.file.path.parent().unwrap();
+    let mut session = Session::open(&tools(), &s.file, &s.dir.path().join("work")).unwrap();
+    let Opened { width, height, step } = session.opened();
+    assert_eq!((width, height, step), (600, 900, 1), "upright");
+    let red = |view: &[u8]| view.chunks_exact(4).filter(|p| p[0] > 150 && p[1] < 90).count();
+    // Turned a quarter clockwise, the box is 40 wide and 60 high.
+    assert_eq!(red(&session.view(None)) / 100, 24);
+    let area = Area::Box { x: 300.0, y: 390.0, width: 70.0, height: 80.0 };
+    let changed = session.apply(Effect::Remove, &area).unwrap();
+    assert_eq!((red(&session.view(None)), red(&session.view(Some(changed)))), (0, 0));
+    assert_eq!(session.undo(), Some(changed));
+    assert_eq!((red(&session.view(None)) / 100, session.undo()), (24, None));
+    let stroke = Area::Brush { points: vec![(330.0, 390.0), (330.0, 470.0)], radius: 40.0 };
+    session.apply(Effect::Remove, &stroke).unwrap();
+    assert!(session.apply(Effect::Blur, &Area::Box { x: 700.0, y: 0.0, width: 9.0, height: 9.0 }).is_err(), "outside");
+
+    let rel = session.save(&tools(), &s.file, source, Some(Rect { x: 100, y: 200, width: 400, height: 500 })).unwrap();
+    assert_eq!(rel, Path::new("Retouched/wakacje nad 2026-edit1.jpg"));
+    let made = MediaFile::open(source, rel).unwrap();
+    let info = preview::make(&tools(), &made, &s.dir.path().join("work")).unwrap().info;
+    assert_eq!((info.width, info.height, info.date.as_deref()), (400, 500, Some("2026-05-04")));
+    assert_eq!(red(&Session::open(&tools(), &made, &s.dir.path().join("work")).unwrap().view(None)), 0);
+    let tags = Command::new("exiftool").args(["-s3", "-Orientation#", "-ThumbnailImage", "-XMP-dc:Creator"]).arg(&made.path).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&tags.stdout).trim(), "1\nOla");
+    assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
+    assert_eq!(fs::read_dir(source.join("Retouched")).unwrap().count(), 1, "a temporary file is left");
 }

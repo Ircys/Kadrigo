@@ -122,6 +122,22 @@ button.dim { color: var(--dim); font-size: 13px; }
 .stage .note { position: absolute; }
 .controls { display: flex; justify-content: center; gap: 24px; align-items: center; }
 .controls > div { display: flex; align-items: center; gap: 6px; }
+.retouch[open] { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.retouch .controls { justify-content: start; flex-wrap: wrap; gap: 8px 16px; }
+.controls .right { margin-left: auto; }
+.choice { gap: 0 !important; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.choice button { border: 0; border-radius: 0; padding-block: 5px; }
+.choice button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.choice button:focus-visible { outline-offset: -3px; }
+.size { display: flex; align-items: center; gap: 8px; }
+.size input { width: 120px; accent-color: var(--accent); }
+.retouch .stage { display: flex; }
+.paper { position: relative; margin: auto; flex: none; overflow: hidden; touch-action: none; }
+.paper canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.paper .marks { opacity: .55; }
+.paper.busy .marks { animation: wait 1s ease-in-out infinite alternate; }
+@keyframes wait { to { opacity: .2; } }
+.crop { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 9999px rgb(15 16 17 / .72); pointer-events: none; }
 .timeline { padding-inline: 14px; display: grid; gap: 8px; user-select: none; }
 .track { position: relative; height: 60px; background: var(--field); touch-action: none; cursor: pointer; }
 .track canvas { width: 100%; height: 100%; display: block; }

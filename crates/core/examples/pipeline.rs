@@ -1,9 +1,11 @@
 //! The whole path without the window and without AI, to check the bundled tools:
 //! `pipeline <tools folder> <source folder> <output folder>`
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
-use kadrigo_core::{ai, preview, scan, tools::Tools, write};
+use kadrigo_core::retouch::{Area, Effect, Session};
+use kadrigo_core::scan::{self, Kind, MediaFile};
+use kadrigo_core::{ai, preview, tools::Tools, trim, write};
 
 fn main() {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
@@ -22,10 +24,12 @@ fn main() {
             let bytes: usize = p.frames.iter().map(|f| f.jpeg.len()).sum();
             let seen = start.elapsed().as_secs_f32();
             write::write(&tools, file, output, &ai::sample(file).meta)?;
+            let saved = start.elapsed().as_secs_f32();
+            let edited = edit(&tools, file, &std::env::temp_dir().join("kadrigo-edits"))?;
             Ok(format!(
-                "{}x{} {:.1}s {:.0}fps, {} frames, {} kB of {} kB, preview {seen:.1}s, save {:.1}s",
+                "{}x{} {:.1}s {:.0}fps, {} frames, {} kB of {} kB, preview {seen:.1}s, save {:.1}s, edit {:.1}s to {} kB",
                 p.info.width, p.info.height, p.info.duration, p.info.fps, p.frames.len(), bytes / 1000,
-                file.size / 1000, start.elapsed().as_secs_f32() - seen
+                file.size / 1000, saved - seen, start.elapsed().as_secs_f32() - saved, edited / 1000
             ))
         });
         match result {
@@ -37,4 +41,20 @@ fn main() {
         }
     }
     println!("{} files, {failed} failed", files.len());
+}
+
+/// Retouches a photo or trims a clip, and returns the size of the new file.
+fn edit(tools: &Tools, file: &MediaFile, folder: &Path) -> Result<u64, String> {
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let rel = if file.kind == Kind::Video {
+        trim::cut(tools, file, folder, 0.5, 1.5)?
+    } else {
+        let mut session = Session::open(tools, file, &folder.join("work"))?;
+        session.apply(Effect::Remove, &Area::Box { x: 1000.0, y: 700.0, width: 300.0, height: 200.0 })?;
+        session.apply(Effect::Blur, &Area::Brush { points: vec![(200.0, 200.0), (600.0, 400.0)], radius: 60.0 })?;
+        session.save(tools, file, folder, None)?
+    };
+    let made = MediaFile::open(folder, rel)?;
+    preview::make(tools, &made, &folder.join("work"))?;
+    Ok(made.size)
 }

@@ -29,12 +29,13 @@ type Props = {
   onDescribe: (id: number) => void;
   onView: (id: number) => void;
   onTrim: (id: number, part?: [number, number]) => void;
+  onRetouch: (id: number) => void;
   onCheck: (id: number) => void;
   /** Only when the file was made from another one that has texts. */
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim, onCheck, onCopy }: Props) {
+export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim, onRetouch, onCheck, onCopy }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -126,6 +127,7 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
               </button>
             )}
             {hasKey && !editorial && <button onClick={() => onCheck(item.id)}><Icon name="search" /> Check for brands</button>}
+            {item.kind === "photo" && <button onClick={() => onRetouch(item.id)}><Icon name="retouch" /> Retouch</button>}
             {item.kind === "video" && <button onClick={() => onTrim(item.id)}><Icon name="trim" /> Trim</button>}
           </div>
         )}

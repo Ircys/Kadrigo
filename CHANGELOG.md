@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Retouch for photos: paint over a logo or text and it is gone, or blurred. It runs on your computer, without AI and at no cost. The new photo is saved in the Retouched folder and the original stays as it was
+- Cropping in the same window, with a warning when the photo gets too small for agencies
+
 ## 0.4.2
 
 - Copy from original: a trimmed clip can take over the title, description, keywords and categories of the clip it was cut out of
