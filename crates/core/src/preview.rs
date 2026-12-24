@@ -7,6 +7,7 @@ use crate::fragments;
 use crate::meta::Metadata;
 use crate::scan::{Kind, MediaFile, is_heif, is_other_clip, is_png, is_webp};
 use crate::tools::{Tools, command, run, run_with_warnings};
+use crate::trim;
 use crate::write::rename;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use moxcms::ColorProfile;
@@ -84,6 +85,17 @@ pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, Str
     let result = match file.kind {
         Kind::Photo => photo(tools, &file.path, &before, work),
         Kind::Video => video(tools, &file.path, info.duration, work),
+    };
+    // The sound can go on after the picture ends, for example in a recording of the screen.
+    let result = match result {
+        Ok(images) if other && images.damaged => match trim::cuts(tools, &file.path).ok().and_then(|cuts| cuts.frames.last().copied()) {
+            Some(end) if end > 0.0 && end < info.duration - 0.5 => {
+                info.duration = end;
+                video(tools, &file.path, end, work)
+            }
+            _ => Ok(images),
+        },
+        done => done,
     };
     let _ = fs::remove_dir_all(work);
     let images = result?;
@@ -298,6 +310,11 @@ fn video(tools: &Tools, path: &Path, duration: f64, work: &Path) -> Result<Image
             frames.push(Frame { at, jpeg: shown.jpeg });
             blurred = shown.blurred.or(blurred);
         }
+    }
+    // A clip of a few frames can end before the moment that its length points to.
+    if frames.is_empty() && let Ok(shown) = frame(tools, path, hdr, 0.0, FRAME_SIDE, work, true) {
+        frames.push(Frame { at: 0.0, jpeg: shown.jpeg });
+        blurred = shown.blurred;
     }
     let middle = frames.get(frames.len() / 2).ok_or_else(unreadable)?;
     let thumb = thumbnail(tools, &middle.jpeg, work)?;

@@ -208,14 +208,15 @@ fn clip(tools: &Tools, file: &MediaFile, fix: &Fix, target: &Path, work: &Path) 
     run(&mut ffmpeg, None, "FFmpeg")?;
 
     let after = trim::cuts(tools, target)?.frames;
+    let length = |frames: &[f64]| frames.last().unwrap_or(&0.0) - frames.first().unwrap_or(&0.0);
     if other {
-        let wanted = fragments::timing(tools, &file.path).map_or(0.0, |(length, _)| length);
-        let length = after.last().unwrap_or(&0.0) - after.first().unwrap_or(&0.0);
-        // Sound can last a little longer than the picture.
-        return if (wanted - length).abs() < 1.0 { Ok(()) } else { Err("The check after converting failed: a part of the clip is missing.".into()) };
+        // The file says how long it is with the sound, which can go on after the picture ends. Not every file has the times of its frames.
+        let whole = fragments::timing(tools, &file.path).map(|(length, _)| length);
+        let picture = trim::cuts(tools, &file.path).ok().map(|cuts| length(&cuts.frames));
+        let complete = [whole, picture].into_iter().flatten().any(|wanted| (wanted - length(&after)).abs() < 1.0);
+        return if complete { Ok(()) } else { Err("The check after converting failed: a part of the clip is missing.".into()) };
     }
     let before = trim::cuts(tools, &file.path)?.frames;
-    let length = |frames: &[f64]| frames.last().unwrap_or(&0.0) - frames.first().unwrap_or(&0.0);
     let same = match fix.rate {
         Some(_) => (length(&before) - length(&after)).abs() < 0.1,
         None => before.len() == after.len(),
