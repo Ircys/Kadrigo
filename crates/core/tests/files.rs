@@ -268,6 +268,22 @@ fn exact_cut_starts_at_any_frame() {
 }
 
 #[test]
+fn prores_stays_prores() {
+    let s = Setup::new("a.mov", &["testsrc2=s=640x480:r=25:d=1", "-c:v", "prores_ks", "-profile:v", "standard", "-pix_fmt", "yuv422p10le"], &[]);
+    let source = s.file.path.parent().unwrap();
+    let cut = trim::cut(&tools(), &s.file, source, 0.2, 0.8).unwrap();
+    let part = MediaFile::open(source, cut).unwrap();
+    let clip = Clip::open(&tools(), &part.path).unwrap();
+    let mark = clip.mark(&tools(), Effect::Blur, 3, Rect { x: 200, y: 100, width: 100, height: 60 }, &|_| true).unwrap();
+    let retouched = source.join(clip.save(&tools(), &part, source, &[mark]).unwrap());
+    for path in [&s.file.path, &part.path, &retouched] {
+        let out = Command::new("ffmpeg").arg("-i").arg(path).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(text.contains("prores (Standard) (apcn") && text.contains("yuv422p10le"), "{text}");
+    }
+}
+
+#[test]
 fn hidden_frames_at_the_start_are_not_offered() {
     let s = Setup::new("whole.mp4", &["testsrc2=s=640x480:r=25:d=4", "-pix_fmt", "yuv420p", "-g", "50"], &[]);
     let source = s.file.path.parent().unwrap();

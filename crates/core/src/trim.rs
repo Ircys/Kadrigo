@@ -104,6 +104,11 @@ pub(crate) fn encoder(tools: &Tools, path: &Path) -> Result<&'static [&'static s
         "hvc1" | "hev1" | "dvh1" | "dvhe" => {
             &["-c:v", "libx265", "-preset", "veryfast", "-crf", "12", "-tag:v", "hvc1", "-x265-params", "log-level=error"]
         }
+        "apco" => &["-c:v", "prores_ks", "-profile:v", "proxy", "-vendor", "apl0"],
+        "apcs" => &["-c:v", "prores_ks", "-profile:v", "lt", "-vendor", "apl0"],
+        "apcn" => &["-c:v", "prores_ks", "-profile:v", "standard", "-vendor", "apl0"],
+        "apch" => &["-c:v", "prores_ks", "-profile:v", "hq", "-vendor", "apl0"],
+        "ap4h" | "ap4x" => &["-c:v", "prores_ks", "-profile:v", "4444", "-vendor", "apl0"],
         _ => &["-c:v", "libx264", "-preset", "fast", "-crf", "13"],
     })
 }

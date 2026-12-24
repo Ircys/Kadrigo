@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: trimming or retouching a ProRes clip saved it as H.264. It stays ProRes now, with the same amount of color
+
 ## 0.7.0
 
 - A warning when two files on the list look almost the same or have the same title, because agencies refuse such pairs. This also covers a photo or clip next to its retouched or trimmed version

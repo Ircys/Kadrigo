@@ -33,6 +33,8 @@ pub struct Clip {
     full_range: bool,
     /// More than 8 bits for a color.
     deep: bool,
+    /// How much color it stores: 420, 422 or 444.
+    chroma: &'static str,
 }
 
 /// Where the marked place is in each frame, starting with the frame number `first`.
@@ -114,6 +116,7 @@ impl Clip {
             times,
             full_range: find("XCOLORRANGE=") == Some("FULL") || colors.contains("jpeg") && !head.contains("XCOLORRANGE=LIMITED"),
             deep: colors.contains("p1"),
+            chroma: ["422", "444"].into_iter().find(|kind| colors.starts_with(kind)).unwrap_or("420"),
         })
     }
 
@@ -330,7 +333,7 @@ impl Clip {
             area.x,
             area.y,
             // Otherwise it could keep the transparency, and encoders do not take that.
-            if self.deep { "yuv420p10le" } else { "yuv420p" }
+            format_args!("yuv{}p{}", self.chroma, if self.deep { "10le" } else { "" })
         ));
         ffmpeg.args(["-map", "[out]", "-map", "0:a?", "-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"]);
         ffmpeg.args(["-fps_mode", "passthrough", "-enc_time_base", "1:120000"]);
