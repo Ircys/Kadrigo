@@ -144,7 +144,7 @@ export const fixOf = ({ info }: Item, convert: boolean) => (info?.fix && (conver
 /** Name and format of the copy, when they differ from the original. */
 export const copyOf = (item: Item, { short, convert }: Saving) => {
   const fix = fixOf(item, convert);
-  const name = (fix && item.jpg) || (short && item.short);
+  const name = (fix && item.remade) || (short && item.short);
   return [name, fix].filter(Boolean).join(" · ");
 };
 export const limitsOf = (item: Item, shared: Shared, convert: boolean) => [

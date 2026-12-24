@@ -3,7 +3,7 @@
 use crate::convert;
 use crate::fragments;
 use crate::meta::Metadata;
-use crate::scan::{Kind, MediaFile, UNFINISHED};
+use crate::scan::{Kind, MediaFile, UNFINISHED, is_png};
 use crate::tools::Tools;
 use std::fs;
 use std::io;
@@ -111,6 +111,12 @@ fn write_partial(tools: &Tools, file: &MediaFile, partial: &Path, meta: &Metadat
     let before = hash(compared)?;
 
     let mut args = write_args(file.kind, meta);
+    if is_png(partial) {
+        // Texts of the format itself, left by graphics programs.
+        args.extend(["Title", "Description", "Comment"].map(|tag| format!("-PNG:{tag}=")));
+        // Before the picture, because some programs stop reading there.
+        args.extend(["-api", "PNGEarlyXMP=1"].map(String::from));
+    }
     args.push(partial.to_string_lossy().into_owned());
     tools.exiftool(&args)?;
 

@@ -8,7 +8,7 @@ use kadrigo_core::fill::Rect;
 use kadrigo_core::moving::Clip;
 use kadrigo_core::retouch::{Area, Effect, Session};
 use kadrigo_core::scan::{self, Kind, MediaFile};
-use kadrigo_core::{ai, preview, tools::Tools, trim, write};
+use kadrigo_core::{ai, convert, preview, tools::Tools, trim, write};
 
 fn main() {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
@@ -37,7 +37,13 @@ fn main() {
                 }
             }
             let saved = start.elapsed().as_secs_f32();
-            let edited = edit(&tools, file, &std::env::temp_dir().join("kadrigo-edits"))?;
+            let mut plain = file.clone();
+            if scan::is_other_clip(&file.path) {
+                plain.path = work.join("plain.mp4");
+                plain.rel.set_extension("mp4");
+                convert::plain_clip(&tools, file, &plain.path, &work.join("plain"))?;
+            }
+            let edited = edit(&tools, &plain, &std::env::temp_dir().join("kadrigo-edits"))?;
             Ok(format!(
                 "{}x{} {:.1}s {:.0}fps, {} frames, {} kB of {} kB{}, preview {seen:.1}s, save {:.1}s, edit {:.1}s to {} kB",
                 p.info.width, p.info.height, p.info.duration, p.info.fps, p.frames.len(), bytes / 1000,

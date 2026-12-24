@@ -5,7 +5,7 @@ use crate::fill::Picture;
 use crate::focus;
 use crate::fragments;
 use crate::meta::Metadata;
-use crate::scan::{Kind, MediaFile, is_heic};
+use crate::scan::{Kind, MediaFile, is_heif, is_other_clip, is_png, is_webp};
 use crate::tools::{Tools, command, run, run_with_warnings};
 use crate::write::rename;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -38,6 +38,9 @@ pub struct Info {
     pub profile: String,
     /// Colors for a printing press.
     pub cmyk: bool,
+    /// A PNG with an empty background. Such pictures sell as they are.
+    #[serde(default)]
+    pub transparent: bool,
     /// Nothing in the picture is sharp.
     pub blurred: bool,
     /// A part of the picture or a moment of the clip cannot be read.
@@ -64,16 +67,22 @@ pub struct Preview {
 
 /// `work` is an empty working folder used by this file only.
 pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, String> {
-    let (mut info, orientation) = read_info(tools, &file.path)?;
-    let suspect = file.kind == Kind::Video && (info.duration <= 0.0 || fragments::has_fragments(&file.path));
+    let (mut info, before) = read_info(tools, &file.path)?;
+    let other = is_other_clip(&file.path);
+    if other && let Some(look) = fragments::look(tools, &file.path) {
+        (info.width, info.height) = look.size;
+        (info.codec, info.sound) = (look.codec, look.sound);
+    }
+    let suspect = other || file.kind == Kind::Video && (info.duration <= 0.0 || fragments::has_fragments(&file.path));
     if suspect && let Some((duration, fps)) = fragments::timing(tools, &file.path) {
         info.duration = duration;
         info.fps = fps;
     }
     fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
+    info.transparent = is_png(&file.path) && before.contains(ON_WHITE) && has_empty_background(tools, &file.path);
     info.fix = convert::needed(file, &info);
     let result = match file.kind {
-        Kind::Photo => photo(tools, &file.path, orientation, work),
+        Kind::Photo => photo(tools, &file.path, &before, work),
         Kind::Video => video(tools, &file.path, info.duration, work),
     };
     let _ = fs::remove_dir_all(work);
@@ -84,8 +93,9 @@ pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, Str
     Ok(Preview { info, frames, thumb })
 }
 
-fn read_info(tools: &Tools, path: &Path) -> Result<(Info, u64), String> {
-    let args = ["-j", "-api", "StructFormat=JSONQ", "-n", "-ImageWidth", "-ImageHeight", "-Duration", "-VideoFrameRate", "-Orientation", "-CompressorID", "-AudioFormat", "-ICC_Profile:ProfileDescription", "-ICC_Profile:ColorSpaceData", "-InteropIndex", "-Rotation"];
+/// Also returns the filters, each followed by a comma, that a photo needs to look the way it should.
+fn read_info(tools: &Tools, path: &Path) -> Result<(Info, String), String> {
+    let args = ["-j", "-api", "StructFormat=JSONQ", "-n", "-ImageWidth", "-ImageHeight", "-Duration", "-VideoFrameRate", "-Orientation", "-CompressorID", "-AudioFormat", "-ICC_Profile:ProfileDescription", "-ICC_Profile:ColorSpaceData", "-InteropIndex", "-Rotation", "-ColorType"];
     let mut args: Vec<String> = args.map(String::from).to_vec();
     args.extend([&DATES[..], &TITLES, &DESCRIPTIONS, &KEYWORDS].concat().iter().map(|tag| format!("-{tag}")));
     args.push(path.to_string_lossy().into_owned());
@@ -100,7 +110,7 @@ fn read_info(tools: &Tools, path: &Path) -> Result<(Info, u64), String> {
         keywords: KEYWORDS.iter().map(|name| words(&parsed[0][*name])).find(|list| !list.is_empty()).unwrap_or_default(),
     };
     let (mut width, mut height, mut orientation) = (tag("ImageWidth") as u64, tag("ImageHeight") as u64, tag("Orientation") as u64);
-    if is_heic(path) {
+    if is_heif(path) {
         // FFmpeg turns these photos on its own, in quarters of a circle.
         orientation = 1;
         if tag("Rotation") as u64 % 2 == 1 {
@@ -119,13 +129,28 @@ fn read_info(tools: &Tools, path: &Path) -> Result<(Info, u64), String> {
         sound: !parsed[0]["AudioFormat"].is_null(),
         profile: Some(text("ProfileDescription")).filter(|name| !name.is_empty()).unwrap_or(marked.into()),
         cmyk: text("ColorSpaceData") == "CMYK",
+        transparent: false,
         blurred: false,
         damaged: false,
         fix: None,
         // Cameras and drones leave a title or a description of their own, but never keywords.
         texts: Some(texts.cleaned()).filter(|texts| !texts.keywords.is_empty()),
     };
-    Ok((info, orientation))
+    // Numbers from the PNG format: a list of colors, gray with transparency and RGB with transparency.
+    let see_through = is_webp(path) || is_png(path) && [3, 4, 6].contains(&(tag("ColorType") as u64));
+    Ok((info, format!("{}{}", if see_through { ON_WHITE } else { "" }, rotation(orientation))))
+}
+
+/// Puts a see-through picture on a white background. Without it, whatever was erased would come back.
+const ON_WHITE: &str = "format=rgba,split[front][back];[back]drawbox=c=white:t=fill:replace=1[white];[white][front]overlay=format=rgb,";
+
+/// At least 5% of the picture is empty, as Vecteezy wants it. Photos are often saved with a layer of transparency
+/// that nothing uses, or with a few soft pixels at the edge.
+fn has_empty_background(tools: &Tools, path: &Path) -> bool {
+    let mut ffmpeg = open_photo(tools, path);
+    ffmpeg.args(["-frames:v", "1", "-vf", "format=rgba,alphaextract,format=gray", "-f", "rawvideo", "-"]);
+    let alpha = ffmpeg.output().map(|output| output.stdout).unwrap_or_default();
+    alpha.iter().filter(|&&value| value <= 5).count() * 20 >= alpha.len().max(1)
 }
 
 /// Local camera time comes first; CreateDate in clips is often in UTC.
@@ -191,10 +216,10 @@ fn open_photo(tools: &Tools, path: &Path) -> Command {
     ffmpeg
 }
 
-/// A HEIC photo consists of many small pictures. FFmpeg puts them together only when it is not asked
+/// A HEIF photo consists of many small pictures. FFmpeg puts them together only when it is not asked
 /// for anything else, so everything else is done with the result.
 fn unpacked<'a>(tools: &Tools, path: &'a Path, work: &Path) -> Result<Cow<'a, Path>, String> {
-    if !is_heic(path) {
+    if !is_heif(path) {
         return Ok(path.into());
     }
     let whole = work.join("whole.ppm");
@@ -209,10 +234,10 @@ const EXACT: &str = "accurate_rnd+full_chroma_int+full_chroma_inp+bicubic";
 
 /// A command that prints the whole photo in full size, turned the right way up.
 pub(crate) fn whole(tools: &Tools, file: &MediaFile, format: &str, work: &Path) -> Result<Command, String> {
-    let (_, orientation) = read_info(tools, &file.path)?;
+    let (_, before) = read_info(tools, &file.path)?;
     let mut ffmpeg = open_photo(tools, &unpacked(tools, &file.path, work)?);
     ffmpeg.args(["-map", "0:v:0", "-frames:v", "1", "-vf"]);
-    ffmpeg.arg(format!("{}scale=flags={EXACT},format={format}", rotation(orientation)));
+    ffmpeg.arg(format!("{before}scale=flags={EXACT},format={format}"));
     ffmpeg.args(["-f", "image2pipe", "-c:v", "ppm", "-"]);
     Ok(ffmpeg)
 }
@@ -242,18 +267,18 @@ pub(crate) fn profile(tools: &Tools, path: &Path) -> Result<Option<ColorProfile>
         let found = ColorProfile::new_from_slice(&bytes);
         return found.map(Some).map_err(|_| "The color profile of this photo cannot be read. Save it in sRGB in a photo editor.".into());
     }
-    if is_heic(path) && [16, 18].map(Some).contains(&tags["TransferCharacteristics"].as_u64()) {
+    if is_heif(path) && [16, 18].map(Some).contains(&tags["TransferCharacteristics"].as_u64()) {
         return Err("HDR photos cannot be converted. Save it as a JPG in a photo editor.".into());
     }
     Ok(match (tags["InteropIndex"].as_str(), tags["ColorPrimaries"].as_u64()) {
         (Some("R03"), _) => Some(ColorProfile::new_adobe_rgb()),
-        (_, Some(12)) if is_heic(path) => Some(ColorProfile::new_display_p3()),
+        (_, Some(12)) if is_heif(path) => Some(ColorProfile::new_display_p3()),
         _ => None,
     })
 }
 
-fn photo(tools: &Tools, path: &Path, orientation: u64, work: &Path) -> Result<Images, String> {
-    let shown = render(open_photo(tools, &unpacked(tools, path, work)?), rotation(orientation), PHOTO_SIDE, work, true)?;
+fn photo(tools: &Tools, path: &Path, before: &str, work: &Path) -> Result<Images, String> {
+    let shown = render(open_photo(tools, &unpacked(tools, path, work)?), before, PHOTO_SIDE, work, true)?;
     let thumb = thumbnail(tools, &shown.jpeg, work)?;
     let frames = vec![Frame { at: 0.0, jpeg: shown.jpeg }];
     Ok(Images { frames, thumb, blurred: shown.blurred == Some(true), damaged: shown.damaged })
@@ -290,14 +315,24 @@ fn frame(
     work: &Path,
     measured: bool,
 ) -> Result<Shown, String> {
-    let mut ffmpeg = command(&tools.ffmpeg);
     // -ss before -i jumps straight there without decoding everything.
-    ffmpeg.args(["-v", "error", "-y", "-ss", &format!("{at:.3}"), "-i"]).arg(absolute(path)?);
-    let colors = match hdr {
-        Some(signal) => format!("{},", convert::darken(&mut ffmpeg, signal, work)?),
-        None => String::new(),
+    let from = |jump: f64| {
+        let mut ffmpeg = command(&tools.ffmpeg);
+        ffmpeg.args(["-v", "error", "-y", "-ss", &format!("{jump:.3}"), "-i"]).arg(absolute(path)?);
+        if jump < at {
+            ffmpeg.args(["-ss", &format!("{:.3}", at - jump)]);
+        }
+        let colors = match hdr {
+            Some(signal) => format!("{},", convert::darken(&mut ffmpeg, signal, work)?),
+            None => String::new(),
+        };
+        render(ffmpeg, &colors, side, work, measured)
     };
-    render(ffmpeg, &colors, side, work, measured)
+    match from(at) {
+        // Files from camcorders have no list of key frames, so the jump can miss the last one before this moment.
+        Err(_) if is_other_clip(path) => from((at - 10.0).max(0.0)),
+        done => done,
+    }
 }
 
 /// A small copy of a clip for the trim window: every format plays there, and with many
@@ -337,8 +372,9 @@ const DETAIL_FRAMES: u32 = 20;
 /// Pictures for a closer look: frames about every two seconds, or a photo in four overlapping parts.
 /// `src/text.ts` estimates the price from the same numbers.
 pub fn details(tools: &Tools, file: &MediaFile, work: &Path) -> Result<(f64, Vec<Frame>), String> {
-    let (info, orientation) = read_info(tools, &file.path)?;
-    let duration = if file.kind == Kind::Video && fragments::has_fragments(&file.path) {
+    let (info, before) = read_info(tools, &file.path)?;
+    let suspect = is_other_clip(&file.path) || file.kind == Kind::Video && fragments::has_fragments(&file.path);
+    let duration = if suspect {
         fragments::timing(tools, &file.path).map_or(info.duration, |(duration, _)| duration)
     } else {
         info.duration
@@ -351,7 +387,7 @@ pub fn details(tools: &Tools, file: &MediaFile, work: &Path) -> Result<(f64, Vec
         fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
         if file.kind == Kind::Photo {
             let (x, y) = (index % 2, index / 2);
-            let part = format!("{}crop=iw*0.55:ih*0.55:iw*0.45*{x}:ih*0.45*{y},", rotation(orientation));
+            let part = format!("{}crop=iw*0.55:ih*0.55:iw*0.45*{x}:ih*0.45*{y},", before);
             return Ok(Frame { at: 0.0, jpeg: render(open_photo(tools, &source), &part, DETAIL_SIDE, &work, false)?.jpeg });
         }
         // From the very first frame almost to the very last one.

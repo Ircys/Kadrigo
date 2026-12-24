@@ -24,8 +24,8 @@ pub struct MediaFile {
     /// Another name for the copy, only if its own is too long for the CSV of Adobe Stock, has letters that some
     /// agencies drop, or is already taken by a file from another subfolder.
     pub short: Option<PathBuf>,
-    /// The copy of a photo of another type once it is a JPEG.
-    pub jpg: Option<PathBuf>,
+    /// The copy of a file of another type once it is a JPEG or an MP4.
+    pub remade: Option<PathBuf>,
     pub path: PathBuf,
     pub kind: Kind,
     pub size: u64,
@@ -41,8 +41,8 @@ impl MediaFile {
         let path = source.join(&rel);
         let kind = kind_of(&path).ok_or("This type of file is not supported.")?;
         let size = path.metadata().map_err(|e| format!("Could not open the file: {e}"))?.len();
-        let jpg = (kind == Kind::Photo && !is_jpeg(&rel)).then(|| rel.with_extension("jpg"));
-        Ok(Self { copy: rel.clone(), rel, short: None, jpg, path, kind, size, silent: false, fix: None })
+        let remade = remade_as(&rel, kind).map(|extension| rel.with_extension(extension));
+        Ok(Self { copy: rel.clone(), rel, short: None, remade, path, kind, size, silent: false, fix: None })
     }
 
     pub fn with_short_name(mut self, wanted: bool) -> Self {
@@ -56,10 +56,10 @@ impl MediaFile {
         Self { silent: wanted, ..self }
     }
 
-    /// Comes after `with_short_name`: a converted photo has a name of its own.
+    /// Comes after `with_short_name`: a converted file has a name of its own.
     pub fn converted(mut self, fix: Option<Fix>) -> Self {
-        if fix.is_some() && let Some(jpg) = self.jpg.clone() {
-            self.copy = jpg;
+        if fix.is_some() && let Some(remade) = self.remade.clone() {
+            self.copy = remade;
         }
         Self { fix, ..self }
     }
@@ -71,25 +71,56 @@ const ADOBE_NAME: usize = 30;
 pub fn kind_of(path: &Path) -> Option<Kind> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
-        "jpg" | "jpeg" | "tif" | "tiff" | "heic" | "heif" => Some(Kind::Photo),
+        "jpg" | "jpeg" | "tif" | "tiff" | "png" => Some(Kind::Photo),
         "mp4" | "mov" => Some(Kind::Video),
+        _ if HEIF.contains(&ext.as_str()) || OTHER_PHOTOS.contains(&ext.as_str()) => Some(Kind::Photo),
+        _ if OTHER_CLIPS.contains(&ext.as_str()) => Some(Kind::Video),
         _ => None,
     }
 }
 
-fn is_jpeg(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
+/// Photos of iPhones, of some other phones and of newer cameras.
+const HEIF: &[&str] = &["heic", "heif", "hif", "avif"];
+const OTHER_PHOTOS: &[&str] = &["webp", "bmp"];
+const OTHER_CLIPS: &[&str] = &["m4v", "avi", "mkv", "webm", "mts", "m2ts", "mpg", "mpeg", "wmv", "3gp"];
+
+fn is_one_of(path: &Path, extensions: &[&str]) -> bool {
+    path.extension().is_some_and(|e| extensions.iter().any(|known| e.eq_ignore_ascii_case(known)))
 }
 
-/// Photos of iPhones and some other phones. Agencies do not take them.
-pub fn is_heic(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"))
+pub fn is_heif(path: &Path) -> bool {
+    is_one_of(path, HEIF)
+}
+
+pub fn is_png(path: &Path) -> bool {
+    is_one_of(path, &["png"])
+}
+
+pub fn is_webp(path: &Path) -> bool {
+    is_one_of(path, &["webp"])
+}
+
+/// Clips in other files than MP4 and MOV. ExifTool cannot write to most of them.
+pub fn is_other_clip(path: &Path) -> bool {
+    is_one_of(path, OTHER_CLIPS)
+}
+
+/// No agency takes this type of file, so the copy is always converted.
+pub fn is_refused(path: &Path) -> bool {
+    is_heif(path) || is_one_of(path, OTHER_PHOTOS) || is_other_clip(path)
+}
+
+/// The extension of a converted copy, when it differs from the original.
+fn remade_as(path: &Path, kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Photo => (!is_one_of(path, &["jpg", "jpeg"])).then_some("jpg"),
+        Kind::Video => is_other_clip(path).then_some("mp4"),
+    }
 }
 
 /// Photos and clips that the app does not open.
 const OTHER: &[&str] = &[
-    "hif", "png", "webp", "avif", "gif", "bmp", "psd", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2", //
-    "avi", "mkv", "webm", "m4v", "mts", "m2ts", "mpg", "mpeg", "wmv", "3gp", "braw", "r3d", "insv",
+    "gif", "jxl", "psd", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2", "mxf", "braw", "r3d", "insv",
 ];
 
 /// The moving part of a Live Photo from an iPhone: `IMG_1.MOV` next to `IMG_1.HEIC`. It lasts up to 3 seconds and
@@ -162,7 +193,7 @@ pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String
             rel: rel.to_path_buf(),
             copy: rel.to_path_buf(),
             short: None,
-            jpg: None,
+            remade: None,
             path: entry.path().to_path_buf(),
             kind,
             size: size(&entry),
@@ -183,7 +214,7 @@ fn name_copies(files: &mut [MediaFile]) {
         .iter()
         .map(|file| {
             let name = name(file);
-            !is_heic(&file.rel) && name.chars().count() <= ADOBE_NAME && plain_name(&name) == name && taken.insert(name.to_lowercase())
+            !is_refused(&file.rel) && name.chars().count() <= ADOBE_NAME && plain_name(&name) == name && taken.insert(name.to_lowercase())
         })
         .collect();
     let mut free = |name: &str| {
@@ -194,12 +225,12 @@ fn name_copies(files: &mut [MediaFile]) {
     };
     for (file, good) in files.iter_mut().zip(good) {
         let full = name(file);
-        if !good && !is_heic(&file.rel) {
+        if !good && !is_refused(&file.rel) {
             file.short = free(&full).map(|short| file.rel.with_file_name(short));
         }
-        if file.kind == Kind::Photo && !is_jpeg(&file.rel) {
-            let full = Path::new(&full).with_extension("jpg");
-            file.jpg = free(&full.to_string_lossy()).map(|jpg| file.rel.with_file_name(jpg));
+        if let Some(extension) = remade_as(&file.rel, file.kind) {
+            let full = Path::new(&full).with_extension(extension);
+            file.remade = free(&full.to_string_lossy()).map(|remade| file.rel.with_file_name(remade));
         }
     }
 }
@@ -274,15 +305,15 @@ mod tests {
         let root = dir.path();
         fs::create_dir_all(root.join("Łąka")).unwrap();
         fs::create_dir_all(root.join("done")).unwrap();
-        for f in ["a.JPG", "Łąka/b.mov", "done/a.jpg", "._a.jpg", "notes.txt", "c.PNG", "Łąka/d.png", "Łąka/e.avi", "done/f.png", "IMG_1.HEIC", "IMG_1.MOV"] {
+        for f in ["a.JPG", "Łąka/b.mov", "done/a.jpg", "._a.jpg", "notes.txt", "c.PSD", "Łąka/d.psd", "Łąka/e.mxf", "done/f.psd", "Łąka/g.AVI", "IMG_1.HEIC", "IMG_1.MOV"] {
             fs::write(root.join(f), b"x").unwrap();
         }
         let found = scan(root, Some(&root.join("done"))).unwrap();
         let rel: Vec<_> = found.iter().map(|f| f.rel.as_path()).collect();
-        assert_eq!(rel, [Path::new("IMG_1.HEIC"), Path::new("a.JPG"), Path::new("Łąka/b.mov")]);
+        assert_eq!(rel, [Path::new("IMG_1.HEIC"), Path::new("a.JPG"), Path::new("Łąka/b.mov"), Path::new("Łąka/g.AVI")]);
         assert_eq!(found[2].kind, Kind::Video);
         let others: Vec<_> = others(root, Some(&root.join("done"))).into_iter().collect();
-        assert_eq!(others, [("AVI".to_string(), 1), ("Live Photo MOV".to_string(), 1), ("PNG".to_string(), 2)]);
+        assert_eq!(others, [("Live Photo MOV".to_string(), 1), ("MXF".to_string(), 1), ("PSD".to_string(), 2)]);
     }
 
     #[test]
@@ -336,20 +367,23 @@ mod tests {
     }
 
     #[test]
-    fn photos_that_become_jpeg_do_not_take_the_name_of_another_one() {
+    fn converted_files_do_not_take_the_name_of_another_one() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        for f in ["IMG_1.HEIC", "IMG_1.JPG", "IMG_2.heic", "scan.jpg", "scan.tif", "a TIFF photo with a very long name.tif"] {
+        for f in ["IMG_1.HEIC", "IMG_1.JPG", "IMG_2.heic", "scan.jpg", "scan.tif", "a TIFF photo with a very long name.tif", "clip.mp4", "clip.mkv", "clip.webm"] {
             fs::write(root.join(f), b"x").unwrap();
         }
         let files: HashMap<_, _> = scan(root, None).unwrap().into_iter().map(|f| (f.rel.clone(), f)).collect();
-        let jpg = |rel: &str| files[Path::new(rel)].jpg.clone();
-        assert_eq!(jpg("IMG_1.JPG"), None);
-        assert_eq!(jpg("IMG_1.HEIC"), Some("IMG_1-2.jpg".into()));
-        assert_eq!(jpg("IMG_2.heic"), Some("IMG_2.jpg".into()));
-        assert_eq!(jpg("scan.tif"), Some("scan-2.jpg".into()));
-        assert_eq!(jpg("a TIFF photo with a very long name.tif"), Some("a TIFF photo with a very.jpg".into()));
+        let remade = |rel: &str| files[Path::new(rel)].remade.clone();
+        assert_eq!(remade("IMG_1.JPG"), None);
+        assert_eq!(remade("IMG_1.HEIC"), Some("IMG_1-2.jpg".into()));
+        assert_eq!(remade("IMG_2.heic"), Some("IMG_2.jpg".into()));
+        assert_eq!(remade("scan.tif"), Some("scan-2.jpg".into()));
+        assert_eq!(remade("a TIFF photo with a very long name.tif"), Some("a TIFF photo with a very.jpg".into()));
         assert_eq!(files[Path::new("a TIFF photo with a very long name.tif")].short, Some("a TIFF photo with a very.tif".into()));
         assert_eq!(files[Path::new("scan.tif")].short, None);
+        assert_eq!(remade("clip.mp4"), None);
+        assert_eq!(remade("clip.mkv"), Some("clip-2.mp4".into()));
+        assert_eq!(remade("clip.webm"), Some("clip-3.mp4".into()));
     }
 }
