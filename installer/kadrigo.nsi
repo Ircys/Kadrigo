@@ -39,6 +39,25 @@ SetCompressor /SOLID lzma
   RMDir "${DIR}"
 !macroend
 
+; Windows does not replace the file of a program that is open. Expects its folder in $0.
+!macro WaitUntilClosed UN
+Function ${UN}WaitUntilClosed
+  check:
+  IfFileExists "$0\kadrigo.exe" 0 done
+  ClearErrors
+  FileOpen $1 "$0\kadrigo.exe" a
+  IfErrors 0 closed
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Kadrigo is open. Close it, then click Retry." /SD IDCANCEL IDRETRY check
+    SetErrorLevel 2
+    Abort "Kadrigo is open, so nothing was changed."
+  closed:
+  FileClose $1
+  done:
+FunctionEnd
+!macroend
+!insertmacro WaitUntilClosed ""
+!insertmacro WaitUntilClosed "un."
+
 Function DesktopShortcut
   CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\kadrigo.exe"
 FunctionEnd
@@ -106,6 +125,11 @@ Section "Install"
   ; The folder page undoes the change made in CheckFolder.
   Call OwnFolder
 
+  StrCpy $0 $INSTDIR
+  Call WaitUntilClosed
+  ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  Call WaitUntilClosed
+
   ; After moving to another folder the old copy of the program goes away.
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
   StrCmp $0 "" same_place
@@ -145,6 +169,8 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+  StrCpy $0 $INSTDIR
+  Call un.WaitUntilClosed
   !insertmacro RemoveProgram $INSTDIR kadrigo.exe
   Delete "$SMPROGRAMS\${NAME}.lnk"
   Delete "$DESKTOP\${NAME}.lnk"

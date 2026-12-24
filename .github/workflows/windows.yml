@@ -199,6 +199,16 @@ jobs:
           $mine = "$env:TEMP\My programs"
           New-Item -ItemType Directory "$mine\ffmpeg" | Out-Null
           Set-Content "$mine\ffmpeg\not ours.txt" "important"
+          $app = "$env:LOCALAPPDATA\$env:APP"
+          Start-Process "$app\kadrigo.exe"
+          Start-Sleep 5
+          foreach ($program in (Get-Item installer\*.exe).FullName, "$app\uninstall.exe") {
+            # An uninstaller runs from a copy, and only with _?= does it wait and return its own code.
+            $arguments = if ($program -like "*uninstall.exe") { "/S _?=$app" } else { "/S" }
+            $p = Start-Process $program -ArgumentList $arguments -PassThru -Wait
+            if ($p.ExitCode -ne 2) { throw "$program did not stop although the app is open: $($p.ExitCode)" }
+          }
+          if (-not (Test-Path "$app\ffmpeg\ffmpeg.exe")) { throw "Files disappeared although the app is open" }
           ./scripts/test-installer.ps1 (Get-Item installer\*.exe).FullName $mine
           if (-not (Test-Path "$mine\Kadrigo\kadrigo.exe")) { throw "The app is not in its subfolder" }
           if (-not (Test-Path "$mine\ffmpeg\not ours.txt")) { throw "The installer deleted a file it does not own" }

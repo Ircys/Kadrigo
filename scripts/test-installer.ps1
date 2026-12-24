@@ -1,5 +1,6 @@
 param($Installer, $Folder)
 # Clicks through the real installer windows: folder, installation, last page.
+# Kadrigo has to be open at the start, to see that the installer waits until it is closed.
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
@@ -48,6 +49,10 @@ $edit = Find 'Edit' ''
 Write-Host "Suggested folder: $($edit.Text)"
 [Win]::Type($edit.Handle, $Folder)
 [Win]::Click((Find 'Button' '^&?Install$').Handle)
+Find 'Static' '^Kadrigo is open' | Out-Null
+Stop-Process -Name kadrigo -Force
+Start-Sleep 3
+[Win]::Click((Find 'Button' '^&?Retry$').Handle)
 [Win]::Click((Find 'Button' '^&?Run').Handle)
 [Win]::Click((Find 'Button' '^&?Finish$').Handle)
 $p.WaitForExit(30000) | Out-Null
