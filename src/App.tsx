@@ -441,7 +441,7 @@ export function App() {
     const parts = new Map<View, number[]>(VIEWS.map((name) => [name, []]));
     for (const item of items) for (const name of viewsOf(item, shared, saving.convert, warnings.get(item.id))) parts.get(name)!.push(item.id);
     return parts;
-  }, [items, shared, warnings]);
+  }, [items, shared, saving.convert, warnings]);
   const described = new Set(items.filter((i) => i.draft && !isBlank(i.draft)).map((i) => i.name));
   const texts = used.filter((i) => i.info && i.draft && !isBlank(i.draft));
   const saved = items.some((i) => i.status === "saved");
