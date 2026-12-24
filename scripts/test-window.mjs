@@ -1,5 +1,5 @@
-// Clicks through the installed app on Windows: texts, trimming, retouching and history.
-// The app has to run with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222.
+// Clicks through the installed app on Windows: texts, trimming, retouching, sound and history.
+// The app has to run with --remote-debugging-port=9222, see .github/workflows/windows.yml.
 // node scripts/test-window.mjs <folder with test files> <folder for screenshots>
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -112,6 +112,23 @@ try {
   await text("Saved Retouched");
   await text("Almost the same as");
   await shot("list");
+
+  assert.match(await card("clip.mp4").innerText(), /25 fps · sound/);
+  await page.getByLabel("Save clips without sound").check();
+  await card("clip.mp4").getByLabel("Title").fill("Ściana");
+  await card("clip.mp4").getByLabel("Description").fill("A red box and a gray wall.");
+  await card("clip.mp4").getByLabel("Keywords").fill("wall, żółty");
+  await button("Save 1 file").click();
+  await text("1 file saved, with CSV files");
+  const tagged = `${folder} - tagged`;
+  await page.evaluate((tagged) => localStorage.setItem("recent", JSON.stringify([tagged])), tagged);
+  await button("Home").click();
+  await button(tagged).click();
+  await text("2 files already had texts inside.");
+  assert.equal(await card("clip.mp4").getByLabel("Title").inputValue(), "Ściana");
+  assert.equal(await card("clip.mp4").getByLabel("Keywords").inputValue(), "wall, żółty");
+  assert.doesNotMatch(await card("clip.mp4").innerText(), /sound/);
+  await shot("saved copies");
 
   await button("History").click();
   await page.locator(".past").first().waitFor();
