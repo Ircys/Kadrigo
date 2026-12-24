@@ -13,6 +13,9 @@ on:
       files:
         description: Pexels numbers separated by spaces, empty for all
         default: ""
+      note:
+        description: Note for the AI about each file
+        default: ""
 
 permissions:
   contents: read
@@ -55,6 +58,7 @@ jobs:
           QUALITY: ${{ inputs.quality }}
           TASK: ${{ inputs.task }}
           FILES: ${{ inputs.files }}
+          NOTE: ${{ inputs.note }}
         run: |
           list=()
           for number in ${FILES:-""}; do list+=(samples/"$number"*); done
