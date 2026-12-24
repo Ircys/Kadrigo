@@ -125,6 +125,7 @@ export const copyOf = (item: Item, { short, convert }: Saving) => {
   return [name, fix].filter(Boolean).join(" · ");
 };
 export const limitsOf = (item: Item, convert: boolean) => [
+  ...(item.info?.damaged ? [`Looks damaged. A part of the ${item.kind === "photo" ? "photo" : "clip"} cannot be read`] : []),
   ...(item.info?.blurred ? ["Looks out of focus. Agencies refuse such files"] : []),
   ...(item.info ? agencyLimits(item.info, item.kind, item.size, item.name, !!fixOf(item, convert)) : []),
 ];

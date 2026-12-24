@@ -207,6 +207,24 @@ fn files_out_of_focus_are_noticed() {
 }
 
 #[test]
+fn damaged_files_are_noticed() {
+    let dir = tempfile::tempdir().unwrap();
+    let damaged = |name: &str, extra: &[&str], kept: usize| {
+        let path = dir.path().join(name);
+        sh("ffmpeg", &[&["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=25:d=4"], extra].concat(), &path);
+        let whole = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &whole[..whole.len() * kept / 100]).unwrap();
+        let file = MediaFile::open(dir.path(), name.into()).unwrap();
+        preview::make(&tools(), &file, &dir.path().join("work")).map(|made| made.info.damaged)
+    };
+    let clip = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"];
+    assert_eq!(damaged("whole.jpg", &["-frames:v", "1"], 100), Ok(false));
+    assert_eq!(damaged("cut.jpg", &["-frames:v", "1"], 80), Ok(true));
+    assert_eq!(damaged("whole.mp4", &clip, 100), Ok(false));
+    assert_eq!(damaged("cut.mp4", &clip, 70), Ok(true));
+}
+
+#[test]
 fn never_writes_over_the_original() {
     let s = Setup::new("a.jpg", &["testsrc2=s=320x240", "-frames:v", "1", "-update", "1"], &["-Artist=x"]);
     let source = s.file.path.parent().unwrap();

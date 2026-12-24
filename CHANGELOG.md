@@ -4,6 +4,7 @@
 
 - A folder can be dragged onto the window to open it. So can a few files from it
 - The window opens in the size and place where you left it
+- A note on photos and clips that are partly damaged, for example copied only halfway from a memory card
 - Fixed: "To check" did not change right after the formats of copies were switched on or off
 
 ## 0.8.0

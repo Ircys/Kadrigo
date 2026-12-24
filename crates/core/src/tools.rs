@@ -98,6 +98,11 @@ pub fn command(program: &Path) -> Command {
 }
 
 pub fn run(command: &mut Command, input: Option<String>, name: &str) -> Result<String, String> {
+    run_with_warnings(command, input, name).map(|(text, _)| text)
+}
+
+/// Like `run`, but also returns what a program that succeeded had to complain about.
+pub fn run_with_warnings(command: &mut Command, input: Option<String>, name: &str) -> Result<(String, String), String> {
     let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
     let mut child = command
         .stdin(stdin)
@@ -111,10 +116,10 @@ pub fn run(command: &mut Command, input: Option<String>, name: &str) -> Result<S
             .map_err(|e| format!("{name} stopped unexpectedly: {e}"))?;
     }
     let output = child.wait_with_output().map_err(|e| format!("{name}: {e}"))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
     if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        Ok((String::from_utf8_lossy(&output.stdout).into_owned(), stderr.into_owned()))
     } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
         let reason = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unknown error");
         Err(format!("{name}: {}", reason.trim()))
     }
