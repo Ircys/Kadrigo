@@ -13,7 +13,8 @@ cargo build --release -p kadrigo --features custom-protocol --target "$target"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cp "target/$target/release/kadrigo.exe" "target/$target/release/WebView2Loader.dll" "$stage/"
-cp LICENSE installer/THIRD-PARTY-LICENSES.txt "$stage/"
+cp LICENSE "$stage/"
+{ cat installer/THIRD-PARTY-LICENSES.txt; node scripts/licenses.mjs; } > "$stage/THIRD-PARTY-LICENSES.txt"
 cp -r res/ffmpeg res/exiftool "$stage/"
 mkdir -p out
 makensis -V2 -DSTAGE="$stage" -DVERSION="$version" \

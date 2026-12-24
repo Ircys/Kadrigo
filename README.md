@@ -110,6 +110,7 @@ Kadrigo is designed and tested by [Ircys](https://github.com/Ircys), with code w
 
 ## License
 
-[GPL-3.0](LICENSE). Kadrigo comes with [FFmpeg and ExifTool](installer/THIRD-PARTY-LICENSES.txt). The photos in the
-screenshots are public domain, from [scikit-image](https://scikit-image.org), and the clip and the light
-meter come from [Pexels](https://www.pexels.com). This project has no ties to Adobe, Shutterstock or Anthropic.
+[GPL-3.0](LICENSE). Kadrigo comes with [FFmpeg and ExifTool](installer/THIRD-PARTY-LICENSES.txt), and the installed app
+lists the licenses of all its libraries in `THIRD-PARTY-LICENSES.txt`. The photos in the screenshots are public domain,
+from [scikit-image](https://scikit-image.org), and the clip and the light meter come from
+[Pexels](https://www.pexels.com). This project has no ties to Adobe, Shutterstock or Anthropic.
