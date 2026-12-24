@@ -4,7 +4,7 @@ mod key;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use kadrigo_core::agency;
-use kadrigo_core::ai::{self, AiError, Described, Editorial, Quality};
+use kadrigo_core::ai::{self, AiError, Described, Editorial, Notes, Quality};
 use kadrigo_core::brands::{self, Checked};
 use kadrigo_core::fill::Rect;
 use kadrigo_core::history::{Entry, History, Original};
@@ -479,6 +479,7 @@ async fn describe(
     id: u64,
     quality: Quality,
     note: String,
+    about: String,
     editorial: Option<Editorial>,
     many: bool,
 ) -> Result<Described, AiError> {
@@ -486,7 +487,7 @@ async fn describe(
     let file = state.file(id).map_err(local)?;
     let key = key::load().ok_or(AiError { message: "Add an API key first.".into(), fatal: true })?;
     let preview = state.cached_preview(id).map_err(local)?;
-    ai::describe(&ai::client(&key)?, quality, &file, &preview, &note, editorial.as_ref(), many).await
+    ai::describe(&ai::client(&key)?, quality, &file, &preview, Notes { all: &note, file: &about }, editorial.as_ref(), many).await
 }
 
 /// A closer look for brands, only when the user asks for it.

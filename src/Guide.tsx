@@ -8,7 +8,7 @@ const PAGES = [
   {
     title: "Describe your files",
     text: [
-      "With AI: add your Claude API key once, then click Describe. A note such as the place and date makes the results more accurate. A monthly spending limit can be set in the same window as the key.",
+      "With AI: add your Claude API key once, then click Describe. A note such as the place makes the results more accurate. You can write one for the whole folder and one on each card. A monthly spending limit can be set in the same window as the key.",
       "By hand: click Write myself and fill in the fields. It costs nothing and needs no key.",
     ],
   },

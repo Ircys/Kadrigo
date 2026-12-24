@@ -286,6 +286,7 @@ export function App() {
           id,
           quality,
           note,
+          byId.get(id)!.note ?? "",
           licenseOf(byId.get(id)!, shared) === "editorial" ? { dateline: prefixOf(byId.get(id)!, shared) } : null,
           many,
         );
@@ -328,7 +329,7 @@ export function App() {
     await run(label, [from.id], 1, async () => {
       try {
         const { past: _, ...made } = await make((part) => setWork((w) => w && { ...w, part }));
-        added = { ...made, status: "loading", license: from.license, place: from.place, origin: from.name };
+        added = { ...made, status: "loading", license: from.license, place: from.place, note: from.note, origin: from.name };
         setItems((all) => all.flatMap((i) => (i.id === from.id ? [i, added!] : [i])));
         setView((now) => now && { ...now, ids: new Set([...now.ids, made.id]) });
         const seen = await api.preview(made.id);
@@ -420,6 +421,7 @@ export function App() {
       all.map((item) => (item.id === id ? { ...item, ...change, status: item.status === "saved" ? "described" : item.status } : item)),
     );
   }, []);
+  const setAbout = useCallback((id: number, note: string) => update(id, { note }), [update]);
   const hideBrands = useCallback((id: number) => update(id, { brands: [], check: null }), [update]);
   const hidePerson = useCallback((id: number) => update(id, { person: false }), [update]);
   function setAll(change: { license?: License; place?: Partial<Place> }) {
@@ -610,7 +612,7 @@ export function App() {
 
         <section className="list">
           {items.filter((item) => !view || view.ids.has(item.id)).map((item) => (
-            <Card key={item.id} item={item} shared={shared} saving={saving} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={warnings.get(item.id) ?? ""} />
+            <Card key={item.id} item={item} shared={shared} saving={saving} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={warnings.get(item.id) ?? ""} />
           ))}
         </section>
       </main>

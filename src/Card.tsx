@@ -24,6 +24,7 @@ type Props = {
   categories: Categories;
   onEdit: (id: number, draft: Draft) => void;
   onSet: (id: number, change: Pick<Item, "license" | "place">) => void;
+  onNote: (id: number, note: string) => void;
   onHideBrands: (id: number) => void;
   onHidePerson: (id: number) => void;
   onDescribe: (id: number) => void;
@@ -38,7 +39,7 @@ type Props = {
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, saving, categories, hasKey, busy, onEdit, onSet, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, warning, onCopy }: Props) {
+export const Card = memo(function Card({ item, shared, saving, categories, hasKey, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, warning, onCopy }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -101,6 +102,7 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
                 <input aria-label="Date" type="date" value={place.date} onChange={(e) => setPlace({ date: e.target.value })} />
               </>
             )}
+            {hasKey && <input className="about" placeholder={`Note for the AI about this ${item.kind === "photo" ? "photo" : "clip"}`} aria-label={`Note for the AI about ${item.name}`} value={item.note ?? ""} onChange={(e) => onNote(item.id, e.target.value)} />}
           </fieldset>
         )}
         {warning && <p className="limit">{warning}</p>}

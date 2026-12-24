@@ -2,7 +2,7 @@
 //! `evaluate <fast|precise> <describe|brands> <files...>`
 //! It costs money, so it runs only by hand. The key comes from ANTHROPIC_API_KEY.
 
-use kadrigo_core::ai::{self, Quality};
+use kadrigo_core::ai::{self, Notes, Quality};
 use kadrigo_core::{brands, preview, scan::MediaFile, tools::Tools};
 use std::path::{Path, PathBuf};
 
@@ -43,7 +43,7 @@ async fn one(client: &anthropic::Client, quality: Quality, task: &str, path: &Pa
         return Ok(got.cost);
     }
     let preview = preview::make(&tools, &file, &work)?;
-    let got = ai::describe(client, quality, &file, &preview, "", None, many).await.map_err(|e| e.message)?;
+    let got = ai::describe(client, quality, &file, &preview, Notes::default(), None, many).await.map_err(|e| e.message)?;
     println!("title ({}): {}", got.meta.title.chars().count(), got.meta.title);
     println!("description ({}): {}", got.meta.description.chars().count(), got.meta.description);
     println!("keywords ({}): {}", got.meta.keywords.len(), got.meta.keywords.join(", "));

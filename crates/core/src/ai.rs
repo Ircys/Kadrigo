@@ -160,6 +160,15 @@ pub async fn check_key(client: &Client) -> Result<(), AiError> {
     client.messages().create(params).await.map(|_| ()).map_err(explain)
 }
 
+/// What the photographer says, in any language.
+#[derive(Clone, Copy, Default)]
+pub struct Notes<'a> {
+    /// About the whole batch.
+    pub all: &'a str,
+    /// About this file only.
+    pub file: &'a str,
+}
+
 /// `many`: more files follow at once, so the API keeps the instructions for a few minutes. That makes the first
 /// file slightly more expensive and every next one much cheaper.
 pub async fn describe(
@@ -167,11 +176,11 @@ pub async fn describe(
     quality: Quality,
     file: &MediaFile,
     preview: &Preview,
-    note: &str,
+    notes: Notes<'_>,
     editorial: Option<&Editorial>,
     many: bool,
 ) -> Result<Described, AiError> {
-    let reply = client.messages().parse::<Answer>(request(quality, file, preview, note, editorial, many)).await.map_err(explain)?;
+    let reply = client.messages().parse::<Answer>(request(quality, file, preview, notes, editorial, many)).await.map_err(explain)?;
     let mut cost = quality.cost(&reply.message.usage);
 
     let one = |message: &str| AiError { message: message.into(), fatal: false };
@@ -189,7 +198,7 @@ pub async fn describe(
         .without_plurals()
         .shortened(room);
     // The photographer may have named the season or the place in any language.
-    if note.trim().is_empty() {
+    if [notes.all, notes.file].concat().trim().is_empty() {
         meta = meta.without_guesses(editorial.is_some_and(|editorial| !editorial.dateline.is_empty()));
     }
     let adobe = agency::adobe_number(&answer.adobe_category);
@@ -229,7 +238,7 @@ fn request(
     quality: Quality,
     file: &MediaFile,
     preview: &Preview,
-    note: &str,
+    notes: Notes,
     editorial: Option<&Editorial>,
     many: bool,
 ) -> MessageCreateParams {
@@ -248,11 +257,10 @@ fn request(
             info.duration
         ),
     };
-    if !note.trim().is_empty() {
-        text.push_str(&format!(
-            "\n\nThe photographer's note about the whole batch, possibly in Polish:\n{}",
-            note.trim()
-        ));
+    for (about, note) in [("the whole batch", notes.all), (if file.kind == Kind::Photo { "this photo" } else { "this clip" }, notes.file)] {
+        if !note.trim().is_empty() {
+            text.push_str(&format!("\n\nThe photographer's note about {about}, possibly in Polish:\n{}", note.trim()));
+        }
     }
     content.push(ContentBlockParam::text(text));
 
@@ -344,7 +352,7 @@ mod tests {
                 "brands":[" SEKONIC logo on the meter ",""],"person":true}"#,
         ));
         let (file, preview) = clip();
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, "Bałtyk", None, false).await.unwrap();
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, Notes { all: "Bałtyk", file: "" }, None, false).await.unwrap();
         assert_eq!(got.meta.title, "Calm sea at sunset");
         assert_eq!(got.meta.keywords, ["sea", "sunset"]);
         assert_eq!((got.adobe, got.shutterstock), (Some(11), vec!["Nature".to_string()]));
@@ -355,12 +363,13 @@ mod tests {
     #[test]
     fn request_has_images_note_and_effort() {
         let (file, preview) = clip();
-        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, "Bałtyk", None, true)).unwrap();
+        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, Notes { all: "Bałtyk", file: "wydmy w Łebie" }, None, true)).unwrap();
         assert_eq!(body["model"], "claude-haiku-5-5");
         assert_eq!(body["output_config"]["effort"], "low");
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.iter().filter(|b| b["type"] == "image").count(), 2);
-        assert!(content.last().unwrap()["text"].as_str().unwrap().contains("Bałtyk"));
+        let text = content.last().unwrap()["text"].as_str().unwrap();
+        assert!(text.contains("the whole batch, possibly in Polish:\nBałtyk") && text.ends_with("this clip, possibly in Polish:\nwydmy w Łebie"), "{text}");
         assert!(body["system"][0]["cache_control"].is_object() && body["system"][1]["cache_control"].is_null());
     }
 
@@ -368,7 +377,7 @@ mod tests {
     async fn editorial_leaves_room_for_place_and_date() {
         let editorial = Editorial { dateline: "KRAKOW, POLAND – DECEMBER 23, 2026: ".into() };
         let (file, preview) = clip();
-        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, "", Some(&editorial), false)).unwrap();
+        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, Notes::default(), Some(&editorial), false)).unwrap();
         let system = body["system"].to_string();
         assert!(system.contains("KRAKOW, POLAND – DECEMBER 23, 2026.") && !system.contains("commercial use"), "{system}");
 
@@ -377,7 +386,7 @@ mod tests {
         api.push_message(Message::mock(format!(
             r#"{{"title":"Market","description":"{long}","keywords":["market"],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}}"#
         )));
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", Some(&editorial), false).await.unwrap();
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, Notes::default(), Some(&editorial), false).await.unwrap();
         let whole = format!("{}{}", editorial.dateline, got.meta.description);
         assert!(whole.chars().count() <= MAX_DESCRIPTION && whole.ends_with('.'), "{whole}");
     }
@@ -392,13 +401,13 @@ mod tests {
         let (file, preview) = clip();
         api.push_message(Message::mock(answer.clone()));
         api.push_message(Message::mock(r#"{"description":"An old man with a gray beard sits by the river."}"#));
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", None, false).await.unwrap();
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, Notes::default(), None, false).await.unwrap();
         assert_eq!(got.meta.description, "An old man with a gray beard sits by the river.");
 
         // Still too long: the user gets the whole text rather than a broken one.
         api.push_message(Message::mock(answer));
         api.push_message(Message::mock(format!(r#"{{"description":"{long}"}}"#)));
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", None, false).await.unwrap();
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, Notes::default(), None, false).await.unwrap();
         assert_eq!(got.meta.description, long);
     }
 
@@ -424,7 +433,7 @@ mod tests {
         let api = MockHttpClient::new();
         api.push_message(Message::mock(r#"{"title":"","description":"x","keywords":[],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}"#));
         let (file, preview) = clip();
-        let error = describe(&api.client(), Quality::Fast, &file, &preview, "", None, false).await.unwrap_err();
+        let error = describe(&api.client(), Quality::Fast, &file, &preview, Notes::default(), None, false).await.unwrap_err();
         assert!(!error.fatal);
     }
 

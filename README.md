@@ -24,6 +24,9 @@ click **Save**. Copies land in a new folder next to the original one, along with
 Shutterstock. The originals stay as they were. If a file already has texts inside, from Lightroom for example, you start
 with those.
 
+The AI does not guess places, so tell it where you were: once for the whole folder, or on the card of a single file. Any
+language will do.
+
 The app also tells you when a file does not meet the technical rules of Adobe Stock or Shutterstock, for example when a
 photo is under 4 MP or a clip is longer than 60 seconds. It points out files that look out of focus, and shots that look
 almost the same, since agencies often refuse those. The cross on a card leaves a file out.

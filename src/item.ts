@@ -25,6 +25,8 @@ export type Item = Omit<ScanItem, "past"> & {
   check?: Check | null;
   /** Name of the file this one was made from. */
   origin?: string;
+  /** What the user tells the AI about this file only. */
+  note?: string;
   /** Left out by the user: it is neither described nor saved. */
   out?: boolean;
 };

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Steady a shaky picture: an option in the Trim window for clips shot handheld
+- A note for the AI about a single photo or clip, for example the name of a mountain, next to the one about the whole folder
 - Trimming and saving a retouched clip show how much is done, and Stop ends them
 - The app asks before it closes in the middle of the work
 - Fixed: closing the app in the middle of saving left unfinished files and a program working in the background
