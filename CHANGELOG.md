@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- Fixed: the suggested clean part could still contain a brand that was only hard to read there
+- Seasons no longer appear among the keywords when nothing else mentions them
+
 ## 0.4.1
 
 - A new trim window with a player, a timeline and handles you can drag. Clips can start and end at any frame

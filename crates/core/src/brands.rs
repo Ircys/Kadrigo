@@ -50,8 +50,9 @@ in the distance. Leave out plain numbers, generic labels such as POWER or EXIT, 
 Leave out signs, plates, posters, papers and stickers on which you can make out neither a logo nor a word: \
 an agency reviewer could not read them either, and a false alarm makes the photographer throw away a good shot. \
 Do not guess a brand from the shape of a product. \
-List at most 8, the most recognizable first. Describe each one once, in English, in 2 to 8 words saying what it is and where, and give the numbers of all the pictures \
-where it can be recognized, also when it is partly covered.";
+List at most 8, the most recognizable first. Describe each one once, in English, in 2 to 8 words saying what it is and where. \
+Then follow it through the other pictures, forward and back: the camera moves, so it is often there already before it can be read, \
+only smaller or at the edge. Give the numbers of all the pictures where any part of it is visible, even when it cannot be read there.";
 
 pub async fn check(
     client: &Client,
@@ -114,7 +115,9 @@ fn clean_part(marks: &[Mark], times: &[f64], duration: f64) -> Option<(f64, f64)
     if marks.is_empty() || marks.iter().any(|mark| mark.pictures.is_empty()) {
         return None;
     }
-    let clean = |i: usize| !marks.iter().any(|mark| mark.pictures.contains(&(i + 1)));
+    // What the AI saw in pictures 2 and 5 was most likely there in 3 and 4 as well.
+    let covers = |mark: &Mark, number| (mark.pictures.iter().min()..=mark.pictures.iter().max()).contains(&Some(&number));
+    let clean = |i: usize| !marks.iter().any(|mark| covers(mark, i + 1));
     let mut best: Option<(f64, f64)> = None;
     let mut from = None;
     for i in 0..=times.len() {
@@ -161,7 +164,8 @@ mod tests {
         let times: Vec<f64> = (0..10).map(|i| f64::from(i) * 2.0).collect();
         assert_eq!(clean_part(&[mark(&[5])], &times, 18.1), Some((10.0, 18.1)));
         assert_eq!(clean_part(&[mark(&[9, 10])], &times, 18.1), Some((0.0, 14.0)));
-        assert_eq!(clean_part(&[mark(&[3, 6, 9])], &times, 18.1), None, "too short");
+        assert_eq!(clean_part(&[mark(&[3]), mark(&[6]), mark(&[9])], &times, 18.1), None, "too short");
+        assert_eq!(clean_part(&[mark(&[8, 2])], &times, 18.1), None, "there the whole time");
         assert_eq!(clean_part(&[], &times, 18.1), None);
         assert_eq!(clean_part(&[mark(&[])], &times, 18.1), None);
     }

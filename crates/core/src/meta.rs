@@ -59,6 +59,24 @@ impl Metadata {
         self
     }
 
+    /// The AI likes to add a season to any green meadow. Unless the title or the description
+    /// names it too, it was only a guess.
+    pub fn without_guessed_season(mut self) -> Self {
+        let texts = format!("{} {}", self.title, self.description).to_lowercase();
+        let mentioned = |season: &str| texts.split(|c: char| !c.is_alphabetic()).any(|word| word == season);
+        self.keywords.retain(|keyword| {
+            let keyword = keyword.to_lowercase();
+            let season = match keyword.as_str() {
+                // Inside a phrase these can mean water or falling.
+                "spring" | "springtime" => Some("spring"),
+                "fall" => Some("autumn"),
+                _ => ["summer", "autumn", "winter"].into_iter().find(|season| keyword.contains(season)),
+            };
+            season.is_none_or(|season| mentioned(season) || (season == "autumn" && mentioned("fall")))
+        });
+        self
+    }
+
     pub fn missing(&self) -> Option<&'static str> {
         if self.title.is_empty() {
             Some("the title is missing")
@@ -170,6 +188,16 @@ mod tests {
         assert_eq!(keep_sentences(&single, MAX_DESCRIPTION), single);
         let meta = Metadata { title: "Stream".into(), description: single, keywords: vec!["stream".into()] };
         assert_eq!(meta.cleaned().problem(), Some("the description is too long"));
+    }
+
+    #[test]
+    fn a_season_only_among_keywords_is_a_guess() {
+        let kept = |description: &str| {
+            let keywords = ["meadow", "Summer landscape", "spring", "hot spring", "fall"].map(String::from).to_vec();
+            Metadata { description: description.into(), keywords, ..Metadata::default() }.without_guessed_season().keywords
+        };
+        assert_eq!(kept("Green grass by a waterfall."), ["meadow", "hot spring"]);
+        assert_eq!(kept("Autumn grass."), ["meadow", "hot spring", "fall"]);
     }
 
     #[test]

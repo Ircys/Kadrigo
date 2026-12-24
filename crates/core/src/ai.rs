@@ -170,6 +170,10 @@ pub async fn describe(
         .cleaned()
         .one_season()
         .shortened(room);
+    // The photographer may have named the season in any language.
+    if note.trim().is_empty() {
+        meta = meta.without_guessed_season();
+    }
     let adobe = agency::adobe_number(&answer.adobe_category);
     let shutterstock = agency::shutterstock_known(&answer.shutterstock_categories, file.kind);
     if meta.missing().is_some() {
