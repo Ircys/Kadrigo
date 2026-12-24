@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.1
+
+- Fixed: a local model stopped working once the monthly limit for paid AI was reached, although it is free
+- Fixed: answers that could not be used were paid for but missing from the monthly sum
+- Fixed: pressing Enter in the window about closing during work closed the app. Now it keeps working
+- Fixed: a message about Ollama could show up next to another AI
+- Fixed: a valid OpenAI key could be refused when the model thought for longer during the check
+
 ## 0.17.0
 
 - Choose whose AI writes the texts: Claude, Gemini or OpenAI, each with your own API key
