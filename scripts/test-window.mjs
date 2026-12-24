@@ -33,8 +33,12 @@ async function pick(name) {
   return card;
 }
 const card = page.locator(".card");
-/** What the panel says about a file. */
-const says = async (name) => (await pick(name)).innerText();
+/** What the panel says about a file, once its preview is ready. */
+async function says(name) {
+  await pick(name);
+  await card.getByText("Loading…").waitFor({ state: "detached" });
+  return card.innerText();
+}
 const text = (what) => page.getByText(what).first().waitFor();
 let count = 0;
 const shot = (name) => page.screenshot({ path: `${pictures}/${++count}-${name}.png` });
