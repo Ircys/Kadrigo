@@ -1,0 +1,34 @@
+name: Try steadying
+on: push
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/test-tools.sh >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        with:
+          path: target
+          key: evaluate-none
+          restore-keys: evaluate-
+      - run: cargo build --release -p kadrigo-core --example zs & pip install -q --break-system-packages numpy; wait
+      - run: |
+          mkdir s && cd s
+          for id in 3679072 15211027 27141744 24801737 9148788 34192611 27223237 5195355 5965451 3150361; do
+            for size in uhd_3840_2160 uhd_2160_3840 hd_1920_1080 hd_1080_1920 uhd_4096_2160; do for fps in 30 60 24 25 50; do for sep in - _; do
+              [ -e $id.mp4 ] && continue
+              curl -sfI "https://videos.pexels.com/video-files/$id/$id$sep${size}_${fps}fps.mp4" >/dev/null && curl -sf -o $id.mp4 "https://videos.pexels.com/video-files/$id/$id$sep${size}_${fps}fps.mp4" && echo "RESULT found $id $size $fps"
+            done; done; done
+          done
+          ls -la
+          python3 ../scripts/shake.py *.mp4 | tee ../all.txt
+          for f in *.mp4; do ../target/release/examples/zs . "$f" | sed 's/^/RESULT /'; done
+          python3 ../scripts/shake.py Trimmed/*.mp4
+          for f in *.mp4; do n=${f%.mp4}
+            ffmpeg -v error -y -t 6 -i $f -i Trimmed/$n-steady1.mp4 -filter_complex "[0]scale=-2:480[a];[1]scale=-2:480[b];[a][b]hstack,fps=5,scale=640:-2,tile=4x4" -frames:v 1 -q:v 5 $n-sheet.jpg || true
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sheets
+          path: s/*-sheet.jpg
