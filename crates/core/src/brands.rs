@@ -47,9 +47,11 @@ Agencies reject files with visible trademarks. Go through every picture from cor
 and list each brand name, logo, model name, license plate you can read, sign, banner or label with readable text, and artwork. \
 Include small, blurred and partly covered ones when it is clear that they are a logo or a sign, for example a gas station sign \
 in the distance. Leave out plain numbers, generic labels such as POWER or EXIT, and flags. \
+Leave out signs, plates, posters, papers and stickers on which you can make out neither a logo nor a word: \
+an agency reviewer could not read them either, and a false alarm makes the photographer throw away a good shot. \
 Do not guess a brand from the shape of a product. \
-Describe each one once, in English, in 2 to 8 words saying what it is and where, and give the numbers of all the pictures \
-where any part of it is visible, even when it cannot be read there.";
+List at most 8, the most recognizable first. Describe each one once, in English, in 2 to 8 words saying what it is and where, and give the numbers of all the pictures \
+where it can be recognized, also when it is partly covered.";
 
 pub async fn check(
     client: &Client,
