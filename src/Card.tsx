@@ -22,7 +22,8 @@ type Props = {
   at: number;
   of: number;
   onStep: (by: number) => void;
-  hasKey: boolean;
+  ready: boolean;
+  canCheck: boolean;
   busy: boolean;
   shared: Shared;
   saving: Saving;
@@ -45,7 +46,7 @@ type Props = {
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, hasKey, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, onUploaded, warning, onCopy }: Props) {
+export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, canCheck, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, onUploaded, warning, onCopy }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -108,12 +109,12 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
             {onCopy && (!draft || isBlank(draft)) && (
               <button title={item.origin} onClick={() => onCopy(item.id)}><Icon name="copy" /> Copy from original</button>
             )}
-            {hasKey && (
+            {ready && (
               <button onClick={() => onDescribe(item.id)}>
                 <Icon name="again" /> {!draft || isBlank(draft) ? "Describe with AI" : "Describe again"}
               </button>
             )}
-            {hasKey && !editorial && <button onClick={() => onCheck(item.id)}><Icon name="search" /> Check for brands</button>}
+            {canCheck && !editorial && <button onClick={() => onCheck(item.id)}><Icon name="search" /> Check for brands</button>}
             {item.kind === "video" && <button onClick={() => onTrim(item.id)}><Icon name="trim" /> Trim</button>}
             <button onClick={() => onRetouch(item.id)}><Icon name="retouch" /> Retouch</button>
             <button aria-label={`Leave out ${item.name}`} title="The file stays in its folder" onClick={() => onLeaveOut(item.id, true)}><Icon name="leave" /> Leave out</button>
@@ -182,7 +183,7 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
                 <input aria-label="Date" type="date" value={place.date} onChange={(e) => setPlace({ date: e.target.value })} />
               </>
             )}
-            {hasKey && <input className="about" placeholder={`Note for the AI about this ${item.kind === "photo" ? "photo" : "clip"}`} aria-label={`Note for the AI about ${item.name}`} value={item.note ?? ""} onChange={(e) => onNote(item.id, e.target.value)} />}
+            {ready && <input className="about" placeholder={`Note for the AI about this ${item.kind === "photo" ? "photo" : "clip"}`} aria-label={`Note for the AI about ${item.name}`} value={item.note ?? ""} onChange={(e) => onNote(item.id, e.target.value)} />}
           </fieldset>
         )}
         {(status === "saved" || !!item.uploaded?.length) && shared.agencies.length > 0 && (

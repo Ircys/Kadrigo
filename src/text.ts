@@ -1,4 +1,5 @@
 import type { Info, Kind, Quality } from "./api";
+import { pictureTokens, PRICES, type Maker } from "./makers";
 
 export const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 
@@ -34,32 +35,27 @@ export function details(info: Info, kind: Kind) {
   return parts.join(" · ");
 }
 
-/** Rough cost of one file in dollars. */
-const COST: Record<Quality, Record<Kind, number>> = {
-  fast: { photo: 0.0004, video: 0.0006 },
-  precise: { photo: 0.008, video: 0.012 },
-};
+/** How many files the AI describes at the same time. A local model takes them one by one. */
+export const atOnce = (maker: Maker) => (maker === "local" ? 1 : 4);
 
-/** How many files the AI describes at the same time. */
-export const AT_ONCE = 4;
-/** How much less one file costs in a bigger batch, where the instructions are paid for once. */
-const SAVED: Record<Quality, number> = { fast: 0.0001, precise: 0.002 };
-
-export const estimate = (kinds: Kind[], quality: Quality) =>
-  kinds.reduce((sum, kind) => sum + COST[quality][kind] - (kinds.length > AT_ONCE ? SAVED[quality] : 0), 0);
+export function estimate(kinds: Kind[], maker: Maker, quality: Quality) {
+  if (maker === "local") return 0;
+  const price = PRICES[maker][quality];
+  return kinds.reduce((sum, kind) => sum + price[kind] - (kinds.length > atOnce(maker) ? price.saved : 0), 0);
+}
 
 /** How many pictures the AI gets in a closer look for brands. */
 export const checkPictures = (info: Info, kind: Kind) =>
   kind === "photo" ? 4 : Math.min(20, Math.max(2, Math.ceil(info.duration / 2) + 1));
 
 /** Dollars for a closer look for brands, from the same picture sizes as `details` in crates/core/src/preview.rs. */
-export function checkPrice(info: Info, kind: Kind, quality: Quality) {
-  const [input, output] = quality === "fast" ? [0.1, 0.5] : [2, 10];
+export function checkPrice(info: Info, kind: Kind, maker: Maker, quality: Quality) {
+  if (maker === "local") return 0;
+  const { input, output } = PRICES[maker][quality];
   const count = checkPictures(info, kind);
   const part = kind === "photo" ? 0.55 : 1;
   const scale = Math.min(1, 1920 / (Math.max(info.width, info.height) * part));
-  const patches = (side: number) => Math.ceil((side * part * scale) / 28);
-  const tokens = count * patches(info.width) * patches(info.height) + 1000;
+  const tokens = count * pictureTokens(maker, info.width * part * scale, info.height * part * scale) + 1000;
   return (tokens * input + 1000 * output) / 1e6;
 }
 

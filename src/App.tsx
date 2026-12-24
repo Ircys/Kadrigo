@@ -18,7 +18,9 @@ import { RetouchEditor } from "./RetouchEditor";
 import { SettingsDialog } from "./SettingsDialog";
 import { alike, lookOf } from "./similar";
 import { fits, limit, spend } from "./spending";
-import { addKeywords, AT_ONCE, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
+import { read } from "./stored";
+import { NAMES, timesMore, type Chosen } from "./makers";
+import { addKeywords, atOnce, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
 import { Tile } from "./Tile";
 import { TrimEditor } from "./TrimEditor";
 import { Viewer } from "./Viewer";
@@ -33,7 +35,10 @@ const withAgency = (list: AgencyId[] = [], agency: AgencyId, on: boolean) => [..
 const stored = (name: string) => localStorage.getItem(name) ?? "";
 
 export function App() {
-  const [hasKey, setHasKey] = useState(false);
+  const [chosen, setChosen] = useState<Chosen>(() => read("ai", { maker: "claude", model: "" }));
+  // Whether the chosen AI can be asked: it has a key, or a local model.
+  const [ready, setReady] = useState(false);
+  const { maker } = chosen;
   const [keyOpen, setKeyOpen] = useState(false);
   const [source, setSource] = useState("");
   const [output, setOutput] = useState("");
@@ -86,7 +91,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
-    api.hasKey().then(setHasKey);
+    chooseAi(chosen);
     api.categories().then(setCategories);
     readFolders().then(changeFolders, (e) => setMessage({ text: String(e), error: true }));
   }, []);
@@ -363,6 +368,13 @@ export function App() {
     spend(price);
   }
 
+  function chooseAi(next: Chosen) {
+    setChosen(next);
+    localStorage.setItem("ai", JSON.stringify(next));
+    if (next.maker === "local") setReady(!!next.model);
+    else api.hasKey(next.maker).then(setReady);
+  }
+
   async function describe(ids: number[]) {
     let failed = 0;
     let done = 0;
@@ -373,15 +385,15 @@ export function App() {
     let fatal = "";
     const byId = new Map(items.map((item) => [item.id, item]));
     // In a bigger batch the API keeps the instructions after the first photo and the first clip, so the rest cost less.
-    const many = ids.length > AT_ONCE;
+    const many = ids.length > atOnce(maker);
     const first: Partial<Record<Kind, Promise<unknown>>> = {};
-    await run("Describing", ids, AT_ONCE, async (id) => {
+    await run("Describing", ids, atOnce(maker), async (id) => {
       const { kind } = byId.get(id)!;
       if (many && first[kind]) {
         await first[kind];
         if (stop.current) return;
       }
-      const price = estimate([kind], quality);
+      const price = estimate([kind], maker, quality);
       if (!fits(underway + price)) {
         limited = true;
         stop.current = true;
@@ -392,6 +404,7 @@ export function App() {
       try {
         const answer = api.describe(
           id,
+          chosen,
           quality,
           note,
           byId.get(id)!.note ?? "",
@@ -475,13 +488,13 @@ export function App() {
   }
 
   async function checkBrands({ id, info, kind }: Item) {
-    if (!fits(checkPrice(info!, kind, quality))) {
+    if (!fits(checkPrice(info!, kind, maker, quality))) {
       setMessage({ text: `This check would go over your limit of $${limit()} a month.`, error: true, limit: true });
       return;
     }
     await run("Checking for brands", [id], 1, async () => {
       try {
-        const { cost: price, ...found } = await api.checkBrands(id, quality);
+        const { cost: price, ...found } = await api.checkBrands(id, chosen, quality);
         pay(price);
         update(id, found);
         const count = found.brands.length;
@@ -692,7 +705,7 @@ export function App() {
         </Section>
       )}
 
-      {items.length > 0 && hasKey && (
+      {items.length > 0 && ready && (
         <Section title="AI">
           <label className="field">
             <span>
@@ -700,15 +713,19 @@ export function App() {
             </span>
             <textarea rows={3} placeholder="Baltic Sea near Łeba, September, drone" value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
-          <fieldset className="segments" disabled={!!work} aria-label="Quality">
-            <label>
-              <input type="radio" checked={quality === "fast"} onChange={() => setQuality("fast")} /> Fast
-            </label>
-            <label>
-              <input type="radio" checked={quality === "precise"} onChange={() => setQuality("precise")} /> Precise
-              <span className="hint">20× the price</span>
-            </label>
-          </fieldset>
+          {maker === "local" ? (
+            <p className="hint">{chosen.model} on this computer, free</p>
+          ) : (
+            <fieldset className="segments" disabled={!!work} aria-label="Quality">
+              <label>
+                <input type="radio" checked={quality === "fast"} onChange={() => setQuality("fast")} /> Fast
+              </label>
+              <label>
+                <input type="radio" checked={quality === "precise"} onChange={() => setQuality("precise")} /> Precise
+                <span className="hint">{timesMore(maker)}× the price</span>
+              </label>
+            </fieldset>
+          )}
         </Section>
       )}
 
@@ -785,7 +802,7 @@ export function App() {
         </nav>
         <nav aria-label="App">
           <NavButton icon="agency" label="Agencies" disabled={!!work} onClick={() => setAgenciesOpen(true)} />
-          {!hasKey && <NavButton icon="key" label="Add API key" onClick={() => setKeyOpen(true)} />}
+          {!ready && <NavButton icon="key" label="Set up AI" onClick={() => setKeyOpen(true)} />}
           <NavButton icon="guide" label="Guide" onClick={() => setGuideOpen(true)} />
           <NavButton icon="settings" label="Settings" onClick={() => setSettingsOpen(true)} />
           <span className="hint version">{version} beta</span>
@@ -852,7 +869,7 @@ export function App() {
                 ) : (
                   <span>
                     {files(used.length)}
-                    {waiting.length > 0 && hasKey && `, ${roughly(estimate(waiting.map((i) => i.kind), quality))} with AI`}
+                    {waiting.length > 0 && ready && maker !== "local" && `, ${roughly(estimate(waiting.map((i) => i.kind), maker, quality))} with AI`}
                   </span>
                 )}
                 {cost > 0 && <span className="hint">AI: {dollars(cost)}</span>}
@@ -862,14 +879,14 @@ export function App() {
               ) : (
                 <>
                   {saved && <button onClick={() => api.openFolder(output).catch((e) => setMessage({ text: String(e), error: true }))}>Open folder</button>}
-                  {hasKey && !waiting.length && texts.length > 1 && <button onClick={() => setAgainOpen(true)}>Describe all again</button>}
+                  {ready && !waiting.length && texts.length > 1 && <button onClick={() => setAgainOpen(true)}>Describe all again</button>}
                   {untouched.length > 0 && <button onClick={writeMyself}>Write myself</button>}
                   {waiting.length > 0 && (
                     <button
                       className={untouched.length ? "primary" : ""}
-                      onClick={() => (hasKey ? describe(ids(waiting)) : setKeyOpen(true))}
+                      onClick={() => (ready ? describe(ids(waiting)) : setKeyOpen(true))}
                     >
-                      {hasKey ? `Describe ${files(waiting.length)} with AI` : "Use AI"}
+                      {ready ? `Describe ${files(waiting.length)} with AI` : "Use AI"}
                     </button>
                   )}
                   {unsaved.length > 0 && (
@@ -890,7 +907,7 @@ export function App() {
                 <button role="tab" aria-selected={tab === "folder"} onClick={() => setTab("folder")}>Whole folder</button>
               </div>
               {tab === "file" && current ? (
-                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} onUploaded={setUploaded} warning={warnings.get(current.id) ?? ""} />
+                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} canCheck={ready && maker !== "local"} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} onUploaded={setUploaded} warning={warnings.get(current.id) ?? ""} />
               ) : folderPanel}
             </aside>
           )}
@@ -898,12 +915,13 @@ export function App() {
       )}
 
       {dragged && <div className="drop">Drop to open this folder</div>}
-      {keyOpen && <KeyDialog hasKey={hasKey} onChange={setHasKey} onClose={() => setKeyOpen(false)} />}
+      {keyOpen && <KeyDialog chosen={chosen} onChange={chooseAi} onClose={() => setKeyOpen(false)} />}
       {agenciesOpen && <AgenciesDialog chosen={agencies} onChange={changeAgencies} onClose={() => setAgenciesOpen(false)} />}
       {settingsOpen && (
         <SettingsDialog
           version={version}
-          hasKey={hasKey}
+          chosen={chosen}
+          ready={ready}
           agencies={namesOf(agenciesOf(agencies))}
           busy={!!work}
           saving={saving}
@@ -920,8 +938,9 @@ export function App() {
         <CheckDialog
           name={toCheck.name}
           clip={toCheck.kind === "video"}
+          company={maker === "local" ? "" : NAMES[maker].company}
           pictures={checkPictures(toCheck.info!, toCheck.kind)}
-          price={roughly(checkPrice(toCheck.info!, toCheck.kind, quality))}
+          price={roughly(checkPrice(toCheck.info!, toCheck.kind, maker, quality))}
           onClose={() => setChecking(null)}
           onTrim={() => openTrim(toCheck.id, toCheck.check?.clean ?? undefined)}
           onCheck={() => checkBrands(toCheck)}
@@ -949,7 +968,7 @@ export function App() {
       {againOpen && (
         <AgainDialog
           count={texts.length}
-          price={dollars(estimate(texts.map((i) => i.kind), quality))}
+          price={maker === "local" ? "nothing" : dollars(estimate(texts.map((i) => i.kind), maker, quality))}
           onClose={() => setAgainOpen(false)}
           onDescribe={() => describe(ids(texts))}
         />

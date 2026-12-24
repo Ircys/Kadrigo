@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0
+
+- Choose whose AI writes the texts: Claude, Gemini or OpenAI, each with your own API key
+- Free models on your own computer, through Ollama. Your files do not leave it then
+- The monthly limit counts all paid AI together, and the estimated price follows the AI you choose
+- Gemini and OpenAI have not been tried with a real account yet
+
 ## 0.16.0
 
 - New look: files are in a grid, and the texts and tools of the chosen one are in a panel on the right, next to the settings of the whole folder

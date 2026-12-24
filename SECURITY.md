@@ -6,4 +6,5 @@ repeat it, but leave your API key out.
 
 I work on Kadrigo in my free time, so an answer can take a few days. Fixes go into the newest version only.
 
-If your own API key got out, delete it in the [Claude Console](https://platform.claude.com/settings/keys) first.
+If your own API key got out, delete it first where you created it: in the [Claude Console](https://platform.claude.com/settings/keys),
+[Google AI Studio](https://aistudio.google.com/apikey) or the [OpenAI Platform](https://platform.openai.com/api-keys).
