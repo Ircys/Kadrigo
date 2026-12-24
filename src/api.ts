@@ -76,7 +76,7 @@ export const api = {
   hasKey: () => invoke<boolean>("has_key"),
   saveKey: (key: string) => invoke<void>("save_key", { key }),
   deleteKey: () => invoke<void>("delete_key"),
-  openConsole: () => invoke<void>("open_console"),
+  openPage: (page: "keys" | "adobe" | "shutterstock") => invoke<void>("open_page", { page }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   onDrag: (act: (drag: DragDropEvent) => void) => getCurrentWebview().onDragDropEvent((event) => act(event.payload)),
   /** The same path for a folder, and the folder with it for a file. */

@@ -5,6 +5,7 @@
 - A folder can be dragged onto the window to open it. So can a few files from it
 - The window opens in the size and place where you left it
 - Save frame as photo: any frame of a clip becomes a separate photo, in full size. The button is in the Trim window
+- After saving, links to the upload pages of Adobe Stock and Shutterstock
 - A note on photos and clips that are partly damaged, for example copied only halfway from a memory card
 - A note when a description has under 5 words or there are fewer than 7 keywords, because Shutterstock wants more
 - The AI also says when a photo or clip shows a recognizable person, because commercial files with people need a signed model release

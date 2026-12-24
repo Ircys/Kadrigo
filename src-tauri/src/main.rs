@@ -28,7 +28,6 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
-const CONSOLE_KEYS: &str = "https://platform.claude.com/settings/keys";
 
 struct App {
     tools: Tools,
@@ -584,9 +583,23 @@ async fn delete_key() -> Result<(), String> {
     key::delete()
 }
 
+/// Pages that the app opens in the browser.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Page {
+    Keys,
+    Adobe,
+    Shutterstock,
+}
+
 #[tauri::command]
-fn open_console(app: tauri::AppHandle) -> Result<(), String> {
-    app.opener().open_url(CONSOLE_KEYS, None::<&str>).map_err(|e| e.to_string())
+fn open_page(app: tauri::AppHandle, page: Page) -> Result<(), String> {
+    let address = match page {
+        Page::Keys => "https://platform.claude.com/settings/keys",
+        Page::Adobe => "https://contributor.stock.adobe.com/",
+        Page::Shutterstock => "https://submit.shutterstock.com/",
+    };
+    app.opener().open_url(address, None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -637,7 +650,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
-            copy_text, categories, has_key, save_key, delete_key, open_console, open_folder, folder_of
+            copy_text, categories, has_key, save_key, delete_key, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())
         .expect("could not open the application window");

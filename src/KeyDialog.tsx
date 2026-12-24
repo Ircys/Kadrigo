@@ -49,7 +49,7 @@ export function KeyDialog({ hasKey, onClose, onChange }: Props) {
       </p>
       <ol>
         <li>
-          Open the <button className="link" onClick={() => api.openConsole()}>API keys page</button> and sign up.
+          Open the <button className="link" onClick={() => api.openPage("keys")}>API keys page</button> and sign up.
         </li>
         <li>Buy credit under Billing. The minimum is $5.</li>
         <li>Click “Create Key” and paste the key below.</li>

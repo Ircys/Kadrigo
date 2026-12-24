@@ -46,7 +46,7 @@ export function App() {
   const itemsNow = useRef(items);
   itemsNow.current = items;
   const [work, setWork] = useState<Work | null>(null);
-  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean; upload?: boolean } | null>(null);
   const [cost, setCost] = useState(0);
   const [existing, setExisting] = useState<{ ids: number[]; found: number[] } | null>(null);
   const [guideOpen, setGuideOpen] = useState(!stored("guide"));
@@ -379,7 +379,7 @@ export function App() {
     if (failed) setMessage({ text: `Could not save ${files(failed)}.`, error: true });
     else if (stopped) setMessage({ text: "Stopped." });
     else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a long or repeated name: agencies may not match ${long === 1 ? "it" : "them"} with the CSV.` });
-    else setMessage({ text: `${files(ids.length)} saved, with CSV files for Adobe Stock and Shutterstock.` });
+    else setMessage({ text: `${files(ids.length)} saved, with CSV files.`, upload: true });
   }
 
   const edit = useCallback((id: number, draft: Draft) => update(id, { draft, status: isBlank(draft) ? "ready" : "described", error: undefined }), [update]);
@@ -602,6 +602,12 @@ export function App() {
                   <button className="link" onClick={() => showFile(show)}>
                     Show
                   </button>
+                )}
+                {message.upload && (
+                  <span>
+                    Upload to <button className="link" onClick={() => api.openPage("adobe")}>Adobe Stock</button> or{" "}
+                    <button className="link" onClick={() => api.openPage("shutterstock")}>Shutterstock</button>
+                  </span>
                 )}
                 {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>Change the limit</button>}
               </>
