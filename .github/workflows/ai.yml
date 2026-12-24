@@ -10,7 +10,7 @@ on:
         options: [claude, ollama, chat]
       model:
         description: Local model
-        default: qwen3-vl:4b
+        default: gemma3:4b
       quality:
         type: choice
         options: [fast, precise]
@@ -73,6 +73,20 @@ jobs:
           ollama show "$MODEL"
           # The name that the app asks for.
           ollama cp "$MODEL" gpt-6-luna
+          # Ollama refuses the wish for little thinking when a model does not think at all, so it is left out on the way.
+          cat > "$RUNNER_TEMP/pass.mjs" <<'EOF'
+          import { createServer } from "node:http";
+          createServer(async (request, response) => {
+            let body = "";
+            for await (const part of request) body += part;
+            const { reasoning_effort, ...rest } = JSON.parse(body);
+            const answer = await fetch(`http://127.0.0.1:11434${request.url}`, { method: "POST", body: JSON.stringify(rest) });
+            const text = await answer.text();
+            console.log(reasoning_effort, answer.status, text);
+            response.writeHead(answer.status).end(text);
+          }).listen(11435, "127.0.0.1");
+          EOF
+          node "$RUNNER_TEMP/pass.mjs" > pass.log 2>&1 &
       - name: Ask the AI
         env:
           AI: ${{ inputs.ai }}
@@ -87,3 +101,4 @@ jobs:
           for number in ${FILES:-""}; do list+=(samples/"$number"*); done
           [ ${#list[@]} -gt 0 ] || list=(samples/*)
           target/release/examples/evaluate "$QUALITY" "$TASK" "${list[@]}"
+          [ ! -s pass.log ] || cat pass.log
