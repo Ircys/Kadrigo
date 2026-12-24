@@ -7,6 +7,8 @@
 - The API key window shows what you spent on the AI this month, and you can set a monthly limit there
 - Files described earlier in another program, such as Lightroom, open with their title, description and keywords already filled in
 - Save clips without sound: an option for the whole folder, because Shutterstock refuses clips with unnecessary sound. The picture is not compressed again
+- The AI no longer adds places such as Alps or Mediterranean that it only guessed, or a plural of a word that is already there
+- Folders with hundreds of files load faster
 
 ## 0.6.0
 

@@ -59,11 +59,11 @@ impl Metadata {
         self
     }
 
-    /// The AI likes to add a season to any green meadow. Unless the title or the description
-    /// names it too, it was only a guess.
-    pub fn without_guessed_season(mut self) -> Self {
+    /// The AI likes to add a season to any green meadow and the Alps to any mountain. Unless the title
+    /// or the description names it too, it was only a guess. The photographer may already have given the place.
+    pub fn without_guesses(mut self, place_known: bool) -> Self {
         let texts = format!("{} {}", self.title, self.description).to_lowercase();
-        let mentioned = |season: &str| texts.split(|c: char| !c.is_alphabetic()).any(|word| word == season);
+        let mentioned = |guess: &str| texts.split(|c: char| !c.is_alphabetic()).any(|word| word == guess);
         self.keywords.retain(|keyword| {
             let keyword = keyword.to_lowercase();
             let season = match keyword.as_str() {
@@ -72,8 +72,18 @@ impl Metadata {
                 "fall" => Some("autumn"),
                 _ => ["summer", "autumn", "winter"].into_iter().find(|season| keyword.contains(season)),
             };
+            let place = PLACES.into_iter().find(|place| !place_known && keyword.split([' ', '-']).any(|word| word == *place));
             season.is_none_or(|season| mentioned(season) || (season == "autumn" && mentioned("fall")))
+                && place.is_none_or(mentioned)
+                && !names_descent(&keyword)
         });
+        self
+    }
+
+    /// Agencies count "cloud" and "clouds" as one keyword, so the later one only takes up space.
+    pub fn without_plurals(mut self) -> Self {
+        let mut seen = HashSet::new();
+        self.keywords.retain(|keyword| seen.insert(singular(&keyword.to_lowercase())));
         self
     }
 
@@ -99,6 +109,35 @@ impl Metadata {
             self.missing()
         }
     }
+}
+
+/// What the AI tends to guess from a mountain, a coast or a face.
+const PLACES: [&str; 28] = [
+    "alps", "dolomites", "pyrenees", "carpathians", "tatra", "tatras", "himalayas", "andes", "rockies", "mediterranean",
+    "adriatic", "aegean", "baltic", "atlantic", "pacific", "caribbean", "scandinavia", "scandinavian", "nordic", "tuscany",
+    "patagonia", "europe", "european", "asia", "asian", "africa", "african", "caucasian",
+];
+
+/// `black man`, `white women`. A black dress is only a color.
+fn names_descent(keyword: &str) -> bool {
+    let people = ["man", "men", "woman", "women", "male", "female", "person", "people", "girl", "boy", "ethnicity"];
+    keyword.split_once(' ').is_some_and(|(color, rest)| ["black", "white", "brown"].contains(&color) && people.contains(&rest))
+}
+
+fn singular(keyword: &str) -> String {
+    let (start, word) = keyword.rsplit_once(' ').map_or(("", keyword), |(start, word)| (start, word));
+    let one = match word {
+        "men" => "man".into(),
+        "women" => "woman".into(),
+        "children" => "child".into(),
+        // Not the same thing as glass and wood.
+        "glasses" | "woods" => word.into(),
+        _ if ["ss", "us", "is"].iter().any(|end| word.ends_with(end)) || word.len() < 4 => word.into(),
+        _ if word.ends_with("ies") => format!("{}y", &word[..word.len() - 3]),
+        _ if ["xes", "ches", "shes", "sses"].iter().any(|end| word.ends_with(end)) => word[..word.len() - 2].into(),
+        _ => word.strip_suffix('s').unwrap_or(word).to_string(),
+    };
+    format!("{start} {one}")
 }
 
 fn squash(text: &str) -> String {
@@ -194,10 +233,25 @@ mod tests {
     fn a_season_only_among_keywords_is_a_guess() {
         let kept = |description: &str| {
             let keywords = ["meadow", "Summer landscape", "spring", "hot spring", "fall"].map(String::from).to_vec();
-            Metadata { description: description.into(), keywords, ..Metadata::default() }.without_guessed_season().keywords
+            Metadata { description: description.into(), keywords, ..Metadata::default() }.without_guesses(false).keywords
         };
         assert_eq!(kept("Green grass by a waterfall."), ["meadow", "hot spring"]);
         assert_eq!(kept("Autumn grass."), ["meadow", "hot spring", "fall"]);
+    }
+
+    #[test]
+    fn a_place_or_descent_only_among_keywords_is_a_guess() {
+        let keywords = ["alpine meadow", "Alps", "european alps", "black man", "black shirt", "asian food"].map(String::from).to_vec();
+        let meta = Metadata { title: "Asian food on a table".into(), keywords, ..Metadata::default() };
+        assert_eq!(meta.clone().without_guesses(false).keywords, ["alpine meadow", "black shirt", "asian food"]);
+        assert_eq!(meta.without_guesses(true).keywords, ["alpine meadow", "Alps", "european alps", "black shirt", "asian food"]);
+    }
+
+    #[test]
+    fn a_plural_after_its_singular_is_dropped() {
+        let keywords = ["cloud", "man", "Clouds", "men", "berries", "berry", "glass", "glasses", "grass", "dark cloud", "bus", "box", "boxes"];
+        let meta = Metadata { keywords: keywords.map(String::from).to_vec(), ..Metadata::default() }.without_plurals();
+        assert_eq!(meta.keywords, ["cloud", "man", "berries", "glass", "glasses", "grass", "dark cloud", "bus", "box"]);
     }
 
     #[test]

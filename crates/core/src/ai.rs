@@ -169,10 +169,11 @@ pub async fn describe(
     let mut meta = Metadata { title: answer.title, description: answer.description, keywords: answer.keywords }
         .cleaned()
         .one_season()
+        .without_plurals()
         .shortened(room);
-    // The photographer may have named the season in any language.
+    // The photographer may have named the season or the place in any language.
     if note.trim().is_empty() {
-        meta = meta.without_guessed_season();
+        meta = meta.without_guesses(editorial.is_some_and(|editorial| !editorial.dateline.is_empty()));
     }
     let adobe = agency::adobe_number(&answer.adobe_category);
     let shutterstock = agency::shutterstock_known(&answer.shutterstock_categories, file.kind);
