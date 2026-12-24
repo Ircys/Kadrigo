@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - A warning when two files on the list look almost the same or have the same title, because agencies refuse such pairs. This also covers a photo or clip next to its retouched or trimmed version
 - Leave out: the cross on a card takes a file off the job without touching it on the disk. The app remembers it for the folder
