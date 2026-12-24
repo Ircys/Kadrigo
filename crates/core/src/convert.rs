@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 /// What the copy of a file is converted to, because agencies refuse the original format.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -148,14 +148,7 @@ fn clip(tools: &Tools, file: &MediaFile, fix: &Fix, target: &Path, work: &Path) 
     let mut ffmpeg = command(&tools.ffmpeg);
     ffmpeg.args(["-v", "error", "-nostdin", "-y", "-i"]).arg(whole(&file.path)?);
     let filter = match bright(tools, &file.path) {
-        Some(signal) => {
-            fs::write(work.join("sdr.cube"), lut(signal)).map_err(|e| format!("Could not convert the clip: {e}"))?;
-            // A name without a folder needs no escaping of the characters that filters treat in a special way.
-            ffmpeg.current_dir(work);
-            "scale=in_color_matrix=bt2020:in_range=limited,format=gbrp10,lut3d=sdr.cube,\
-             scale=out_color_matrix=bt709:out_range=limited,format=yuv420p,\
-             setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
-        }
+        Some(signal) => darken(&mut ffmpeg, signal, work)?,
         None => "format=yuv420p",
     };
     ffmpeg.args(["-map", "0:v:0", "-vf", filter, "-c:v", "libx264", "-preset", "fast", "-crf", "16"]);
@@ -178,14 +171,25 @@ fn clip(tools: &Tools, file: &MediaFile, fix: &Fix, target: &Path, work: &Path) 
     if same { Ok(()) } else { Err("The check after converting failed: some frames are missing.".into()) }
 }
 
+/// A filter that turns HDR into ordinary video. FFmpeg reads the table of colors from `work`, so the paths
+/// of its other files must be absolute.
+pub(crate) fn darken(ffmpeg: &mut Command, signal: Signal, work: &Path) -> Result<&'static str, String> {
+    fs::write(work.join("sdr.cube"), lut(signal)).map_err(|e| format!("Working folder: {e}"))?;
+    // A name without a folder needs no escaping of the characters that filters treat in a special way.
+    ffmpeg.current_dir(work);
+    Ok("scale=in_color_matrix=bt2020:in_range=limited,format=gbrp10,lut3d=sdr.cube,\
+        scale=out_color_matrix=bt709:out_range=limited,format=yuv420p,\
+        setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709")
+}
+
 /// The two ways in which HDR clips store brightness.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Signal {
+pub(crate) enum Signal {
     Hlg,
     Pq,
 }
 
-fn bright(tools: &Tools, path: &Path) -> Option<Signal> {
+pub(crate) fn bright(tools: &Tools, path: &Path) -> Option<Signal> {
     // Without an output file FFmpeg prints the clip details and exits with an error.
     let output = command(&tools.ffmpeg).args(["-hide_banner", "-nostdin", "-i"]).arg(path).output().ok()?;
     let text = String::from_utf8_lossy(&output.stderr);

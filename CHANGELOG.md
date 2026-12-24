@@ -3,7 +3,7 @@
 ## Unreleased
 
 - HEIC photos from iPhones and other phones open like any other file. Their copies are JPG in sRGB
-- Copies come out in formats that agencies take: TIFF files and photos in Adobe RGB or Display P3 become JPG in sRGB, and H.265 clips become H.264. HDR clips get ordinary brightness, and a clip at 29.9 or 24.95 frames per second gets a round number. A checkbox turns it off
+- Copies come out in formats that agencies take: TIFF files and photos in Adobe RGB or Display P3 become JPG in sRGB, and H.265 clips become H.264. HDR clips get ordinary brightness, also in the preview, and a clip at 29.9 or 24.95 frames per second gets a round number. A checkbox turns it off
 
 ## 0.7.1
 

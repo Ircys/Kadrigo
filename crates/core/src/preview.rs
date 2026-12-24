@@ -1,6 +1,6 @@
 //! Lightweight previews: a photo scaled down to 1024 px, a clip turned into frames.
 
-use crate::convert::{self, Fix};
+use crate::convert::{self, Fix, Signal};
 use crate::fill::Picture;
 use crate::fragments;
 use crate::meta::Metadata;
@@ -13,7 +13,7 @@ use serde::Serialize;
 use std::borrow::Cow;
 use std::fs;
 use std::io::BufRead;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const PHOTO_SIDE: u32 = 1024;
@@ -244,11 +244,12 @@ fn photo(tools: &Tools, path: &Path, orientation: u64, work: &Path) -> Result<Im
 
 fn video(tools: &Tools, path: &Path, duration: f64, work: &Path) -> Result<Images, String> {
     let count = if duration > 1.0 { FRAMES } else { 1 };
+    let hdr = convert::bright(tools, path);
     let mut frames = Vec::new();
     for i in 0..count {
         // Middles of equal parts, which avoids the very start and end of the clip.
         let at = duration * (f64::from(i) + 0.5) / f64::from(count);
-        if let Ok(jpeg) = frame(tools, path, at, FRAME_SIDE, work) {
+        if let Ok(jpeg) = frame(tools, path, hdr, at, FRAME_SIDE, work) {
             frames.push(Frame { at, jpeg });
         }
     }
@@ -258,11 +259,15 @@ fn video(tools: &Tools, path: &Path, duration: f64, work: &Path) -> Result<Image
 }
 
 /// One frame of a clip as a JPEG, with the longer side of up to `side` pixels.
-fn frame(tools: &Tools, path: &Path, at: f64, side: u32, work: &Path) -> Result<Vec<u8>, String> {
+fn frame(tools: &Tools, path: &Path, hdr: Option<Signal>, at: f64, side: u32, work: &Path) -> Result<Vec<u8>, String> {
     let mut ffmpeg = command(&tools.ffmpeg);
     // -ss before -i jumps straight there without decoding everything.
-    ffmpeg.args(["-v", "error", "-y", "-ss", &format!("{at:.3}"), "-i"]).arg(path);
-    render(ffmpeg, "", side, work)
+    ffmpeg.args(["-v", "error", "-y", "-ss", &format!("{at:.3}"), "-i"]).arg(absolute(path)?);
+    let colors = match hdr {
+        Some(signal) => format!("{},", convert::darken(&mut ffmpeg, signal, work)?),
+        None => String::new(),
+    };
+    render(ffmpeg, &colors, side, work)
 }
 
 /// A small copy of a clip for the trim window: every format plays there, and with many
@@ -310,6 +315,7 @@ pub fn details(tools: &Tools, file: &MediaFile, work: &Path) -> Result<(f64, Vec
     };
     fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
     let source = unpacked(tools, &file.path, work)?;
+    let hdr = if file.kind == Kind::Video { convert::bright(tools, &file.path) } else { None };
     let one = |index: u32, count: u32| -> Result<Frame, String> {
         let work = work.join(index.to_string());
         fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
@@ -320,7 +326,7 @@ pub fn details(tools: &Tools, file: &MediaFile, work: &Path) -> Result<(f64, Vec
         }
         // From the very first frame almost to the very last one.
         let at = (duration - 0.2).max(0.0) * f64::from(index) / f64::from(count - 1);
-        Ok(Frame { at, jpeg: frame(tools, &file.path, at, DETAIL_SIDE, &work)? })
+        Ok(Frame { at, jpeg: frame(tools, &file.path, hdr, at, DETAIL_SIDE, &work)? })
     };
     let count = if file.kind == Kind::Photo { 4 } else { ((duration / 2.0).ceil() as u32 + 1).clamp(2, DETAIL_FRAMES) };
     // Four at a time: jumping around a 4K clip is slow, but every FFmpeg needs a lot of memory.
@@ -346,8 +352,12 @@ fn thumbnail(tools: &Tools, jpeg: &[u8], work: &Path) -> Result<Vec<u8>, String>
 }
 
 /// `before` holds filters to run before scaling, each followed by a comma.
-fn render(mut ffmpeg: std::process::Command, before: &str, side: u32, work: &Path) -> Result<Vec<u8>, String> {
-    let out = work.join("out.jpg");
+fn absolute(path: &Path) -> Result<PathBuf, String> {
+    std::path::absolute(path).map_err(|_| unreadable())
+}
+
+fn render(mut ffmpeg: Command, before: &str, side: u32, work: &Path) -> Result<Vec<u8>, String> {
+    let out = absolute(work)?.join("out.jpg");
     let _ = fs::remove_file(&out);
     // map_metadata -1: no GPS or camera data reaches the AI.
     ffmpeg
