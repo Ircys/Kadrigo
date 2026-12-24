@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The window opens in the size and place where you left it
 - Fixed: "To check" did not change right after the formats of copies were switched on or off
 
 ## 0.8.0
