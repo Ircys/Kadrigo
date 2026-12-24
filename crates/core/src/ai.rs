@@ -54,6 +54,9 @@ struct Answer {
     shutterstock_categories: Vec<String>,
     /// Visible brand names, logos and similar, empty when there are none.
     brands: Vec<String>,
+    /// True when somebody in the picture could be recognized, by a visible face, also from the side or partly covered.
+    /// False for silhouettes, people seen only from behind, tiny figures far away, hands, statues and drawings.
+    person: bool,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -70,6 +73,8 @@ pub struct Described {
     pub shutterstock: Vec<String>,
     /// What could stop the file from being sold as commercial.
     pub brands: Vec<String>,
+    /// Somebody can be recognized, so commercial use needs a model release.
+    pub person: bool,
     /// Price of the request in dollars.
     pub cost: f64,
 }
@@ -191,7 +196,7 @@ pub async fn describe(
         }
     }
     let brands = answer.brands.iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).take(5).collect();
-    Ok(Described { meta, adobe, shutterstock, brands, cost })
+    Ok(Described { meta, adobe, shutterstock, brands, person: answer.person, cost })
 }
 
 /// Asks for a shorter version of one long sentence, without sending the pictures again.
@@ -287,7 +292,7 @@ pub fn sample(file: &MediaFile) -> Described {
         description: format!("TEST description of the {kind} {name}, written without AI. Do not upload."),
         keywords: ["test", "sample", kind, "trial", "2026"].map(String::from).to_vec(),
     };
-    Described { meta: meta.cleaned(), adobe: None, shutterstock: vec![], brands: vec![], cost: 0.0 }
+    Described { meta: meta.cleaned(), adobe: None, shutterstock: vec![], brands: vec![], person: false, cost: 0.0 }
 }
 
 #[cfg(test)]
@@ -320,7 +325,7 @@ mod tests {
         api.push_message(Message::mock(
             r#"{"title":"Calm sea at sunset","description":"Waves roll in.","keywords":["sea","Sea","sunset"],
                 "adobe_category":"Landscapes","shutterstock_categories":["nature","Parks/Outdoor"],
-                "brands":[" SEKONIC logo on the meter ",""]}"#,
+                "brands":[" SEKONIC logo on the meter ",""],"person":true}"#,
         ));
         let (file, preview) = clip();
         let got = describe(&api.client(), Quality::Fast, &file, &preview, "Bałtyk", None).await.unwrap();
@@ -328,6 +333,7 @@ mod tests {
         assert_eq!(got.meta.keywords, ["sea", "sunset"]);
         assert_eq!((got.adobe, got.shutterstock), (Some(11), vec!["Nature".to_string()]));
         assert_eq!(got.brands, ["SEKONIC logo on the meter"]);
+        assert!(got.person);
     }
 
     #[test]
@@ -352,7 +358,7 @@ mod tests {
         let api = MockHttpClient::new();
         let long = "People walk past market stalls. ".repeat(6);
         api.push_message(Message::mock(format!(
-            r#"{{"title":"Market","description":"{long}","keywords":["market"],"adobe_category":"","shutterstock_categories":[],"brands":[]}}"#
+            r#"{{"title":"Market","description":"{long}","keywords":["market"],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}}"#
         )));
         let got = describe(&api.client(), Quality::Fast, &file, &preview, "", Some(&editorial)).await.unwrap();
         let whole = format!("{}{}", editorial.dateline, got.meta.description);
@@ -364,7 +370,7 @@ mod tests {
         let api = MockHttpClient::new();
         let long = format!("An old man sits by the river {}and smiles.", "with a long gray beard ".repeat(9));
         let answer = format!(
-            r#"{{"title":"Old man","description":"{long}","keywords":["man"],"adobe_category":"","shutterstock_categories":[],"brands":[]}}"#
+            r#"{{"title":"Old man","description":"{long}","keywords":["man"],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}}"#
         );
         let (file, preview) = clip();
         api.push_message(Message::mock(answer.clone()));
@@ -399,7 +405,7 @@ mod tests {
     #[tokio::test]
     async fn incomplete_answer_is_an_error_for_one_file() {
         let api = MockHttpClient::new();
-        api.push_message(Message::mock(r#"{"title":"","description":"x","keywords":[],"adobe_category":"","shutterstock_categories":[],"brands":[]}"#));
+        api.push_message(Message::mock(r#"{"title":"","description":"x","keywords":[],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}"#));
         let (file, preview) = clip();
         let error = describe(&api.client(), Quality::Fast, &file, &preview, "", None).await.unwrap_err();
         assert!(!error.fatal);

@@ -19,6 +19,8 @@ export type Item = Omit<ScanItem, "past"> & {
   place?: Place;
   /** Logos and texts noticed by the AI. */
   brands?: string[];
+  /** Somebody can be recognized. */
+  person?: boolean;
   /** Set after a closer look for brands. */
   check?: Check | null;
   /** Name of the file this one was made from. */
@@ -47,15 +49,16 @@ export function toEntry(item: Item, shared: Shared): Entry {
   const draft = item.draft ?? BLANK;
   const license = licenseOf(item, shared);
   const place = license === "editorial" ? placeOf(item, shared) : NOWHERE;
-  return { ...draft, keywords: parseKeywords(draft.keywords), license, brands: item.brands ?? [], check: item.check ?? null, origin: item.origin ?? "", dateline: prefixOf(item, shared), ...place };
+  return { ...draft, keywords: parseKeywords(draft.keywords), license, brands: item.brands ?? [], person: item.person ?? false, check: item.check ?? null, origin: item.origin ?? "", dateline: prefixOf(item, shared), ...place };
 }
 
 /** Puts the texts from an earlier session back. */
-export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place" | "brands" | "check" | "origin"> {
+export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place" | "brands" | "person" | "check" | "origin"> {
   const draft = toDraft(past);
   return {
     draft: isBlank(draft) ? undefined : draft,
     brands: past.brands,
+    person: past.person,
     check: past.check,
     origin: past.origin,
     license: past.license,
@@ -104,6 +107,8 @@ export const isBlank = (draft: Draft) => missing(draft).length === 3;
 /** Brands matter only in commercial files. */
 export const brandsOf = (item: Item, shared: Shared) =>
   licenseOf(item, shared) === "commercial" ? (item.brands ?? []) : [];
+/** Nor does an editorial file need a release from the people in it. */
+export const releaseOf = (item: Item, shared: Shared) => licenseOf(item, shared) === "commercial" && !!item.person;
 /** Why the file cannot be saved yet, or an empty text. */
 export function problemOf(item: Item, shared: Shared) {
   const draft = item.draft ?? BLANK;
@@ -141,7 +146,7 @@ export function viewsOf(item: Item, shared: Shared, convert: boolean, warning?: 
   return [
     "All",
     ...(described || !item.info ? [] : ["Not described" as const]),
-    ...(item.error || problem || warning || limits.length || brandsOf(item, shared).length ? ["To check" as const] : []),
+    ...(item.error || problem || warning || limits.length || brandsOf(item, shared).length || releaseOf(item, shared) ? ["To check" as const] : []),
     ...(described && !problem && item.status !== "saved" ? ["Ready to save" as const] : []),
     ...(item.status === "saved" ? ["Saved" as const] : []),
   ];

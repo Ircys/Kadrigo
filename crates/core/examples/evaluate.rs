@@ -47,6 +47,6 @@ async fn one(client: &anthropic::Client, quality: Quality, task: &str, path: &Pa
     println!("title ({}): {}", got.meta.title.chars().count(), got.meta.title);
     println!("description ({}): {}", got.meta.description.chars().count(), got.meta.description);
     println!("keywords ({}): {}", got.meta.keywords.len(), got.meta.keywords.join(", "));
-    println!("categories: {:?} {:?}\nbrands: {:?}\n${:.4}", got.adobe, got.shutterstock, got.brands, got.cost);
+    println!("categories: {:?} {:?}\nbrands: {:?}, person: {}\n${:.4}", got.adobe, got.shutterstock, got.brands, got.person, got.cost);
     Ok(got.cost)
 }

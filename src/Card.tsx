@@ -1,7 +1,7 @@
 import { memo } from "react";
 import type { Categories, Saving } from "./api";
 import { Icon } from "./Icons";
-import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefixOf, problemOf, type Draft, type Item, type Shared, type Status } from "./item";
+import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefixOf, problemOf, releaseOf, type Draft, type Item, type Shared, type Status } from "./item";
 import { NOWHERE, type License, type Place } from "./license";
 import { details, parseKeywords, shortClock, size } from "./text";
 
@@ -25,6 +25,7 @@ type Props = {
   onEdit: (id: number, draft: Draft) => void;
   onSet: (id: number, change: Pick<Item, "license" | "place">) => void;
   onHideBrands: (id: number) => void;
+  onHidePerson: (id: number) => void;
   onDescribe: (id: number) => void;
   onView: (id: number) => void;
   onTrim: (id: number, part?: [number, number]) => void;
@@ -37,7 +38,7 @@ type Props = {
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, saving, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, warning, onCopy }: Props) {
+export const Card = memo(function Card({ item, shared, saving, categories, hasKey, busy, onEdit, onSet, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, warning, onCopy }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -107,6 +108,12 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
           <div className="brands">
             <p>Check before selling as commercial: {brands.join("; ")}</p>
             <button className="link" onClick={() => onHideBrands(item.id)}>Hide</button>
+          </div>
+        )}
+        {releaseOf(item, shared) && (
+          <div className="brands">
+            <p>Shows a recognizable person. A commercial file needs a signed model release</p>
+            <button className="link" onClick={() => onHidePerson(item.id)}>Hide</button>
           </div>
         )}
         {!editorial && item.check && !brands.length && <p className="hint">No brands found</p>}

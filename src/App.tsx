@@ -7,7 +7,7 @@ import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
 import { Guide } from "./Guide";
 import { History } from "./History";
-import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, repeats, restore, toDraft, toEntry, VIEWS, viewsOf, type Draft, type Item, type View } from "./item";
+import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, releaseOf, repeats, restore, toDraft, toEntry, VIEWS, viewsOf, type Draft, type Item, type View } from "./item";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
 import { forgetFolder, leftOut, recentFolders, rememberFolder, rememberLeftOut } from "./recent";
@@ -242,7 +242,7 @@ export function App() {
     let limited = false;
     // Files on their way to the AI count too, because their price is known only after the answer.
     let underway = 0;
-    const branded: number[] = [];
+    const risky: number[] = [];
     let fatal = "";
     const byId = new Map(items.map((item) => [item.id, item]));
     await run("Describing", ids, 4, async (id) => {
@@ -265,9 +265,10 @@ export function App() {
         done += 1;
         // A closer look is worth more than what the AI noticed in passing.
         const known = byId.get(id)!;
-        const item = known.check ? known : { ...known, brands: result.brands };
-        if (brandsOf(item, shared).length) branded.push(id);
-        update(id, { status: "described", brands: item.brands, draft: toDraft({ ...result.meta, adobe: result.adobe, shutterstock: result.shutterstock }) });
+        const { person } = result;
+        const item = { ...known, brands: known.check ? known.brands : result.brands, person };
+        if (brandsOf(item, shared).length || releaseOf(item, shared)) risky.push(id);
+        update(id, { status: "described", brands: item.brands, person, draft: toDraft({ ...result.meta, adobe: result.adobe, shutterstock: result.shutterstock }) });
       } catch (e) {
         const error = e as AiError;
         failed += 1;
@@ -284,9 +285,9 @@ export function App() {
     else if (limited) setMessage({ text: `${done ? `${files(done)} described. The rest` : "This"} would go over your limit of $${limit()} a month.`, error: true, limit: true });
     else if (failed) setMessage({ text: `Could not describe ${files(failed)}.`, error: true });
     else if (stop.current) setMessage({ text: "Stopped." });
-    else if (branded.length) {
-      const text = `${files(ids.length)} described, ${branded.length} with a visible brand or text.`;
-      setMessage({ text, show: ids.find((id) => branded.includes(id)) });
+    else if (risky.length) {
+      const text = `${files(ids.length)} described, ${risky.length} with a brand, a text or a person.`;
+      setMessage({ text, show: ids.find((id) => risky.includes(id)) });
     } else setMessage({ text: `${files(ids.length)} described. Check the text, then save.` });
   }
 
@@ -389,6 +390,7 @@ export function App() {
     );
   }, []);
   const hideBrands = useCallback((id: number) => update(id, { brands: [], check: null }), [update]);
+  const hidePerson = useCallback((id: number) => update(id, { person: false }), [update]);
   function setAll(change: { license?: License; place?: Partial<Place> }) {
     if (change.license) setLicense(change.license);
     if (change.place) setPlace({ ...place, ...change.place });
@@ -419,8 +421,8 @@ export function App() {
   describeOne.current = describe;
   const copyTexts = useCallback((id: number) => {
     setItems((all) => {
-      const from = all.find((i) => i.name === all.find((item) => item.id === id)?.origin)?.draft;
-      return from ? all.map((i) => (i.id === id ? { ...i, draft: { ...from }, status: "described" } : i)) : all;
+      const from = all.find((i) => i.name === all.find((item) => item.id === id)?.origin);
+      return from?.draft ? all.map((i) => (i.id === id ? { ...i, draft: { ...from.draft! }, person: from.person, status: "described" } : i)) : all;
     });
     setMessage({ text: "Copied. Check that the text still fits.", show: id });
   }, []);
@@ -577,7 +579,7 @@ export function App() {
 
         <section className="list">
           {items.filter((item) => !view || view.ids.has(item.id)).map((item) => (
-            <Card key={item.id} item={item} shared={shared} saving={saving} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={warnings.get(item.id) ?? ""} />
+            <Card key={item.id} item={item} shared={shared} saving={saving} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={warnings.get(item.id) ?? ""} />
           ))}
         </section>
       </main>
