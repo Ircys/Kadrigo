@@ -86,7 +86,7 @@ Nothing, if you write the texts yourself. With AI, Anthropic gets a photo scaled
 clip, with GPS and camera data removed. **Check for brands** sends more and larger pictures, only for the file you
 click. Your API key is stored in Windows Credential Manager.
 
-You pay Anthropic for the AI directly. Expect around $0.30 per 1,000 photos in Fast mode and $5 in Precise, which writes
+You pay Anthropic for the AI directly. Expect around $0.30 per 1,000 photos in Fast mode and $6 in Precise, which writes
 noticeably better. **Check for brands** costs up to about $0.12 per clip in Precise and under $0.01 in Fast. The app adds up
 what you spend each month, and you can set a limit it will not go over.
 

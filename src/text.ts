@@ -43,7 +43,7 @@ const COST: Record<Quality, Record<Kind, number>> = {
 /** How many files the AI describes at the same time. */
 export const AT_ONCE = 4;
 /** How much less one file costs in a bigger batch, where the instructions are paid for once. */
-const SAVED: Record<Quality, number> = { fast: 0.0001, precise: 0.003 };
+const SAVED: Record<Quality, number> = { fast: 0.0001, precise: 0.002 };
 
 export const estimate = (kinds: Kind[], quality: Quality) =>
   kinds.reduce((sum, kind) => sum + COST[quality][kind] - (kinds.length > AT_ONCE ? SAVED[quality] : 0), 0);
