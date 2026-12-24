@@ -10,7 +10,7 @@ use crate::tools::{Tools, command, run, run_with_warnings};
 use crate::write::rename;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use moxcms::ColorProfile;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fs;
 use std::io::BufRead;
@@ -22,7 +22,7 @@ const FRAME_SIDE: u32 = 768;
 const THUMB_SIDE: u32 = 360;
 const FRAMES: u32 = 6;
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Info {
     pub width: u64,
     pub height: u64,

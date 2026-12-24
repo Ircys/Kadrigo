@@ -8,7 +8,7 @@ export const LIMITS = { title: 70, description: 200, keywords: 49 };
 
 export type Status = "loading" | "ready" | "describing" | "described" | "saving" | "saved" | "error";
 export type Draft = { title: string; description: string; keywords: string } & Picked;
-export type Item = Omit<ScanItem, "past"> & {
+export type Item = Omit<ScanItem, "past" | "seen"> & {
   status: Status;
   info?: Info;
   thumb?: string;

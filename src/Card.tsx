@@ -158,6 +158,7 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
             </Field>
             <CategoryPicker
               draft={draft}
+              others={shared.agencies.some((agency) => agency !== "adobe" && agency !== "shutterstock")}
               adobe={shared.agencies.includes("adobe") ? categories.adobe : []}
               shutterstock={shared.agencies.includes("shutterstock") ? categories[item.kind] : []}
               onEdit={edit}
@@ -217,9 +218,9 @@ function Field(props: { label: string; used: number; max: number; few?: string; 
 }
 
 /** Empty lists belong to agencies that were not chosen. */
-type PickerProps = { draft: Draft; adobe: string[]; shutterstock: string[]; onEdit: (change: Partial<Draft>) => void };
+type PickerProps = { others: boolean; draft: Draft; adobe: string[]; shutterstock: string[]; onEdit: (change: Partial<Draft>) => void };
 
-function CategoryPicker({ draft, adobe, shutterstock, onEdit }: PickerProps) {
+function CategoryPicker({ others, draft, adobe, shutterstock, onEdit }: PickerProps) {
   const [first = "", second = ""] = draft.shutterstock;
   const pick = (names: string[]) => onEdit({ shutterstock: [...new Set(names.filter(Boolean))] });
   const options = shutterstock.map((name) => <option key={name}>{name}</option>);
@@ -250,6 +251,7 @@ function CategoryPicker({ draft, adobe, shutterstock, onEdit }: PickerProps) {
           </select>
         </>
       )}
+      {others && <p className="hint">Only Adobe Stock and Shutterstock take categories from their CSV files</p>}
     </div>
   );
 }

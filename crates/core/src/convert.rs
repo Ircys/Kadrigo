@@ -6,14 +6,14 @@ use crate::scan::{Kind, MediaFile, is_heic};
 use crate::tools::{Tools, command, run, spawn};
 use crate::trim;
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// What the copy of a file is converted to, because agencies refuse the original format.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fix {
     /// For the user, such as `JPG in sRGB`.
     pub label: String,

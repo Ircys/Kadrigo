@@ -13,6 +13,7 @@ pub mod fill;
 pub mod focus;
 pub mod fragments;
 pub mod history;
+pub mod kept;
 pub mod meta;
 pub mod moving;
 pub mod preview;

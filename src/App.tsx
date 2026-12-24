@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { version } from "../package.json";
 import { AgenciesDialog } from "./AgenciesDialog";
 import { agenciesOf, chosenAgencies, namesOf, rememberAgencies, type AgencyId } from "./agencies";
-import { api, pool, type AiError, type Categories, type Changes, type Kind, type Quality, type Saving, type ScanItem } from "./api";
+import { api, pool, type AiError, type Categories, type Changes, type Kind, type Quality, type Saving, type ScanItem, type Seen } from "./api";
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
@@ -82,6 +82,7 @@ export function App() {
   const foldersNow = useRef(folders);
   /** The folder on the screen, once its files are known. Before that there is nothing to keep. */
   const [opened, setOpened] = useState("");
+  const positions = useRef(new Map<string, { name?: string; scroll: number }>());
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
@@ -109,8 +110,10 @@ export function App() {
   }, []);
 
   async function compare(id: number, thumb: string) {
+    const here = looks.current;
     const look = await lookOf(thumb).catch(() => null);
-    if (!look) return;
+    // Another folder may be open by now.
+    if (!look || here !== looks.current) return;
     const same = [...looks.current].filter(([, other]) => alike(look, other)).map(([other]) => other);
     looks.current.set(id, look);
     if (same.length) setAlikes((all) => ({ ...all, ...Object.fromEntries(same.map((other) => [other, [...(all[other] ?? []), id]])), [id]: same }));
@@ -193,7 +196,8 @@ export function App() {
     const to = folder.output || besides(from);
     const kept = { ...shared, license: folder.license, place: folder.place };
     known.current.clear();
-    looks.current.clear();
+    looks.current = new Map();
+    const before = positions.current.get(from);
     setAlikes({});
     setView(null);
     setSelected(null);
@@ -201,40 +205,56 @@ export function App() {
     setItems([]);
     setOthers({});
     setMessage(null);
-    setWork({ label: "Looking for files", done: 0, total: 0 });
     try {
       const found = await api.scan(from, to);
       keepFolder(folder);
-      setOthers(await api.others(from, to));
-      const past = new Map(found.map((item) => [item.id, item.past]));
-      setItems(found.map((item) => ({ ...item, status: "loading", out: folder.out.includes(item.name), note: folder.notes[item.name] })));
+      const here = looks.current;
+      api.others(from, to).then((others) => here === looks.current && setOthers(others), () => {});
       if (found.length === 0) {
         setWork(null);
         setMessage({ text: "No JPG, HEIC, TIFF, MP4 or MOV files in this folder.", error: true });
         return;
       }
       const written: number[] = [];
-      await run("Preparing previews", found.map((f) => f.id), 2, async (id) => {
-        try {
-          const seen = await api.preview(id);
-          await compare(id, seen.thumb);
-          const before = past.get(id);
-          const texts = before ? null : seen.info.texts;
-          if (!before && !texts) return update(id, { ...seen, status: "ready" });
-          if (texts) written.push(id);
-          const item: Partial<Item> = before
-            ? { ...seen, ...restore(before), status: before.saved ? "saved" : "described" }
-            : { ...seen, draft: toDraft({ ...texts!, adobe: null, shutterstock: [] }), status: "described" };
-          if (!item.draft) item.status = "ready";
-          known.current.set(id, JSON.stringify(toEntry(item as Item, kept)));
-          update(id, item);
-        } catch (e) {
-          update(id, { status: "error", error: String(e) });
-        }
+      /** A file with its preview and the texts it already has. */
+      const complete = (file: ScanItem, seen: Seen): Partial<Item> => {
+        const { past } = file;
+        const texts = past ? null : seen.info.texts;
+        if (!past && !texts) return { ...seen, status: "ready" };
+        if (texts) written.push(file.id);
+        const item: Partial<Item> = past
+          ? { ...seen, ...restore(past), status: past.saved ? "saved" : "described" }
+          : { ...seen, draft: toDraft({ ...texts!, adobe: null, shutterstock: [] }), status: "described" };
+        if (!item.draft) item.status = "ready";
+        known.current.set(file.id, JSON.stringify(toEntry(item as Item, kept)));
+        return item;
+      };
+      const list = found.map((file): Item => {
+        const { past: _, seen, ...rest } = file;
+        return { ...rest, status: "loading", out: folder.out.includes(file.name), note: folder.notes[file.name], ...(seen && complete(file, seen)) };
       });
+      setItems(list);
+      const last = before && list.find((item) => item.name === before.name);
+      if (last) select(last.id);
+      if (before) requestAnimationFrame(() => grid.current?.scrollTo(0, before.scroll));
+      const fresh = found.filter((file) => !file.seen);
+      const compared = pool(list.filter((item) => item.thumb), 4, (item) => compare(item.id, item.thumb!), () => here !== looks.current);
+      if (fresh.length) {
+        const byId = new Map(fresh.map((file) => [file.id, file]));
+        await run("Preparing previews", [...byId.keys()], 2, async (id) => {
+          try {
+            const seen = await api.preview(id);
+            await compare(id, seen.thumb);
+            update(id, complete(byId.get(id)!, seen));
+          } catch (e) {
+            update(id, { status: "error", error: String(e) });
+          }
+        });
+      } else setWork(null);
+      void compared;
       if (written.length) setMessage({ text: `${files(written.length)} already had texts inside.`, show: Math.min(...written) });
       // Files skipped by Stop come back after Reload.
-      if (stop.current) {
+      if (fresh.length && stop.current) {
         setItems((all) => all.filter((item) => item.status !== "loading"));
         setMessage({ text: "Stopped. Files without a preview are not on the list." });
       }
@@ -282,9 +302,12 @@ export function App() {
   }, []);
 
   async function openSource(picked: string) {
-    keepAll();
-    setOpened("");
     setInHistory(false);
+    setWork({ label: "Looking for files", done: 0, total: 0 });
+    leave();
+    // The folder reads these texts back, so they have to be there first.
+    await keepAll();
+    setOpened("");
     const folder = { ...folderOf(picked), shown: true };
     setSource(picked);
     setOutput(folder.output || besides(picked));
@@ -296,6 +319,7 @@ export function App() {
   }
 
   function goHome() {
+    leave();
     keepAll();
     setOpened("");
     setInHistory(false);
@@ -313,6 +337,12 @@ export function App() {
   function removeFolder(folder: Folder) {
     if (folder.path === source) goHome();
     keepFolder({ ...folderOf(folder.path), shown: false });
+  }
+
+  /** Remembers where the user was, for the way back. */
+  function leave() {
+    const name = tab === "file" ? items.find((i) => i.id === selected)?.name : undefined;
+    if (opened) positions.current.set(opened, { name, scroll: grid.current?.scrollTop ?? 0 });
   }
 
   function closeGuide() {

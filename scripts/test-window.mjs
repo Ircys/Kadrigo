@@ -2,7 +2,7 @@
 // The app has to run with --remote-debugging-port=9222, see .github/workflows/windows.yml.
 // node scripts/test-window.mjs <folder with test files> <folder for screenshots>
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { chromium } from "playwright-core";
 
 const [folder, pictures] = process.argv.slice(2);
@@ -40,6 +40,13 @@ async function says(name) {
   return card.innerText();
 }
 const text = (what) => page.getByText(what).first().waitFor();
+/** Names of the previews on disk, with the time when each was made. */
+function keptPreviews() {
+  const kept = `${process.env.LOCALAPPDATA}/io.github.ircys.kadrigo/kept`;
+  const list = readdirSync(kept).map((name) => [name, statSync(`${kept}/${name}`).mtimeMs]);
+  assert(list.length > 0, "no previews on disk");
+  return list;
+}
 let count = 0;
 const shot = (name) => page.screenshot({ path: `${pictures}/${++count}-${name}.png` });
 const idle = () => page.waitForFunction(() => document.querySelector(".paper") && !document.querySelector(".paper.busy, .note"));
@@ -229,9 +236,11 @@ try {
   await button("Add to all").waitFor();
   await fill("photo.jpg", "Kept without saving", "A red box on a gray wall.", "box, wall");
   await page.waitForTimeout(1500);
+  const before = keptPreviews();
   await page.reload();
   await button(folder).click();
   assert.equal(await (await pick("photo.jpg")).getByLabel("Title").inputValue(), "Kept without saving");
+  assert.deepEqual(keptPreviews(), before, "previews were made again");
   await shot("folders");
   await button("Settings").click();
   await shot("settings");

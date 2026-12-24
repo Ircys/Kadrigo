@@ -42,7 +42,8 @@ Shooting editorial? Set the city, country and date once and they go in front of 
 `KRAKOW, POLAND – DECEMBER 23, 2026:`.
 
 Folders stay in the side bar until you remove them. Your texts and notes are kept as you work, so closing the app or a power
-cut does not take them away, even before you save the copies.
+cut does not take them away, even before you save the copies. Previews
+stay on your disk too, so a folder opens at once the next time.
 
 Everything you describe is also kept in History, where you can search it and copy it by hand if an upload form ignores the
 metadata.

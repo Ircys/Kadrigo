@@ -7,6 +7,7 @@
 - The title bar of the window is dark too
 - Folders stay in the side bar until you remove them, each with the number of files that are not saved yet
 - Notes for the AI, the license, the place and the choice of files left out come back with the folder, also after a power cut
+- A folder opened before shows up at once, because its previews stay on disk. They take up to 2 GB, and the ones not used for the longest time go first
 - Settings, with the options for copies, the key and the language. For now there is only English
 - Fixed: during a long run of the AI new texts could wait for its end before they were kept
 
