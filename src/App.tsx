@@ -7,6 +7,7 @@ import { api, pool, type AiError, type Categories, type Changes, type Kind, type
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
+import { FeedbackDialog } from "./FeedbackDialog";
 import { fresh, keep, readFolders, type Folder } from "./folders";
 import { Guide } from "./Guide";
 import { History } from "./History";
@@ -14,6 +15,7 @@ import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, relea
 import { Icon, Logo, type IconName } from "./Icons";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
+import { reportOf } from "./report";
 import { RetouchEditor } from "./RetouchEditor";
 import { SettingsDialog } from "./SettingsDialog";
 import { alike, lookOf } from "./similar";
@@ -90,6 +92,12 @@ export function App() {
   const [opened, setOpened] = useState("");
   const positions = useRef(new Map<string, { name?: string; scroll: number }>());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  /** Everything that went wrong since the app was opened, for a bug report. */
+  const errors = useRef<string[]>([]);
+  useEffect(() => {
+    if (message?.error) errors.current.push(message.text);
+  }, [message]);
 
   useEffect(() => {
     chooseAi(chosen);
@@ -350,6 +358,8 @@ export function App() {
     const name = tab === "file" ? items.find((i) => i.id === selected)?.name : undefined;
     if (opened) positions.current.set(opened, { name, scroll: grid.current?.scrollTop ?? 0 });
   }
+
+  const openPage = (page: Parameters<typeof api.openPage>[0]) => api.openPage(page).catch((e) => setMessage({ text: String(e), error: true }));
 
   function closeGuide() {
     localStorage.setItem("guide", "seen");
@@ -782,7 +792,12 @@ export function App() {
   return (
     <div className="shell">
       <aside className="side">
-        <h1><Logo /> <span>Kadrigo</span></h1>
+        <header>
+          <h1><Logo /> <span>Kadrigo</span></h1>
+          <button className="donate" aria-label="Donate" title="Kadrigo is free. If it helps you, you can support it." onClick={() => openPage("donate")}>
+            <Icon name="heart" /> <span>Donate</span>
+          </button>
+        </header>
         <nav aria-label="Main">
           <NavButton icon="home" label="Home" current={!source && !inHistory} disabled={!!work} onClick={goHome} />
           <NavButton icon="history" label="History" current={inHistory} onClick={() => (flush(), setInHistory(true))} />
@@ -807,6 +822,7 @@ export function App() {
           <NavButton icon="agency" label="Agencies" disabled={!!work} onClick={() => setAgenciesOpen(true)} />
           {!ready && <NavButton icon="key" label="Set up AI" onClick={() => setKeyOpen(true)} />}
           <NavButton icon="guide" label="Guide" onClick={() => setGuideOpen(true)} />
+          <NavButton icon="talk" label="Feedback" onClick={() => setFeedbackOpen(true)} />
           <NavButton icon="settings" label="Settings" onClick={() => setSettingsOpen(true)} />
           <span className="hint version">{version} beta</span>
         </nav>
@@ -863,7 +879,7 @@ export function App() {
                       <span className="upload">
                         Upload to{" "}
                         {agenciesOf(agencies).map((agency) => (
-                          <button key={agency.id} className="link" onClick={() => api.openPage({ upload: agency.id })}>{namesOf([agency])}</button>
+                          <button key={agency.id} className="link" onClick={() => openPage({ upload: agency.id })}>{namesOf([agency])}</button>
                         ))}
                       </span>
                     )}
@@ -934,6 +950,17 @@ export function App() {
           onKey={() => setKeyOpen(true)}
           onAgencies={() => setAgenciesOpen(true)}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+      {feedbackOpen && (
+        <FeedbackDialog
+          details={reportOf(
+            [`Kadrigo ${version} beta`, `AI: ${ready ? NAMES[maker].name + (maker === "local" ? ` (${chosen.model})` : "") : "not set up"}`, `Agencies: ${namesOf(agenciesOf(agencies)) || "none"}`],
+            items,
+            errors.current,
+            [source, output],
+          )}
+          onClose={() => setFeedbackOpen(false)}
         />
       )}
       {guideOpen && <Guide onClose={closeGuide} />}

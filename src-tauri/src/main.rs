@@ -749,11 +749,16 @@ enum Page {
     Upload(Agency),
     /// Where the agency describes its rules.
     Rules(Agency),
+    Donate,
+    /// Where testers say how it went.
+    Feedback,
 }
 
 #[tauri::command]
 fn open_page(app: tauri::AppHandle, page: Page) -> Result<(), String> {
     let address = match page {
+        Page::Donate => "https://github.com/sponsors/Ircys",
+        Page::Feedback => "https://github.com/Ircys/Kadrigo/issues/new/choose",
         Page::Keys(maker) => match maker {
             Maker::Claude => "https://platform.claude.com/settings/keys",
             Maker::Gemini => "https://aistudio.google.com/apikey",
@@ -832,12 +837,12 @@ fn main() {
                 batch: Mutex::default(),
                 retouched: Mutex::default(),
                 marked: Mutex::default(),
+                plain: Mutex::default(),
                 stop: AtomicBool::new(false),
                 next_id: AtomicU64::new(1),
             });
             Ok(())
         })
-                plain: Mutex::default(),
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, set_uploaded, write_csv, history, delete_past, folders, keep_folder,
