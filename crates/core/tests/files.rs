@@ -189,11 +189,11 @@ fn previews_are_small_rotated_and_private() {
     assert!(!text.contains("GPS"), "{text}");
 }
 
-/// An iPhone saves a photo and a short clip under the same name.
+/// Converting takes a working folder, which used to be named only after the file, without its type.
 #[test]
 fn photo_and_clip_with_one_name_are_converted_at_once() {
     let pair = Setup::new(
-        "IMG_1.MOV",
+        "IMG_1.MP4",
         &["testsrc2=s=640x480:r=30:d=1,format=yuv420p10le", "-c:v", "libx265", "-tag:v", "hvc1", "-x265-params",
           "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc"],
         &[],
@@ -212,7 +212,7 @@ fn photo_and_clip_with_one_name_are_converted_at_once() {
     });
     let mut names: Vec<_> = fs::read_dir(pair.output()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
     names.sort();
-    assert_eq!(names, ["IMG_1.MOV", "IMG_1.jpg"]);
+    assert_eq!(names, ["IMG_1.MP4", "IMG_1.jpg"]);
 }
 
 #[test]

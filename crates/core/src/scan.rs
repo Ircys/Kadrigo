@@ -90,6 +90,13 @@ const OTHER: &[&str] = &[
     "avi", "mkv", "webm", "m4v", "mts", "m2ts", "mpg", "mpeg", "wmv", "3gp", "braw", "r3d", "insv",
 ];
 
+/// The moving part of a Live Photo from an iPhone: `IMG_1.MOV` next to `IMG_1.HEIC`. It lasts up to 3 seconds and
+/// agencies take clips from 5, so a proper clip in 4K is always bigger.
+fn is_live(path: &Path, size: u64) -> bool {
+    let photo = |extension: &&str| path.with_extension(extension).exists() || path.with_extension(extension.to_uppercase()).exists();
+    size < 10_000_000 && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mov")) && ["heic", "jpg", "jpeg"].iter().any(photo)
+}
+
 /// All files sorted by name, without hidden ones. Subfolders without access are skipped
 /// instead of stopping the whole scan.
 fn walk(source: &Path, skip: Option<&Path>) -> impl Iterator<Item = DirEntry> {
@@ -100,13 +107,19 @@ fn walk(source: &Path, skip: Option<&Path>) -> impl Iterator<Item = DirEntry> {
     walker.flatten().filter(|e| e.file_type().is_file())
 }
 
-/// How many photos and clips of other types are in the folder: `HEIC` 3, `PNG` 1.
+fn size(entry: &DirEntry) -> u64 {
+    entry.metadata().map(|m| m.len()).unwrap_or(0)
+}
+
+/// How many photos and clips in the folder are not on the list: `PNG` 3, `Live Photo MOV` 1.
 pub fn others(source: &Path, skip: Option<&Path>) -> BTreeMap<String, usize> {
     let mut found = BTreeMap::new();
     for entry in walk(source, skip) {
         let extension = entry.path().extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         if OTHER.contains(&extension.as_str()) {
             *found.entry(extension.to_ascii_uppercase()).or_default() += 1;
+        } else if is_live(entry.path(), size(&entry)) {
+            *found.entry("Live Photo MOV".into()).or_default() += 1;
         }
     }
     found
@@ -122,6 +135,9 @@ pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String
     for entry in walk(source, skip) {
         let Some(kind) = kind_of(entry.path()) else { continue };
         let Ok(rel) = entry.path().strip_prefix(source) else { continue };
+        if is_live(entry.path(), size(&entry)) {
+            continue;
+        }
         files.push(MediaFile {
             rel: rel.to_path_buf(),
             copy: rel.to_path_buf(),
@@ -129,7 +145,7 @@ pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String
             jpg: None,
             path: entry.path().to_path_buf(),
             kind,
-            size: entry.metadata().map(|m| m.len()).unwrap_or(0),
+            size: size(&entry),
             silent: false,
             fix: None,
         });
@@ -213,15 +229,15 @@ mod tests {
         let root = dir.path();
         fs::create_dir_all(root.join("Łąka")).unwrap();
         fs::create_dir_all(root.join("done")).unwrap();
-        for f in ["a.JPG", "Łąka/b.mov", "done/a.jpg", "._a.jpg", "notes.txt", "c.PNG", "Łąka/d.png", "Łąka/e.avi", "done/f.png"] {
+        for f in ["a.JPG", "Łąka/b.mov", "done/a.jpg", "._a.jpg", "notes.txt", "c.PNG", "Łąka/d.png", "Łąka/e.avi", "done/f.png", "IMG_1.HEIC", "IMG_1.MOV"] {
             fs::write(root.join(f), b"x").unwrap();
         }
         let found = scan(root, Some(&root.join("done"))).unwrap();
         let rel: Vec<_> = found.iter().map(|f| f.rel.as_path()).collect();
-        assert_eq!(rel, [Path::new("a.JPG"), Path::new("Łąka/b.mov")]);
-        assert_eq!(found[1].kind, Kind::Video);
+        assert_eq!(rel, [Path::new("IMG_1.HEIC"), Path::new("a.JPG"), Path::new("Łąka/b.mov")]);
+        assert_eq!(found[2].kind, Kind::Video);
         let others: Vec<_> = others(root, Some(&root.join("done"))).into_iter().collect();
-        assert_eq!(others, [("AVI".to_string(), 1), ("PNG".to_string(), 2)]);
+        assert_eq!(others, [("AVI".to_string(), 1), ("Live Photo MOV".to_string(), 1), ("PNG".to_string(), 2)]);
     }
 
     #[test]
