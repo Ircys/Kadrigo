@@ -3,7 +3,7 @@
 Kadrigo fills in titles, descriptions and keywords for stock photos and footage. You give it a folder, it gives you back
 copies with the metadata inside, ready for Adobe Stock, Shutterstock and other agencies.
 
-The texts can come from AI, using your own Claude API key, or you can type them in yourself. The app is free and open
+The texts can come from AI, from Claude, Gemini, OpenAI or a free model on your own computer, or you can type them in yourself. The app is free and open
 source, and it runs on Windows 10 and 11.
 
 It's a beta. Read what it wrote before you upload.
@@ -41,6 +41,8 @@ release.
 Shooting editorial? Set the city, country and date once and they go in front of every description, for example
 `KRAKOW, POLAND – DECEMBER 23, 2026:`.
 
+![License, place and notes for a whole folder](docs/folder.png)
+
 Folders stay in the side bar until you remove them. Your texts and notes are kept as you work, so closing the app or a power
 cut does not take them away, even before you save the copies. Previews
 stay on your disk too, so a folder opens at once the next time.
@@ -54,6 +56,8 @@ metadata.
 
 Click **Agencies** and tick the ones you sell on. The same window shows what each of them wants. After an upload you can tick
 the files as sent, all at once or one by one, and find that in History later.
+
+![Choosing agencies](docs/agencies.png)
 
 | Agency | Checks files | CSV |
 | --- | --- | --- |
@@ -72,11 +76,17 @@ Unconfirmed means that the agency does not describe the format openly, so it com
 those with one file first. None of the CSV files has been through a real upload yet. If one fails, please
 [open an issue](../../issues/new/choose).
 
+## Settings
+
+![Settings](docs/settings.png)
+
 ## Brands in the picture
 
 Agencies reject commercial files with visible trademarks, and those with recognizable people need a signed model
 release. The AI points out both while describing. When you want a closer look, click **Check for brands**. It goes
 through up to 20 large frames of a clip, or a photo in four parts. The app tells you the price before it starts.
+
+![A brand found in a clip, and the part without it](docs/brands.png)
 
 If only a part of a clip is clean, the app tells you which one, and **Trim** opens with that part already set. You can
 start and end at any frame. The part is then compressed again at high quality, or, if you prefer, it keeps the original
@@ -101,7 +111,11 @@ nothing.
 spots stay in one place while everything behind them moves. The app measures how much light each one takes away and gives
 it back, so the details behind it stay too.
 
-![Retouching a photo](docs/retouch.png)
+![Dust spots found in the sky](docs/dust.png)
+
+![Cropping a photo](docs/crop.png)
+
+![Removing a text from a photo](docs/retouch.png)
 
 It does well with texts and logos on plain or evenly patterned surfaces. It has no idea what it is looking at, so large
 things and faces come out wrong:
@@ -118,20 +132,39 @@ something disappears for a while and comes back, mark it again there. The new cl
 
 Treat the check as help, not as a guarantee. Something small can still slip through.
 
+## Choosing the AI
+
+Click **Set up AI**, or **Settings** later on. Every key is kept, so you can switch between them.
+
+![Choosing the AI](docs/ai.png)
+
+| AI | What you need | 1,000 photos, Fast | 1,000 photos, Precise | Tested |
+| --- | --- | --- | --- | --- |
+| Claude | [API key](https://platform.claude.com/settings/keys) with credit | about $0.30 | about $6 | on real photos and clips |
+| Gemini | [API key](https://aistudio.google.com/apikey) with billing | about $3 | about $10 | not with a real account |
+| OpenAI | [API key](https://platform.openai.com/api-keys) with credit | about $0.80 | about $8 | not with a real account |
+| Local model | [Ollama](https://ollama.com/download) and a good graphics card | free | | not yet |
+
+The prices are from December 2026. For Claude they were measured, for Gemini and OpenAI they come from the price lists.
+The instructions for the AI were written and tested with Claude, so other models may follow them less closely. If you use
+Gemini or OpenAI, please [say how it went](../../issues/new/choose).
+
+For a local model, install Ollama, type `ollama pull qwen3-vl:4b` in the Terminal and pick the model in the app. Its texts are
+simpler and need more corrections. **Check for brands** needs a paid AI.
+
 ## What leaves your computer
 
-Nothing, if you write the texts yourself. With AI, Anthropic gets a photo scaled down to 1024 px or six frames from a
+Nothing, if you write the texts yourself or use a local model. Otherwise the company behind the AI you chose gets a photo scaled down to 1024 px or six frames from a
 clip, with GPS and camera data removed. **Check for brands** sends more and larger pictures, only for the file you
-click. Your API key is stored in Windows Credential Manager.
+click. Your API keys are stored in Windows Credential Manager.
 
-You pay Anthropic for the AI directly. Expect around $0.30 per 1,000 photos in Fast mode and $6 in Precise, which writes
-noticeably better. **Check for brands** costs up to about $0.12 per clip in Precise and under $0.01 in Fast. The app adds up
-what you spend each month, and you can set a limit it will not go over.
+You pay that company for the AI directly. With Claude, Precise writes noticeably better than Fast, and **Check for brands**
+costs up to about $0.12 per clip in Precise and under $0.01 in Fast. The app adds up what you spend each month, and you can
+set a limit it will not go over.
 
 ## Not there yet
 
 - RAW files
-- other AI providers
 - macOS
 - uploading to agencies
 
@@ -155,5 +188,6 @@ Kadrigo is designed and tested by [Ircys](https://github.com/Ircys), with code w
 
 [GPL-3.0](LICENSE). Kadrigo comes with [FFmpeg and ExifTool](installer/THIRD-PARTY-LICENSES.txt), and the installed app
 lists the licenses of all its libraries in `THIRD-PARTY-LICENSES.txt`. The photos in the screenshots are public domain,
-from [scikit-image](https://scikit-image.org), and the clip and the light meter come from
-[Pexels](https://www.pexels.com). This project has no ties to Anthropic or to any of the agencies.
+from [scikit-image](https://scikit-image.org), and the clips, the light meter and the flag come from
+[Pexels](https://www.pexels.com). The dust on the flag was painted in for the screenshot. This project has no ties to
+Anthropic, Google, OpenAI, Ollama or any of the agencies.
