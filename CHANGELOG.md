@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
 - Copy from original: a trimmed clip can take over the title, description, keywords and categories of the clip it was cut out of
 - A note on the card when a file does not meet the technical requirements of Adobe Stock or Shutterstock, such as size, length, frame rate or color profile

@@ -23,6 +23,9 @@ Choose a folder with JPG, TIFF, MP4 or MOV files, then click **Describe** or **W
 click **Save**. Copies land in a new folder next to the original one, along with CSV files for Adobe Stock and
 Shutterstock. The originals stay as they were.
 
+The app also tells you when a file does not meet the technical rules of Adobe Stock or Shutterstock, for example when a
+photo is under 4 MP or a clip is longer than 60 seconds.
+
 Shooting editorial? Set the city, country and date once and they go in front of every description, for example
 `KRAKOW, POLAND – DECEMBER 23, 2026:`.
 
