@@ -220,6 +220,21 @@ fn exact_cut_starts_at_any_frame() {
 }
 
 #[test]
+fn hidden_frames_at_the_start_are_not_offered() {
+    let s = Setup::new("whole.mp4", &["testsrc2=s=640x480:r=25:d=4", "-pix_fmt", "yuv420p", "-g", "50"], &[]);
+    let source = s.file.path.parent().unwrap();
+    let mut ffmpeg = Command::new("ffmpeg");
+    ffmpeg.args(["-v", "error", "-ss", "1.2", "-i"]).arg(&s.file.path).args(["-c", "copy"]).arg(source.join("b.mp4"));
+    assert!(ffmpeg.status().unwrap().success());
+    let file = MediaFile::open(source, "b.mp4".into()).unwrap();
+    let cuts = trim::cuts(&tools(), &file.path).unwrap();
+    assert!(cuts.frames.len() == 71 && cuts.frames[0] == 0.0 && cuts.starts.len() == 1, "{cuts:?}");
+    let rel = trim::cut(&tools(), &file, source, cuts.frames[0], cuts.frames[25]).unwrap();
+    let again = trim::cuts(&tools(), &source.join(rel)).unwrap().frames;
+    assert!(again.len() == 26 && again[0].abs() < 0.002, "{again:?}");
+}
+
+#[test]
 fn playable_copy_keeps_the_times() {
     let s = Setup::new("a.mp4", &["testsrc2=s=1080x1920:r=30:d=2", "-pix_fmt", "yuv420p"], &[]);
     let copy = s.dir.path().join("copy.mp4");

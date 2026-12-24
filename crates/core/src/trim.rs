@@ -29,6 +29,8 @@ struct Packet {
     shown: i64,
     lasts: i64,
     key: bool,
+    /// Only helps to decode the next ones. Programs that cut without compressing leave such frames.
+    hidden: bool,
     /// Size and checksum.
     data: String,
 }
@@ -56,7 +58,7 @@ pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, start: f64, end: f64)
     let first = packets.starts().into_iter().find(|&i| near(packets.list[i].shown, start));
     let last = packets.ends().into_iter().find(|&(_, time)| near(time, end));
     let same = first.zip(last).and_then(|(first, (count, _))| packets.list.get(first..count));
-    let inside = |p: &&Packet| (start - 0.001..end - 0.001).contains(&(p.shown as f64 * packets.unit));
+    let inside = |p: &&Packet| !p.hidden && (start - 0.001..end - 0.001).contains(&(p.shown as f64 * packets.unit));
     let count = same.map_or_else(|| packets.list.iter().filter(inside).count(), <[Packet]>::len);
     if count == 0 {
         return Err("The clip cannot be cut here. Pick another start or end.".into());
@@ -96,7 +98,7 @@ pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, start: f64, end: f64)
 }
 
 /// The same kind of compression as in the original, so that agencies and editors treat both alike.
-fn encoder(tools: &Tools, path: &Path) -> Result<&'static [&'static str], String> {
+pub(crate) fn encoder(tools: &Tools, path: &Path) -> Result<&'static [&'static str], String> {
     let codec = tools.exiftool(&["-s3".into(), "-CompressorID".into(), path.to_string_lossy().into_owned()])?;
     Ok(match codec.trim() {
         "hvc1" | "hev1" | "dvh1" | "dvhe" => {
@@ -111,7 +113,7 @@ fn read(tools: &Tools, path: &Path) -> Result<Packets, String> {
     ffmpeg.args(["-v", "error", "-nostdin", "-i"]).arg(path);
     ffmpeg.args(["-map", "0:v:0", "-c", "copy", "-f", "framecrc", "-"]);
     let text = run(&mut ffmpeg, None, "FFmpeg")?;
-    parse(&text).filter(|p| !p.list.is_empty()).ok_or_else(|| "This clip cannot be trimmed.".into())
+    parse(&text).filter(|p| p.list.iter().any(|packet| !packet.hidden)).ok_or_else(|| "This clip cannot be trimmed.".into())
 }
 
 /// Lines such as `0, -2002, 2002, 1001, 95141, 0x8abbabf3, F=0x0`: stream, order, time,
@@ -121,10 +123,12 @@ fn parse(text: &str) -> Option<Packets> {
     let unit = top.parse::<f64>().ok()? / bottom.parse::<f64>().ok()?;
     let packet = |line: &str| {
         let cells: Vec<&str> = line.split(',').map(str::trim).collect();
+        let flags = cells.iter().find_map(|cell| cell.strip_prefix("F=0x")).map_or(1, |f| u32::from_str_radix(f, 16).unwrap_or(0));
         Some(Packet {
             shown: cells.get(2)?.parse().ok()?,
             lasts: cells.get(3)?.parse().ok()?,
-            key: !cells.iter().any(|cell| cell.starts_with("F=")),
+            key: flags & 1 != 0,
+            hidden: flags & 4 != 0,
             data: format!("{} {}", cells.get(4)?, cells.get(5)?),
         })
     };
@@ -134,8 +138,9 @@ fn parse(text: &str) -> Option<Packets> {
 
 impl Packets {
     fn frames(&self) -> Vec<i64> {
-        let mut times: Vec<i64> = self.list.iter().map(|p| p.shown).collect();
-        times.extend(self.list.iter().map(|p| p.shown + p.lasts).max());
+        let visible = || self.list.iter().filter(|p| !p.hidden);
+        let mut times: Vec<i64> = visible().map(|p| p.shown).collect();
+        times.extend(visible().map(|p| p.shown + p.lasts).max());
         times.sort_unstable();
         times.dedup();
         times
@@ -153,7 +158,7 @@ impl Packets {
     /// Key frames that no later frame comes before. Others would leave broken frames at the start.
     fn starts(&self) -> Vec<usize> {
         let earliest = self.earliest_after();
-        (0..self.list.len()).filter(|&i| self.list[i].key && earliest[i] == self.list[i].shown).collect()
+        (0..self.list.len()).filter(|&i| self.list[i].key && !self.list[i].hidden && earliest[i] == self.list[i].shown).collect()
     }
 
     /// Number of packets to keep and the time when the last frame ends, without gaps between frames.
@@ -163,7 +168,7 @@ impl Packets {
         let mut ends = Vec::new();
         for (i, packet) in self.list.iter().enumerate() {
             end = end.max(packet.shown + packet.lasts);
-            if end <= earliest[i + 1] {
+            if end <= earliest[i + 1] && !packet.hidden {
                 ends.push((i + 1, end));
             }
         }
@@ -184,5 +189,11 @@ mod tests {
         assert_eq!(packets.frames(), [0, 1, 2, 3, 4, 5, 6]);
         assert_eq!(packets.starts(), [0, 3]);
         assert_eq!(packets.ends(), [(1, 1), (3, 3), (4, 4), (6, 6)]);
+
+        // Another program cut this clip in front of 0 without compressing it again.
+        let hidden = "0, -3, -2, 1, 9, 0x1, F=0x5\n0, -2, -1, 1, 9, 0x2, F=0x4\n0, -1, 0, 1, 9, 0xa\n";
+        let packets = parse(&text.replace("0, -1, 0, 1, 9, 0xa\n", hidden)).unwrap();
+        assert_eq!((packets.frames(), packets.starts()), (vec![0, 1, 2, 3, 4, 5, 6], vec![2, 5]));
+        assert_eq!(packets.ends(), [(3, 1), (5, 3), (6, 4), (8, 6)]);
     }
 }
