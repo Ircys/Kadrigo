@@ -46,6 +46,16 @@ compression and the start moves to the nearest key frame.
 
 ![Trimming a clip](docs/trim.png)
 
+On photos, **Retouch** removes what you paint over and fills the place with its surroundings. It can also blur and crop.
+This runs on your computer, without AI, so it costs nothing.
+
+![Retouching a photo](docs/retouch.png)
+
+It does well with texts and logos on plain or evenly patterned surfaces. It has no idea what it is looking at, so large
+things and faces come out wrong:
+
+![What removing can and cannot do](docs/retouch-example.jpg)
+
 Treat the check as help, not as a guarantee. Something small can still slip through.
 
 ## What leaves your computer
@@ -84,5 +94,5 @@ Kadrigo is designed and tested by [Ircys](https://github.com/Ircys), with code w
 ## License
 
 [GPL-3.0](LICENSE). Kadrigo comes with [FFmpeg and ExifTool](installer/THIRD-PARTY-LICENSES.txt). The photos in the
-screenshots are public domain, from [scikit-image](https://scikit-image.org), and the clip comes from
-[Pexels](https://www.pexels.com). This project has no ties to Adobe, Shutterstock or Anthropic.
+screenshots are public domain, from [scikit-image](https://scikit-image.org), and the clip and the light
+meter come from [Pexels](https://www.pexels.com). This project has no ties to Adobe, Shutterstock or Anthropic.
