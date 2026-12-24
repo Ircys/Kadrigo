@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Names of copies come without accents and special characters, because some agencies drop them and then the CSV does not match
+
 ## 0.13.0
 
 - Dust: the Retouch window finds small dark spots that dust on the sensor leaves in the sky, and removes them with one click. In a clip the details behind them stay

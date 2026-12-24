@@ -1,6 +1,7 @@
 //! Finds photos and clips in a folder.
 
 use crate::convert::Fix;
+use deunicode::deunicode;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -20,8 +21,8 @@ pub struct MediaFile {
     pub rel: PathBuf,
     /// Path of the finished copy, relative to the output folder.
     pub copy: PathBuf,
-    /// Another name for the copy, only if its own is too long for the CSV of Adobe Stock or already taken by
-    /// a file from another subfolder.
+    /// Another name for the copy, only if its own is too long for the CSV of Adobe Stock, has letters that some
+    /// agencies drop, or is already taken by a file from another subfolder.
     pub short: Option<PathBuf>,
     /// The copy of a photo of another type once it is a JPEG.
     pub jpg: Option<PathBuf>,
@@ -182,12 +183,13 @@ fn name_copies(files: &mut [MediaFile]) {
         .iter()
         .map(|file| {
             let name = name(file);
-            !is_heic(&file.rel) && name.chars().count() <= ADOBE_NAME && taken.insert(name.to_lowercase())
+            !is_heic(&file.rel) && name.chars().count() <= ADOBE_NAME && plain_name(&name) == name && taken.insert(name.to_lowercase())
         })
         .collect();
     let mut free = |name: &str| {
+        let name = plain_name(name);
         (1..)
-            .map(|number| if number == 1 { short_name(name, "") } else { short_name(name, &format!("-{number}")) })
+            .map(|number| if number == 1 { short_name(&name, "") } else { short_name(&name, &format!("-{number}")) })
             .find(|short| taken.insert(short.to_lowercase()))
     };
     for (file, good) in files.iter_mut().zip(good) {
@@ -200,6 +202,16 @@ fn name_copies(files: &mut [MediaFile]) {
             file.jpg = free(&full.to_string_lossy()).map(|jpg| file.rel.with_file_name(jpg));
         }
     }
+}
+
+/// The name in letters, digits, spaces and `-_.` only. Some agencies drop everything else, and then the file no longer
+/// matches the CSV.
+fn plain_name(name: &str) -> String {
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    let allowed = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+    let stem: String = deunicode(stem).replace('\'', "").chars().map(|c| if allowed(c) { c } else { ' ' }).collect();
+    let stem = stem.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("{}.{extension}", if stem.is_empty() { "file" } else { &stem })
 }
 
 /// A free name in `folder` for a file made from `from`: `sea-cut1.mp4`, `sea-cut2.mp4` and so on.
@@ -274,6 +286,13 @@ mod tests {
     }
 
     #[test]
+    fn names_of_copies_are_plain() {
+        let names = ["IMG_2045.jpg", "Łódź (1).jpg", "farmer's stall, winter.mp4", "sea & sky.MOV", "!!.jpg", "a.b-c_d e.jpg"];
+        let expected = ["IMG_2045.jpg", "Lodz 1.jpg", "farmers stall winter.mp4", "sea sky.MOV", "file.jpg", "a.b-c_d e.jpg"];
+        assert_eq!(names.map(plain_name), expected);
+    }
+
+    #[test]
     fn long_names_get_short_unique_copies() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -294,7 +313,7 @@ mod tests {
             "b/11694820-UHD_3840_2160-2.mp4",
             "exactly-thirty-characters-.jpg",
             "pexels-pexels-35658798.jpg",
-            "ŻółtaŁódźNaMorzuBałtyckim.jpeg",
+            "ZoltaLodzNaMorzuBaltyckim.jpeg",
         ];
         assert_eq!(copies, expected.map(PathBuf::from));
     }

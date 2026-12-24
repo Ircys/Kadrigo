@@ -15,6 +15,7 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 fs4 = "0.13"
 moxcms = "0.9.3"
 base64 = "0.22"
+deunicode = "1.6.2"
 
 [dev-dependencies]
 anthropic = { version = "0.5", features = ["test-util"] }
