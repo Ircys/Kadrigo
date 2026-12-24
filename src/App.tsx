@@ -411,7 +411,8 @@ export function App() {
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
   // Empty fields opened for typing can still go to the AI.
-  const used = items.filter((i) => !i.out);
+  const used = useMemo(() => items.filter((i) => !i.out), [items]);
+  const warnings = useMemo(() => repeats(used, alikes), [used, alikes]);
   const waiting = used.filter((i) => i.info && (!i.draft || isBlank(i.draft)));
   const untouched = waiting.filter((i) => !i.draft);
   const unsaved = used.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
@@ -513,7 +514,7 @@ export function App() {
 
         <section className="list">
           {items.map((item) => (
-            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={item.out ? "" : repeats(item, used, alikes[item.id] ?? [])} />
+            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={warnings.get(item.id) ?? ""} />
           ))}
         </section>
       </main>

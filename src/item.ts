@@ -1,4 +1,4 @@
-import type { Check, Entry, Info, Meta, PastEntry, Picked, ScanItem } from "./api";
+import type { Check, Entry, Info, Kind, Meta, PastEntry, Picked, ScanItem } from "./api";
 import { dateline, mergePlace, missingPlace, NOWHERE, type License, type Place } from "./license";
 import { parseKeywords } from "./text";
 
@@ -62,16 +62,36 @@ export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "plac
   };
 }
 
-/** A warning when agencies could refuse the file because of another one on the list, or an empty text. */
-export function repeats(item: Item, others: Item[], alike: number[]) {
-  // A photo and a clip of the same thing do not compete.
-  others = others.filter((o) => o.id !== item.id && o.kind === item.kind);
-  const near = others.filter((o) => (alike.includes(o.id) || o.origin === item.name || item.origin === o.name));
-  if (near.length === 1) return `Almost the same as ${near[0].name}. Agencies may refuse one of them.`;
-  if (near.length) return `Almost the same as ${near[0].name} and ${near.length - 1} more. Agencies may refuse them.`;
-  const title = item.draft?.title.trim().toLowerCase();
-  const twin = title && others.find((o) => o.draft?.title.trim().toLowerCase() === title);
-  return twin ? `The same title as ${twin.name}. Adobe Stock may refuse files with identical texts.` : "";
+/** Items by the text that `of` returns. A photo and a clip never share a group, because they do not compete. */
+function group(items: Item[], of: (item: Item) => string | undefined) {
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const text = of(item);
+    if (!text) continue;
+    const key = `${item.kind} ${text}`;
+    if (!groups.get(key)?.push(item)) groups.set(key, [item]);
+  }
+  return (kind: Kind, text = "") => groups.get(`${kind} ${text}`) ?? [];
+}
+
+/** Warnings for files that agencies could refuse because of another one on the list. `alikes` holds similar pictures. */
+export function repeats(items: Item[], alikes: Record<number, number[]>) {
+  const title = (item: Item) => item.draft?.title.trim().toLowerCase();
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const named = group(items, (item) => item.name);
+  const made = group(items, (item) => item.origin);
+  const titled = group(items, title);
+  const warnings = new Map<number, string>();
+  for (const item of items) {
+    const { id, kind } = item;
+    const alike = (alikes[id] ?? []).flatMap((other) => byId.get(other) ?? []).filter((other) => other.kind === kind);
+    const near = [...new Set([...named(kind, item.origin), ...made(kind, item.name), ...alike])];
+    const twin = titled(kind, title(item)).find((other) => other !== item);
+    if (near.length === 1) warnings.set(id, `Almost the same as ${near[0].name}. Agencies may refuse one of them.`);
+    else if (near.length) warnings.set(id, `Almost the same as ${near[0].name} and ${near.length - 1} more. Agencies may refuse them.`);
+    else if (twin) warnings.set(id, `The same title as ${twin.name}. Adobe Stock may refuse files with identical texts.`);
+  }
+  return warnings;
 }
 
 export const missing = (draft: Draft) => [

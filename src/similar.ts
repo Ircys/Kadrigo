@@ -34,7 +34,11 @@ const inside = (value: number) => Math.min(SIDE - 1, Math.max(0, value));
 /** Whether two files look almost the same, also when one is moved a little. */
 export function alike(a: Float32Array, b: Float32Array) {
   // A few places are enough to see that most pairs have nothing in common.
-  if (Math.max(...[-2, 0, 2].flatMap((dy) => [-2, 0, 2].map((dx) => likeness(a, b, dx, dy)))) < ALIKE / 3) return false;
+  let best = 0;
+  for (let dy = -2; dy <= 2; dy += 2) {
+    for (let dx = -2; dx <= 2; dx += 2) best = Math.max(best, likeness(a, b, dx, dy));
+  }
+  if (best < ALIKE / 3) return false;
   for (let dy = -SHIFT; dy <= SHIFT; dy++) {
     for (let dx = -SHIFT; dx <= SHIFT; dx++) if (likeness(a, b, dx, dy) > ALIKE) return true;
   }
@@ -43,10 +47,16 @@ export function alike(a: Float32Array, b: Float32Array) {
 
 /** From -1 to 1, for the parts that overlap when `a` is moved. */
 function likeness(a: Float32Array, b: Float32Array, dx: number, dy: number) {
-  let [aa, bb, ab] = [1, 1, 0];
+  let aa = 1;
+  let bb = 1;
+  let ab = 0;
+  const width = SIDE - Math.abs(dx);
   for (let y = Math.max(0, -dy); y < Math.min(SIDE, SIDE - dy); y++) {
-    for (let x = Math.max(0, -dx); x < Math.min(SIDE, SIDE - dx); x++) {
-      const [p, q] = [a[(y + dy) * SIDE + x + dx], b[y * SIDE + x]];
+    const from = y * SIDE + Math.max(0, -dx);
+    const moved = dy * SIDE + dx;
+    for (let i = from; i < from + width; i++) {
+      const p = a[i + moved];
+      const q = b[i];
       aa += p * p;
       bb += q * q;
       ab += p * q;
