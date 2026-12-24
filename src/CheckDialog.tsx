@@ -1,11 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useModal } from "./modal";
 
 type Props = { name: string; company: string; clip: boolean; pictures: number; price: string; onClose: () => void; onTrim: () => void; onCheck: () => void };
 
 /** Says what the check costs, and who gets paid, before it starts. */
 export function CheckDialog({ name, company, clip, pictures, price, onClose, onTrim, onCheck }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
+  const dialog = useModal();
   const leave = (then: () => void) => () => {
     onClose();
     then();
@@ -24,7 +23,7 @@ export function CheckDialog({ name, company, clip, pictures, price, onClose, onT
       <div className="actions">
         <button className="quiet" onClick={onClose}>Cancel</button>
         {clip && <button onClick={leave(onTrim)}>Trim first</button>}
-        <button autoFocus className="primary" onClick={leave(onCheck)}>Check</button>
+        <button data-first className="primary" onClick={leave(onCheck)}>Check</button>
       </div>
     </dialog>
   );
