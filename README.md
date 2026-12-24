@@ -45,9 +45,9 @@ metadata.
 
 ## Brands in the picture
 
-Agencies reject commercial files with visible trademarks, and those with recognizable people need a signed model release.
-The AI points out both while describing. When you want a closer look, click **Check for brands**. It goes through up to 20 large frames of a clip, or a
-photo in four parts. The app tells you the price before it starts.
+Agencies reject commercial files with visible trademarks, and those with recognizable people need a signed model
+release. The AI points out both while describing. When you want a closer look, click **Check for brands**. It goes
+through up to 20 large frames of a clip, or a photo in four parts. The app tells you the price before it starts.
 
 If only a part of a clip is clean, the app tells you which one, and **Trim** opens with that part already set. You can
 start and end at any frame. The part is then compressed again at high quality, or, if you prefer, it keeps the original
