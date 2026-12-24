@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use kadrigo_core::adjust::{self, Adjust};
+use kadrigo_core::dust::Spot;
 use kadrigo_core::fill::Rect;
 use kadrigo_core::retouch::{Area, Effect, Session, Shown};
 use kadrigo_core::meta::Metadata;
@@ -589,9 +590,8 @@ fn dust_is_removed_and_can_come_back() {
     let source = s.file.path.parent().unwrap();
     let mut session = Session::open(&tools(), &s.file, &s.dir.path().join("work")).unwrap();
     let (before, spots) = (session.view(None), session.dust());
-    let mut places: Vec<_> = spots.iter().map(|spot| (spot.x.round() as i32 / 10, spot.y.round() as i32 / 10)).collect();
-    places.sort_unstable();
-    assert_eq!(places, [(70, 40), (130, 90)]);
+    let is_at = |x: f64, y: f64| spots.iter().any(|spot| (spot.x - x).hypot(spot.y - y) < 3.0);
+    assert!(spots.len() == 2 && is_at(700.0, 400.0) && is_at(1300.0, 900.0), "{spots:?}");
 
     assert_eq!(session.clean(&spots).unwrap().changes, 1);
     assert_eq!(session.dust(), []);
@@ -600,6 +600,36 @@ fn dust_is_removed_and_can_come_back() {
     assert_eq!(Session::open(&tools(), &made, &s.dir.path().join("work")).unwrap().dust(), []);
     assert_eq!(session.undo().changes, 0);
     assert!(session.view(None) == before);
+}
+
+#[test]
+fn dust_in_a_clip_gives_the_light_back() {
+    // Clouds go by, and dust stays in one place.
+    let clouds = "color=0x90a0b0:s=1300x700:r=25:d=2,noise=alls=70:all_seed=3,gblur=sigma=7,crop=960:540:x='5*n':y='2*n'";
+    let speck = "color=black:s=60x60:r=25:d=2,format=yuva420p,geq=lum=16:cb=128:cr=128:a='45/(1+pow(hypot(X-30,Y-30)/9,6))'";
+    let dusty = format!("{clouds}[clouds];{speck},split[a][b];[clouds][a]overlay=600:100[one];[one][b]overlay=200:400");
+    let encoder = ["-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p"];
+    let clean = Setup::new("a.mp4", &[&[clouds][..], &encoder].concat(), &[]);
+    let s = Setup::new("a.mp4", &[&[&*dusty][..], &encoder].concat(), &[]);
+    let source = s.file.path.parent().unwrap();
+    let clip = Clip::open(&tools(), &s.file.path).unwrap();
+    let mut spots = clip.dust(&tools(), GO_ON).unwrap();
+    spots.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let near = |spot: &Spot, x: f64, y: f64| (spot.x - x).hypot(spot.y - y) < 3.0 && (6.0..13.0).contains(&spot.radius);
+    assert!(spots.len() == 2 && near(&spots[0], 230.0, 430.0) && near(&spots[1], 630.0, 130.0), "{spots:?}");
+
+    let marks = clip.clean(&tools(), &spots, GO_ON).unwrap();
+    let made = source.join(clip.save(&tools(), &s.file, source, &marks, GO_ON).unwrap());
+    let small = s.dir.path().join("small.mp4");
+    preview::playable(&tools(), &s.file, &small).unwrap();
+    let draft = s.dir.path().join("draft.mp4");
+    clip.draft(&tools(), &small, &marks, &draft).unwrap();
+    for place in ["crop=60:60:600:100", "crop=60:60:200:400"] {
+        let like = |path: &Path| likeness(&clean.file.path, path, place, &format!("scale=960:540,{place}")).0;
+        let (before, after, shown) = (like(&s.file.path), like(&made), like(&draft));
+        assert!(before < 36.0 && after > 48.0 && shown > 42.0, "{place}: {before} {after} {shown}");
+    }
+    assert_eq!(clip.clean(&tools(), &spots, &|part| part < 0.5).unwrap_err(), "Stopped.");
 }
 
 /// `plate.jpg` is a part of a frame from a Pexels clip: text on a plate, with buttons, an edge and a dark line nearby.

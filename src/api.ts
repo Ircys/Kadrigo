@@ -73,6 +73,9 @@ export const api = {
     open: (id: number) => invoke<{ width: number; height: number; frames: number[] }>("clip_open", { id }),
     mark: (id: number, effect: Effect, frame: number, place: Rect, onProgress: OnProgress) =>
       invoke<Followed>("clip_mark", { id, effect, frame, place, progress: channel(onProgress) }),
+    dust: (id: number, onProgress: OnProgress) => invoke<Spot[]>("clip_dust", { id, progress: channel(onProgress) }),
+    clean: (id: number, spots: Spot[], onProgress: OnProgress) =>
+      invoke<void>("clip_clean", { id, spots, progress: channel(onProgress) }),
     stop: () => invoke<void>("clip_stop"),
     unmark: (id: number, index: number) => invoke<void>("clip_unmark", { id, index }),
     draft: (id: number) => invoke<ArrayBuffer>("clip_draft", { id }),

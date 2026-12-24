@@ -1,17 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Effect, type Followed, type Rect } from "./api";
+import { api, type Effect, type Followed, type Rect, type Spot } from "./api";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
 import { dragTime, Filmstrip, nearest, PlayButtons, usePlayable, usePlayer } from "./player";
 import { Choice, Leave, whole } from "./RetouchEditor";
-import { clock } from "./text";
+import { type Found, plain, Spots } from "./Spots";
+import { clock, count as counted } from "./text";
 import { follow, pointIn, useZoom } from "./zoom";
 
-type Mark = Followed & { effect: Effect; place: Rect };
+/** Something followed through the clip, or spots of dust, which stay in one place. */
+type Place = Followed & { effect: Effect; place: Rect };
+type Mark = Place | { effect: "dust"; spots: Spot[] };
 type Clip = { width: number; height: number; frames: number[] };
 type Props = { item: Item; editorial: boolean; onClose: () => void; onSave: () => void };
 
-const EFFECTS = [["remove", "Remove"], ["blur", "Blur"]] as const;
+const TOOLS = [["remove", "Remove"], ["blur", "Blur"], ["dust", "Dust"]] as const;
+
+const FOLLOWING = "Following it through the clip…";
+const LOOKING = "Looking for dust…";
+const CLEANING = "Removing the spots…";
 
 /** Full window for one clip: a rectangle drawn on one frame follows the thing under it through the others. */
 export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
@@ -21,8 +28,10 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
   const saving = useRef(false);
   const stopped = useRef(false);
   const [clip, setClip] = useState<Clip | null>(null);
-  const [effect, setEffect] = useState<Effect>("remove");
+  const [tool, setTool] = useState<Effect | "dust">("remove");
   const [marks, setMarks] = useState<Mark[]>([]);
+  /** Spots that dust on the sensor could have left. `null` until the clip is searched. */
+  const [spots, setSpots] = useState<Found[] | null>(null);
   const [drawn, setDrawn] = useState<Rect | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState("");
@@ -57,6 +66,28 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
     if (original.current && !playing) original.current.currentTime = (times[now] + times[now + 1]) / 2;
   }, [now, playing, times, url]);
 
+  const cleaned = marks.flatMap((mark) => (mark.effect === "dust" ? mark.spots : []));
+  const left = (spots ?? []).filter((spot) => !cleaned.some((one) => one.x === spot.x && one.y === spot.y));
+  const dust = left.filter((spot) => !spot.stays);
+
+  const percentIn = (label: string) => (part: number) => {
+    if (!stopped.current) setBusy(`${label} ${Math.min(99, Math.round(part * 100))}%`);
+  };
+  async function pick(next: Effect | "dust") {
+    setTool(next);
+    if (next !== "dust" || spots) return;
+    stopped.current = false;
+    setError("");
+    setBusy(LOOKING);
+    try {
+      setSpots(await api.clip.dust(item.id, percentIn(LOOKING)));
+    } catch (e) {
+      if (!stopped.current) setError(String(e));
+      setTool("remove");
+    }
+    setBusy("");
+  }
+
   /** Changes the marks and shows the clip with them. */
   async function change(label: string, make: () => Promise<Mark[]>) {
     stopped.current = false;
@@ -73,12 +104,23 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
     setBusy("");
     setDrawn(null);
   }
-  const add = (place: Rect) =>
-    change("Following it through the clip…", async () => {
-      const found = await api.clip.mark(item.id, effect, now, place, (part) => {
-        if (!stopped.current) setBusy(`Following it through the clip… ${Math.min(99, Math.round(part * 100))}%`);
-      });
-      return [...marks, { ...found, effect, place }];
+  function add(place: Rect) {
+    if (tool === "dust") {
+      // The soft edge of a spot ends a little farther than its radius.
+      const radius = Math.max(place.width, place.height) / 2.6;
+      setSpots([...(spots ?? []), { x: place.x + place.width / 2, y: place.y + place.height / 2, radius }]);
+      setDrawn(null);
+      return;
+    }
+    void change(FOLLOWING, async () => {
+      const found = await api.clip.mark(item.id, tool, now, place, percentIn(FOLLOWING));
+      return [...marks, { ...found, effect: tool, place }];
+    });
+  }
+  const clean = () =>
+    change(CLEANING, async () => {
+      await api.clip.clean(item.id, plain(dust), percentIn(CLEANING));
+      return [...marks, { effect: "dust", spots: dust }];
     });
   const drop = (index: number) =>
     change("Preparing the preview…", async () => {
@@ -105,7 +147,7 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
       setDrawn(rect);
     };
     follow(move, (done) => {
-      if (done && Math.min(rect.width, rect.height) * scale >= 6) void add(rect);
+      if (done && Math.min(rect.width, rect.height) * scale >= 6) add(rect);
       else setDrawn(null);
     });
   }
@@ -125,9 +167,9 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
     }
   }
 
-  const span = ({ first, moves }: Mark) => [times[first], times[first + moves.length]];
+  const span = ({ first, moves }: Place) => [times[first], times[first + moves.length]];
   const last = marks[marks.length - 1];
-  const partly = last && last.moves.length < count;
+  const partly = last && last.effect !== "dust" && last.moves.length < count;
   const percent = (time: number) => `${(time / total) * 100}%`;
 
   return (
@@ -148,12 +190,17 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
       </header>
 
       <div className="controls">
-        <Choice label="Tool" options={EFFECTS} value={effect} onChange={setEffect} />
+        <Choice label="Tool" options={TOOLS} value={tool} onChange={(next) => !busy && void pick(next)} />
+        {tool === "dust" && dust.length > 0 && <button disabled={!free} onClick={clean}>Remove {counted(dust.length, "spot")}</button>}
         {marks.map((mark, i) => (
           <span key={i} className="mark">
-            <button className="quiet" disabled={!free} title="Go there" onClick={() => show(mark.first)}>
-              {mark.effect === "remove" ? "Removed" : "Blurred"} {span(mark).map(clock).join(" – ")}
-            </button>
+            {mark.effect === "dust" ? (
+              <span>Removed {counted(mark.spots.length, "spot")}</span>
+            ) : (
+              <button className="quiet" disabled={!free} title="Go there" onClick={() => show(mark.first)}>
+                {mark.effect === "remove" ? "Removed" : "Blurred"} {span(mark).map(clock).join(" – ")}
+              </button>
+            )}
             <button className="quiet square" disabled={!free} aria-label="Bring it back" title="Bring it back" onClick={() => drop(i)}><Icon name="close" /></button>
           </span>
         ))}
@@ -181,9 +228,17 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
           {url && <video src={draft || url} {...events} style={{ opacity: comparing ? 0 : 1 }} />}
           {clip && !playing && !comparing && (
             <svg viewBox={`0 0 ${clip.width} ${clip.height}`}>
-              {marks.map((mark, i) => now >= mark.first && now < mark.first + mark.moves.length && <polygon key={i} points={outline(mark, now)} />)}
+              {marks.map((mark, i) => mark.effect !== "dust" && now >= mark.first && now < mark.first + mark.moves.length && <polygon key={i} points={outline(mark, now)} />)}
               {drawn && <rect {...drawn} />}
             </svg>
+          )}
+          {clip && !playing && !comparing && tool === "dust" && (
+            <Spots
+              spots={left}
+              size={clip}
+              disabled={!free}
+              onClick={(spot) => setSpots(spots!.map((one) => (one === spot ? { ...one, stays: !one.stays } : one)))}
+            />
           )}
         </div>
         {!ready && !error && <p className="note" role="status">Opening the clip…</p>}
@@ -195,7 +250,7 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
         <div ref={track} className="track" onPointerDown={(e) => ready && dragTime(e, track.current!, total, (time) => show(nearest(times, time)))}>
           <Filmstrip url={url} total={total} />
           {marks.map((mark, i) => {
-            const [from, to] = span(mark);
+            const [from, to] = mark.effect === "dust" ? [0, total] : span(mark);
             return <i key={i} className="span" style={{ left: percent(from), width: percent(to - from), top: `calc(100% - ${(i % 4) * 6 + 6}px)` }} />;
           })}
           <i className="head" style={{ left: percent(times[now]) }} />
@@ -219,14 +274,16 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
                 <p role="status">{busy}</p>
               ) : partly ? (
                 <p>Followed from {span(last).map(clock).join(" to ")}. If it comes back later, mark it there too.</p>
+              ) : tool === "dust" ? (
+                <p>{dustHint(left.length, cleaned.length)}</p>
               ) : (
-                <p>Draw a rectangle around a logo or text to {effect} it in the whole clip.</p>
+                <p>Draw a rectangle around a logo or text to {tool} it in the whole clip.</p>
               )}
               <p className="hint">
                 {editorial ? "Shutterstock rejects editorial clips with anything removed or blurred." : "The original stays. The new clip goes to the Retouched folder next to it."}
               </p>
             </div>
-            {busy.startsWith("Following") ? <button className="quiet" onClick={stop}>Stop</button> : <button className="quiet" onClick={leave}>Cancel</button>}
+            {busy.includes("%") ? <button className="quiet" onClick={stop}>Stop</button> : <button className="quiet" onClick={leave}>Cancel</button>}
             <button
               className="primary"
               disabled={marks.length === 0 || !!busy}
@@ -245,8 +302,13 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
   );
 }
 
+function dustHint(found: number, cleaned: number) {
+  if (found > 0) return `Found ${counted(found, "small dark spot")}. Click one to leave it in the clip, or draw a rectangle around another one.`;
+  return `${cleaned > 0 ? "The dust is gone." : "No dust found."} Draw a rectangle around a spot to add it.`;
+}
+
 /** Corners of a marked place in another frame. Whole numbers in a move are centers of pixels. */
-function outline({ place, first, moves }: Mark, frame: number) {
+function outline({ place, first, moves }: Place, frame: number) {
   const [a, b, c, d, e, f] = moves[frame - first];
   const [left, top] = [place.x - 0.5, place.y - 0.5];
   const [right, bottom] = [left + place.width, top + place.height];

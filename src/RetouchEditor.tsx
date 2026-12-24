@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Area, type Effect, type Rect, type Shown, type Spot } from "./api";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
+import { type Found, plain, Spots } from "./Spots";
 import { Angle, growth, levelled } from "./straighten";
 import { count } from "./text";
 import { follow, pointIn, useZoom } from "./zoom";
@@ -36,7 +37,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
   const [brush, setBrush] = useState(20);
   const [crop, setCrop] = useState<Rect | null>(null);
   /** Spots that dust on the sensor could have left. `null` until the photo is searched. */
-  const [spots, setSpots] = useState<(Spot & { stays?: boolean })[] | null>(null);
+  const [spots, setSpots] = useState<Found[] | null>(null);
   /** The angle on the slider. The app turns the full photo to it a moment later. */
   const [angle, setAngle] = useState(0);
   const [busy, setBusy] = useState(true);
@@ -227,7 +228,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
           </label>
         )}
         {tool === "dust" && dust.length > 0 && (
-          <button disabled={waiting} onClick={() => work(() => api.retouch.clean(item.id, dust.map(({ x, y, radius }) => ({ x, y, radius }))))}>
+          <button disabled={waiting} onClick={() => work(() => api.retouch.clean(item.id, plain(dust)))}>
             Remove {count(dust.length, "spot")}
           </button>
         )}
@@ -264,17 +265,14 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
           <canvas ref={before} hidden={!comparing} />
           <canvas ref={marks} className="marks" />
           {tool === "straighten" && <i className="grid" />}
-          {tool === "dust" && photo && spots?.map((spot, i) => (
-            <button
-              key={i}
-              className="spot"
-              aria-label={`Spot ${i + 1}`}
-              aria-pressed={!spot.stays}
+          {tool === "dust" && photo && spots && (
+            <Spots
+              spots={spots}
+              size={photo}
               disabled={waiting}
-              style={{ left: percent(spot.x, photo.width), top: percent(spot.y, photo.height), width: `max(24px, ${percent(spot.radius * 5, photo.width)})` }}
-              onClick={() => setSpots(spots.map((one) => (one === spot ? { ...one, stays: !one.stays } : one)))}
+              onClick={(spot) => setSpots(spots.map((one) => (one === spot ? { ...one, stays: !one.stays } : one)))}
             />
-          ))}
+          )}
           {crop && photo && (
             <i
               className="crop"

@@ -189,6 +189,15 @@ try {
   await text("No dust found");
   await button("Save as new photo").click();
   await text(/^Saved Retouched.phone sky-edit1\.jpg/);
+  await card("phone dusty.mp4").getByRole("button", { name: "Retouch" }).click();
+  await idle();
+  await button("Dust").click();
+  await text("Found 1 small dark spot.");
+  await shot("dust in a clip");
+  await button("Remove 1 spot").click();
+  await text("The dust is gone.");
+  await button("Save as new clip").click();
+  await text(/^Saved Retouched.phone dusty-edit1\.mp4/);
   await fill("phone.heic", "Green and orange", "Two flat colors.", "green, orange");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");

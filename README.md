@@ -68,9 +68,12 @@ The window can also save a single frame as a photo. A frame of a 4K clip has 8 M
 ![Trimming a clip](docs/trim.png)
 
 **Retouch** removes what you mark and fills the place with its surroundings. It can also blur, and crop or straighten
-photos: draw a line along a crooked horizon and it becomes level. **Dust** finds the small dark
-spots that dust on the sensor leaves in the sky and removes them all at once. This runs on your computer, without AI, so
-it costs nothing.
+photos: draw a line along a crooked horizon and it becomes level. This runs on your computer, without AI, so it costs
+nothing.
+
+**Dust** finds the small dark spots that dust on the sensor leaves in the sky and removes them all at once. In a clip the
+spots stay in one place while everything behind them moves. The app measures how much light each one takes away and gives
+it back, so the details behind it stay too.
 
 ![Retouching a photo](docs/retouch.png)
 

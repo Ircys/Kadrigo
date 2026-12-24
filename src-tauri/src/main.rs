@@ -31,6 +31,9 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
+/// Spots of dust removed together are one entry.
+type Marks = Vec<Vec<Mark>>;
+
 struct App {
     tools: Tools,
     history: History,
@@ -40,7 +43,7 @@ struct App {
     /// The photo in the retouch window.
     retouched: Mutex<Option<(u64, Session)>>,
     /// The clip in the retouch window with the places marked so far.
-    marked: Mutex<Option<(u64, Clip, Vec<Mark>)>>,
+    marked: Mutex<Option<(u64, Clip, Marks)>>,
     /// Ends the work on a single clip.
     stop: AtomicBool,
     next_id: AtomicU64,
@@ -135,7 +138,7 @@ impl App {
     }
 
     /// Works on the clip in the retouch window.
-    fn clip<T>(&self, id: u64, work: impl FnOnce(&Clip, &mut Vec<Mark>) -> Result<T, String>) -> Result<T, String> {
+    fn clip<T>(&self, id: u64, work: impl FnOnce(&Clip, &mut Marks) -> Result<T, String>) -> Result<T, String> {
         match self.marked.lock().unwrap().as_mut() {
             Some((open, clip, marks)) if *open == id => work(clip, marks),
             _ => Err("This clip is no longer open.".into()),
@@ -447,14 +450,40 @@ async fn clip_mark(
         }
         let found = Followed { first: mark.track.first, moves: mark.track.moves.iter().map(|m| m.0).collect() };
         state.clip(id, |_, marks| {
-            marks.push(mark);
+            marks.push(vec![mark]);
             Ok(found)
         })
     })
     .await
 }
 
-/// Stops following a place, trimming, or saving a clip.
+/// Looks for spots left by dust on the sensor.
+#[tauri::command]
+async fn clip_dust(app: tauri::AppHandle, id: u64, progress: Channel<f64>) -> Result<Vec<Spot>, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let report = state.watched(progress);
+        state.clip(id, |clip, _| Ok(clip.clone()))?.dust(&state.tools, &report)
+    })
+    .await
+}
+
+/// Marks spots of dust to remove in the whole clip.
+#[tauri::command]
+async fn clip_clean(app: tauri::AppHandle, id: u64, spots: Vec<Spot>, progress: Channel<f64>) -> Result<(), String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let report = state.watched(progress);
+        let found = state.clip(id, |clip, _| Ok(clip.clone()))?.clean(&state.tools, &spots, &report)?;
+        state.clip(id, |_, marks| {
+            marks.push(found);
+            Ok(())
+        })
+    })
+    .await
+}
+
+/// Stops following a place, looking for dust, trimming, or saving a clip.
 #[tauri::command]
 fn clip_stop(state: State<'_, App>) {
     state.stop.store(true, Ordering::Relaxed);
@@ -475,7 +504,7 @@ async fn clip_unmark(app: tauri::AppHandle, id: u64, index: usize) -> Result<(),
 async fn clip_draft(app: tauri::AppHandle, id: u64) -> Result<tauri::ipc::Response, String> {
     blocking(move || {
         let state = app.state::<App>();
-        let (clip, marks) = state.clip(id, |clip, marks| Ok((clip.clone(), marks.clone())))?;
+        let (clip, marks) = state.clip(id, |clip, marks| Ok((clip.clone(), marks.concat())))?;
         let draft = state.cache.join(format!("draft-{id}.mp4"));
         clip.draft(&state.tools, &state.playable(id)?, &marks, &draft)?;
         let data = fs::read(&draft).map_err(|e| format!("Working folder: {e}"));
@@ -492,7 +521,7 @@ async fn clip_save(app: tauri::AppHandle, id: u64, output: PathBuf, progress: Ch
         let state = app.state::<App>();
         let report = state.watched(progress);
         let source = state.batch.lock().unwrap().source.clone();
-        let (clip, marks) = state.clip(id, |clip, marks| Ok((clip.clone(), std::mem::take(marks))))?;
+        let (clip, marks) = state.clip(id, |clip, marks| Ok((clip.clone(), std::mem::take(marks).concat())))?;
         let rel = clip.save(&state.tools, &state.file(id)?, &source, &marks, &report)?;
         state.add(&source, rel, &output)
     })
@@ -712,7 +741,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
-            retouch_save, retouch_close, clip_open, clip_mark, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
+            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())
