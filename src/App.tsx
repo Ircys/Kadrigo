@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { version } from "../package.json";
-import { api, pool, type AiError, type Categories, type Kind, type Quality, type Saving, type ScanItem } from "./api";
+import { api, pool, type AiError, type Categories, type Changes, type Kind, type Quality, type Saving, type ScanItem } from "./api";
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
@@ -342,6 +342,12 @@ export function App() {
     });
     if (!added && stop.current) setMessage({ text: "Stopped. Nothing was saved." });
     else setMessage(failed ? { text: failed, error: true } : { text: `Saved ${added!.name}.`, show: added!.id });
+  }
+
+  function trim(item: Item, start: number, end: number, changes: Changes) {
+    // The AI sees only single frames, so it could not know.
+    const from = changes.slower > 1 ? { ...item, note: [item.note, "slow motion"].filter(Boolean).join(", ") } : item;
+    return addMade(changes.steady ? "Steadying" : "Trimming", from, (onProgress) => api.trim(item.id, start, end, changes, output, onProgress));
   }
 
   /** Copies that the option changes have to be saved again. */
@@ -691,7 +697,7 @@ export function App() {
           onCheck={() => checkBrands(toCheck)}
         />
       )}
-      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end, steady) => addMade(steady ? "Steadying" : "Trimming", toTrim, (onProgress) => api.trim(toTrim.id, start, end, steady, output, onProgress))} onFrame={(at) => addMade("Saving the frame", toTrim, () => api.saveFrame(toTrim.id, at, output))} />}
+      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end, changes) => trim(toTrim, start, end, changes)} onFrame={(at) => addMade("Saving the frame", toTrim, () => api.saveFrame(toTrim.id, at, output))} />}
       {toRetouch?.kind === "video" && (
         <ClipEditor
           item={toRetouch}

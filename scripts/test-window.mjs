@@ -73,9 +73,12 @@ const red = (selector) =>
     return sum;
   }, selector);
 
-async function steady() {
-  await card("clip.mp4").getByRole("button", { name: "Trim" }).click();
+async function trim(name) {
+  await card(name).getByRole("button", { name: "Trim" }).click();
   await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
+}
+async function steady() {
+  await trim("clip.mp4");
   await page.getByLabel("Steady a shaky picture").check();
   await button("Save as new clip").click();
 }
@@ -93,8 +96,7 @@ try {
   await text("1 file saved, with CSV files");
   await shot("saved");
 
-  await card("clip.mp4").getByRole("button", { name: "Trim" }).click();
-  await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
+  await trim("clip.mp4");
   await button("Play").click();
   await page.waitForTimeout(1000);
   await button("Pause").click();
@@ -109,8 +111,7 @@ try {
   await text("Steadying: ");
   await text(/^Saved Trimmed.clip-steady1\.mp4/);
 
-  await card("clip.mp4").getByRole("button", { name: "Trim" }).click();
-  await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
+  await trim("clip.mp4");
   await button("Next frame").click();
   await button("Save frame as photo").click();
   await text("Saved Frames");
@@ -164,6 +165,13 @@ try {
   await drop(`${phone}\\phone.heic`);
   await text("Copy: phone.jpg · JPG in sRGB");
   await button("Write myself").click();
+  await trim("phone fast.mp4");
+  await page.getByLabel("Speed").selectOption({ label: "2× slower, 25 fps" });
+  await text("3.0 s selected, 6.0 s in slow motion");
+  await shot("slow motion");
+  await button("Save as new clip").click();
+  await text(/^Saved Trimmed.phone fast-slow1\.mp4/);
+  assert.doesNotMatch(await says(/fast-slow1/), /50 fps|sound/);
   await fill("phone.heic", "Green and orange", "Two flat colors.", "green, orange");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");

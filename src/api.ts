@@ -31,6 +31,9 @@ export type Followed = { first: number; moves: [number, number, number, number, 
 export type Categories = { adobe: string[]; photo: string[]; video: string[] };
 export type AiError = { message: string; fatal: boolean };
 
+/** `slower` says how many times longer each frame is shown. */
+export type Changes = { steady: boolean; slower: number };
+
 type OnProgress = (part: number) => void;
 function channel(onProgress: OnProgress) {
   const progress = new Channel<number>();
@@ -46,8 +49,8 @@ export const api = {
   frames: (id: number) => invoke<{ at: number; url: string }[]>("frames", { id }),
   cuts: (id: number) => invoke<Cuts>("cuts", { id }),
   playable: (id: number) => invoke<ArrayBuffer>("playable", { id }),
-  trim: (id: number, start: number, end: number, steady: boolean, output: string, onProgress: OnProgress) =>
-    invoke<ScanItem>("trim_clip", { id, start, end, steady, output, progress: channel(onProgress) }),
+  trim: (id: number, start: number, end: number, changes: Changes, output: string, onProgress: OnProgress) =>
+    invoke<ScanItem>("trim_clip", { id, start, end, changes, output, progress: channel(onProgress) }),
   saveFrame: (id: number, at: number, output: string) => invoke<ScanItem>("save_frame", { id, at, output }),
   retouch: {
     open: (id: number) => invoke<{ width: number; height: number; step: number }>("retouch_open", { id }),

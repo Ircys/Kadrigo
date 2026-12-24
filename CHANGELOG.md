@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Slow motion: clips shot at 48 or more frames per second can be slowed down in the Trim window. The AI is told about it
+
 ## 0.10.0
 
 - Steady a shaky picture: an option in the Trim window for clips shot handheld

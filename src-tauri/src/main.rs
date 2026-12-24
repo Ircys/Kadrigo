@@ -268,14 +268,22 @@ async fn playable(app: tauri::AppHandle, id: u64) -> Result<tauri::ipc::Response
     .await
 }
 
-/// Cuts a part out of a clip, on request a steady one, and adds it to the list as a separate file.
+/// What can be done to a clip while trimming.
+#[derive(Clone, Copy, Deserialize)]
+struct Changes {
+    steady: bool,
+    /// How many times longer each frame is shown.
+    slower: u32,
+}
+
+/// Cuts a part out of a clip and adds it to the list as a separate file.
 #[tauri::command]
 async fn trim_clip(
     app: tauri::AppHandle,
     id: u64,
     start: f64,
     end: f64,
-    steady: bool,
+    changes: Changes,
     output: PathBuf,
     progress: Channel<f64>,
 ) -> Result<Item, String> {
@@ -284,14 +292,21 @@ async fn trim_clip(
         let report = state.watched(progress);
         let source = state.batch.lock().unwrap().source.clone();
         let file = state.file(id)?;
-        if !steady {
-            return state.add(&source, trim::cut(&state.tools, &file, &source, (start, end), &report)?, &output);
+        let mut rel = if changes.steady {
+            let work = state.cache.join(format!("steady-{id}"));
+            fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
+            let rel = steady::save(&state.tools, &file, &source, (start, end), &work, &report);
+            let _ = fs::remove_dir_all(&work);
+            rel?
+        } else {
+            trim::cut(&state.tools, &file, &source, (start, end), &report)?
+        };
+        if changes.slower > 1 {
+            let slowed = trim::slow(&state.tools, &file, &source, &rel, changes.slower);
+            let _ = fs::remove_file(source.join(&rel));
+            rel = slowed?;
         }
-        let work = state.cache.join(format!("steady-{id}"));
-        fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
-        let rel = steady::save(&state.tools, &file, &source, (start, end), &work, &report);
-        let _ = fs::remove_dir_all(&work);
-        state.add(&source, rel?, &output)
+        state.add(&source, rel, &output)
     })
     .await
 }

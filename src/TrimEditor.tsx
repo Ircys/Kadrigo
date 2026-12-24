@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Cuts } from "./api";
+import { api, type Changes, type Cuts } from "./api";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
 import { clamp, dragTime, Filmstrip, nearest, PlayButtons, usePlayable, usePlayer } from "./player";
@@ -8,7 +8,10 @@ import { clock } from "./text";
 /** Agencies take clips of 5 to 60 seconds. */
 const LENGTH = { min: 5, max: 60 };
 
-type Props = { item: Item; part?: [number, number]; onClose: () => void; onTrim: (start: number, end: number, steady: boolean) => void; onFrame: (at: number) => void };
+type Props = { item: Item; part?: [number, number]; onClose: () => void; onTrim: (start: number, end: number, changes: Changes) => void; onFrame: (at: number) => void };
+
+/** Slower than this, a clip does not look smooth any more. */
+const LEAST_FPS = 23.9;
 
 /** Full window with a player and a timeline. Positions are frame numbers, so nothing falls between frames. */
 export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
@@ -21,6 +24,8 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const [keep, setKeep] = useState(false);
   const [steady, setSteady] = useState(false);
+  const [slower, setSlower] = useState(1);
+  const speeds = [2, 4, 8].filter((times) => item.info!.fps / times >= LEAST_FPS);
   /** Any frame can be the first one. */
   const exact = steady || !keep;
 
@@ -51,7 +56,10 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
   const whole = first === 0 && end === count;
   const ready = !!cuts && !!url;
 
-  const { now, playing, seek, show, toggle, events } = usePlayer(frames, first, end, setError);
+  const { video, now, playing, seek, show, toggle, events } = usePlayer(frames, first, end, setError);
+  useEffect(() => {
+    if (video.current) Object.assign(video.current, { defaultPlaybackRate: 1 / slower, playbackRate: 1 / slower, muted: slower > 1 });
+  }, [video, slower, url]);
   // Once the frames are known, it goes to the start of the selection.
   useEffect(() => {
     if (cuts) seek(place.current);
@@ -157,8 +165,9 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
         <div>
           <p>
             {length.toFixed(1)} s selected
-            {length < LENGTH.min && <span className="over"> Agencies want at least {LENGTH.min} s.</span>}
-            {length > LENGTH.max && <span className="over"> Agencies take up to {LENGTH.max} s.</span>}
+            {slower > 1 && `, ${(length * slower).toFixed(1)} s in slow motion`}
+            {length * slower < LENGTH.min && <span className="over"> Agencies want at least {LENGTH.min} s.</span>}
+            {length * slower > LENGTH.max && <span className="over"> Agencies take up to {LENGTH.max} s.</span>}
           </p>
           <label className="lossless">
             <input type="checkbox" checked={!exact} disabled={!ready || steady} onChange={(e) => setKeep(e.target.checked)} />
@@ -168,6 +177,18 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
             <input type="checkbox" checked={steady} disabled={!ready} onChange={(e) => setSteady(e.target.checked)} />
             Steady a shaky picture <span className="hint">crops the edges a little, takes a few minutes in 4K</span>
           </label>
+          {speeds.length > 0 && (
+            <label className="lossless">
+              Speed
+              <select value={slower} disabled={!ready} onChange={(e) => setSlower(Number(e.target.value))}>
+                <option value={1}>Normal</option>
+                {speeds.map((times) => (
+                  <option key={times} value={times}>{`${times}× slower, ${Math.round(item.info!.fps / times)} fps`}</option>
+                ))}
+              </select>
+              {slower > 1 && <span className="hint">without sound</span>}
+            </label>
+          )}
         </div>
         <button className="quiet" onClick={onClose}>Cancel</button>
         <button
@@ -181,10 +202,10 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
         </button>
         <button
           className="primary"
-          disabled={!ready || (whole && !steady)}
+          disabled={!ready || (whole && !steady && slower === 1)}
           onClick={() => {
             onClose();
-            onTrim(frames[first], frames[end], steady);
+            onTrim(frames[first], frames[end], { steady, slower });
           }}
         >
           Save as new clip

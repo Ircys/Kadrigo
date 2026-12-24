@@ -325,6 +325,26 @@ fn saved_frame_is_the_chosen_one() {
 }
 
 #[test]
+fn slowed_clip_has_the_same_frames() {
+    let codecs: [&[&str]; 2] = [&["-pix_fmt", "yuv420p", "-bf", "3", "-g", "30"], &["-c:v", "prores_ks", "-profile:v", "standard"]];
+    for codec in codecs {
+        let sound = ["testsrc2=s=640x480:r=60000/1001:d=2", "-f", "lavfi", "-i", "sine=d=2", "-metadata", "creation_time=2026-12-23T18:24:32Z"];
+        let s = Setup::new("bieg.mov", &[&sound[..], codec].concat(), &[]);
+        let source = s.file.path.parent().unwrap();
+        let frames = trim::cuts(&tools(), &s.file.path).unwrap().frames;
+        let made = trim::cut(&tools(), &s.file, source, (frames[0], frames[frames.len() - 1]), GO_ON).unwrap();
+        let slowed = trim::slow(&tools(), &s.file, source, &made, 2).unwrap();
+        assert_eq!(slowed, Path::new("Trimmed/bieg-slow1.mov"));
+        let after = trim::cuts(&tools(), &source.join(&slowed)).unwrap().frames;
+        assert_eq!(after.len(), frames.len());
+        assert!((after[after.len() - 1] - 2.0 * frames[frames.len() - 1]).abs() < 0.001, "{after:?}");
+        let info = preview::make(&tools(), &MediaFile::open(source, slowed).unwrap(), &s.dir.path().join("work")).unwrap().info;
+        assert!((info.fps - 29.97).abs() < 0.005 && !info.sound && info.fix.is_none(), "{info:?}");
+        assert_eq!(info.date.as_deref(), Some("2026-12-23"));
+    }
+}
+
+#[test]
 fn shaky_clip_is_steadied() {
     let dir = tempfile::tempdir().unwrap();
     // A still picture seen by a trembling hand. The sound and the date have to survive.

@@ -60,7 +60,8 @@ fn edit(tools: &Tools, file: &MediaFile, folder: &Path) -> Result<u64, String> {
     let work = folder.join("work");
     let rel = if file.kind == Kind::Video {
         std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-        steady::save(tools, file, folder, (0.5, 0.9), &work, &|_| true)?;
+        let steady = steady::save(tools, file, folder, (0.5, 0.9), &work, &|_| true)?;
+        trim::slow(tools, file, folder, &steady, 2)?;
         let part = MediaFile::open(folder, trim::cut(tools, file, folder, (0.5, 1.5), &|_| true)?)?;
         let clip = Clip::open(tools, &part.path)?;
         let mark = |effect, x, y| clip.mark(tools, effect, clip.count() / 2, Rect { x, y, width: 300, height: 120 }, &|_| true);

@@ -171,6 +171,7 @@ button.dim { color: var(--dim); font-size: 13px; }
 .times { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; font-size: 14px; color: var(--dim); }
 .times b { color: var(--text); font-weight: 600; }
 .lossless { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.lossless select { padding-block: 3px; font-size: 14px; }
 .strip { display: flex; justify-content: center; gap: 6px; }
 .strip button { padding: 3px; display: grid; gap: 2px; justify-items: center; color: var(--dim); font-size: 12px; border-color: transparent; }
 .strip button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }

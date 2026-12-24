@@ -98,6 +98,30 @@ pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, (start, end): (f64, f
     result.map(|()| Path::new(FOLDER).join(name))
 }
 
+/// Saves the clip `made` from `file` once more, with every frame shown `times` longer, and returns its path relative
+/// to `source`. The picture is not compressed again and the sound is left out.
+pub fn slow(tools: &Tools, file: &MediaFile, source: &Path, made: &Path, times: u32) -> Result<PathBuf, String> {
+    let folder = source.join(FOLDER);
+    let name = new_name(&folder, &file.rel, "slow");
+    let partial = folder.join(format!("{UNFINISHED}{name}"));
+    let made = source.join(made);
+    let longer = format!("setts=pts=PTS*{times}:dts=DTS*{times}:duration=DURATION*{times}");
+    let mut ffmpeg = command(&tools.ffmpeg);
+    ffmpeg.args(["-v", "error", "-nostdin", "-y", "-i"]).arg(&made);
+    ffmpeg.args(["-map", "0:v:0", "-c", "copy", "-bsf:v", &longer, "-map_metadata", "0", "-movflags", "+faststart"]).arg(&partial);
+    let result = run(&mut ffmpeg, None, "FFmpeg").and_then(|_| {
+        let pictures = |path: &Path| Ok::<_, String>(read(tools, path)?.list.into_iter().map(|p| p.data).collect::<Vec<_>>());
+        if pictures(&made)? != pictures(&partial)? {
+            return Err("The check of the new clip failed: the picture differs from the original.".into());
+        }
+        rename(&partial, &folder.join(&name)).map_err(|e| format!("Could not save the clip: {e}"))
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    result.map(|()| Path::new(FOLDER).join(name))
+}
+
 pub(crate) const H264: &[&str] = &["-c:v", "libx264", "-preset", "fast", "-crf", "13"];
 
 /// The same kind of compression as in the original, so that agencies and editors treat both alike.

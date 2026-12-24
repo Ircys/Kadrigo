@@ -59,6 +59,9 @@ compression and the start moves to the nearest key frame.
 Shot handheld? **Steady a shaky picture** in the same window evens the clip out, on your computer and without AI. It
 enlarges the picture a little to hide the moving edges.
 
+Clips shot at 48 or more frames per second can be slowed down with **Speed**. It shows every frame for longer and makes
+up none, so the picture stays as sharp as it was. A clip at 50 fps becomes slow motion at 25 fps, without sound.
+
 The window can also save a single frame as a photo. A frame of a 4K clip has 8 MP, and agencies ask for at least 4.
 
 ![Trimming a clip](docs/trim.png)
