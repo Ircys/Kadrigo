@@ -3,12 +3,13 @@ import { api, type AiError } from "./api";
 import { MAKERS, NAMES, type Chosen, type Maker } from "./makers";
 import { limit, setLimit, spent } from "./spending";
 import { dollars } from "./text";
+import { useModal } from "./modal";
 
 type Props = { chosen: Chosen; onClose: () => void; onChange: (chosen: Chosen) => void };
 
 /** Whose AI to use, with the key for it or the local model, and the monthly limit. */
 export function KeyDialog({ chosen, onClose, onChange }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const [maker, setMaker] = useState<Maker>(chosen.maker);
   const [hasKey, setHasKey] = useState(false);
   const [key, setKey] = useState("");
@@ -21,9 +22,11 @@ export function KeyDialog({ chosen, onClose, onChange }: Props) {
   const local = maker === "local";
   const { name } = NAMES[maker];
 
-  useEffect(() => dialog.current?.showModal(), []);
+  // An answer about models can come after the user has already moved on to another AI.
+  const shown = useRef(maker);
 
   useEffect(() => {
+    shown.current = maker;
     let current = true;
     setHasKey(false);
     setKey("");
@@ -40,9 +43,11 @@ export function KeyDialog({ chosen, onClose, onChange }: Props) {
     setError("");
     try {
       const found = await api.localModels();
+      if (shown.current !== "local") return;
       setModels(found);
       setModel((now) => (found.includes(now) ? now : (found[0] ?? "")));
     } catch (e) {
+      if (shown.current !== "local") return;
       setModels([]);
       setError((e as AiError).message ?? String(e));
     }
@@ -109,7 +114,7 @@ export function KeyDialog({ chosen, onClose, onChange }: Props) {
             <input
               id="key"
               type="password"
-              autoFocus
+              data-first
               autoComplete="off"
               placeholder={hasKey ? "Saved. Paste another one to replace it" : "Paste the key"}
               value={key}

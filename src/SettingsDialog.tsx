@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
 import type { Saving } from "./api";
 import { NAMES, type Chosen } from "./makers";
 import { limit, spent } from "./spending";
 import { dollars } from "./text";
+import { useModal } from "./modal";
 
 type Props = {
   version: string;
@@ -21,8 +21,7 @@ type Props = {
 
 /** Settings of the whole app. Those of one folder are in the panel next to its files. */
 export function SettingsDialog(props: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
+  const dialog = useModal();
   const { chosen, ready, agencies, busy, saving } = props;
   const instead = (open: () => void) => () => {
     props.onClose();
@@ -72,7 +71,7 @@ export function SettingsDialog(props: Props) {
       </div>
       <p className="hint">Kadrigo {props.version} beta. Texts are kept on this computer while you work, also before you save the copies.</p>
       <div className="actions">
-        <button autoFocus className="primary" onClick={props.onClose}>Done</button>
+        <button data-first className="primary" onClick={props.onClose}>Done</button>
       </div>
     </dialog>
   );

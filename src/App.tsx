@@ -24,6 +24,7 @@ import { addKeywords, atOnce, checkPictures, checkPrice, dollars, estimate, file
 import { Tile } from "./Tile";
 import { TrimEditor } from "./TrimEditor";
 import { Viewer } from "./Viewer";
+import { useModal } from "./modal";
 
 /** `part` from 0 to 1 is for long work on one file. */
 type Work = { label: string; done: number; total: number; part?: number };
@@ -1076,23 +1077,21 @@ const stateOf = ({ label, done, total, part }: Work) =>
   part !== undefined ? `${label}: ${Math.floor(part * 100)}%` : total > 0 ? `${label}: ${done} of ${total}` : label;
 
 function CloseDialog({ work, onLeave, onClose }: { work: Work; onLeave: () => void; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
+  const dialog = useModal();
   return (
     <dialog ref={dialog} onClose={onClose}>
       <h2>Close Kadrigo now?</h2>
       <p>It is not done yet. {stateOf(work)}.</p>
       <div className="actions">
         <button className="quiet" onClick={onLeave}>Close</button>
-        <button autoFocus className="primary" onClick={onClose}>Keep working</button>
+        <button data-first className="primary" onClick={onClose}>Keep working</button>
       </div>
     </dialog>
   );
 }
 
 function AgainDialog(props: { count: number; price: string; onClose: () => void; onDescribe: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
+  const dialog = useModal();
   return (
     <dialog ref={dialog} onClose={props.onClose}>
       <h2>Describe {files(props.count)} again?</h2>
@@ -1114,8 +1113,7 @@ function AgainDialog(props: { count: number; price: string; onClose: () => void;
 }
 
 function ReplaceDialog(props: { found: number; rest: number; onClose: () => void; onReplace: () => void; onSkip: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
+  const dialog = useModal();
   const choose = (action: () => void) => () => {
     props.onClose();
     action();

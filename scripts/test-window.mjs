@@ -298,6 +298,7 @@ try {
   await text("Steadying: ");
   await happen("Window", "tauri://close-requested", null);
   await text("Close Kadrigo now?");
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Keep working", "Enter would close the app");
   await shot("closing");
   await Promise.all([page.waitForEvent("close"), button("Close").click()]);
   console.log("The window works.");

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useModal } from "./modal";
 
 const PAGES = [
   {
@@ -46,10 +47,9 @@ const PAGES = [
 ];
 
 export function Guide({ onClose }: { onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const [page, setPage] = useState(0);
   const last = page === PAGES.length - 1;
-  useEffect(() => dialog.current?.showModal(), []);
 
   return (
     <dialog ref={dialog} className="guide" onClose={onClose}>
@@ -59,7 +59,7 @@ export function Guide({ onClose }: { onClose: () => void }) {
       <div className="actions">
         {!last && <button className="quiet" onClick={onClose}>Skip</button>}
         {page > 0 && <button onClick={() => setPage(page - 1)}>Back</button>}
-        <button autoFocus className="primary" onClick={() => (last ? onClose() : setPage(page + 1))}>{last ? "Got it" : "Next"}</button>
+        <button data-first className="primary" onClick={() => (last ? onClose() : setPage(page + 1))}>{last ? "Got it" : "Next"}</button>
       </div>
     </dialog>
   );
