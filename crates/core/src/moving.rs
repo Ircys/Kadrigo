@@ -336,7 +336,8 @@ impl Clip {
             // Otherwise it could keep the transparency, and encoders do not take that.
             format_args!("yuv{}p{}", self.chroma, if self.deep { "10le" } else { "" })
         ));
-        ffmpeg.args(["-map", "[out]", "-map", "0:a?", "-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"]);
+        // Only the first sound track: the second one of new iPhones is in a format that FFmpeg does not know.
+        ffmpeg.args(["-map", "[out]", "-map", "0:a:0?", "-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"]);
         ffmpeg.args(["-fps_mode", "passthrough", "-enc_time_base", "1:120000"]);
         ffmpeg.args(encoder).arg(target);
         let mut child = ffmpeg
