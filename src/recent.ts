@@ -1,7 +1,7 @@
 /** Recently used folders, newest first, with the names of files that the user left out. */
 const MAX = 5;
 
-function read<T>(name: string, empty: T): T {
+export function read<T>(name: string, empty: T): T {
   try {
     return JSON.parse(localStorage.getItem(name) ?? "") ?? empty;
   } catch {

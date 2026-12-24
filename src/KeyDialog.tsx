@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type AiError } from "./api";
+import { limit, setLimit, spent } from "./spending";
+import { dollars } from "./text";
 
 type Props = { hasKey: boolean; onClose: () => void; onChange: (hasKey: boolean) => void };
 
 export function KeyDialog({ hasKey, onClose, onChange }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [key, setKey] = useState("");
+  const before = String(limit() ?? "");
+  const [most, setMost] = useState(before);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -15,8 +19,12 @@ export function KeyDialog({ hasKey, onClose, onChange }: Props) {
     setBusy(true);
     setError("");
     try {
-      await api.saveKey(key);
-      onChange(true);
+      if (key.trim()) {
+        await api.saveKey(key);
+        onChange(true);
+      }
+      const value = parseFloat(most.replace(",", "."));
+      setLimit(value >= 0 ? value : null);
       onClose();
     } catch (e) {
       setError((e as AiError).message ?? String(e));
@@ -64,10 +72,20 @@ export function KeyDialog({ hasKey, onClose, onChange }: Props) {
         />
         {error && <p className="error" role="alert">{error}</p>}
         <p className="hint">Stored in Windows Credential Manager. Keep it private.</p>
+        {hasKey && (
+          <div className="spending">
+            <span>Spent this month: {dollars(spent())}</span>
+            <label>
+              Monthly limit, $
+              <input inputMode="decimal" placeholder="none" value={most} onChange={(e) => setMost(e.target.value)} />
+            </label>
+            <p className="hint">Counted by Kadrigo on this computer. The AI stops before it goes over the limit.</p>
+          </div>
+        )}
         <div className="actions">
           {hasKey && <button type="button" className="quiet" onClick={remove}>Remove key</button>}
           <button type="button" onClick={onClose}>Close</button>
-          <button className="primary" disabled={busy || !key.trim()}>
+          <button className="primary" disabled={busy || (!key.trim() && most === before)}>
             {busy ? "Checking…" : "Save"}
           </button>
         </div>

@@ -193,6 +193,10 @@ dialog { height: fit-content; background: var(--panel); color: inherit; border: 
 dialog[open] { align-content: start; display: grid; gap: 14px; }
 dialog::backdrop { background: rgb(0 0 0 / .6); }
 dialog form { display: grid; gap: 8px; }
+.spending { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; border: 1px solid var(--line); border-width: 1px 0; padding: 14px 0; margin: 6px 0; }
+.spending label { display: flex; align-items: center; gap: 8px; }
+.spending input { width: 80px; }
+.spending .hint { width: 100%; margin: 0; }
 dialog ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .actions .quiet { margin-right: auto; }

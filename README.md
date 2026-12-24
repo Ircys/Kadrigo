@@ -75,7 +75,7 @@ click. Your API key is stored in Windows Credential Manager.
 
 You pay Anthropic for the AI directly. Expect around $0.40 per 1,000 photos in Fast mode and about 20 times more in
 Precise, which writes noticeably better. **Check for brands** costs up to about $0.12 per clip in Precise and under $0.01 in
-Fast.
+Fast. The app adds up what you spend each month, and you can set a limit it will not go over.
 
 ## Not there yet
 

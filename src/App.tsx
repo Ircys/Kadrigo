@@ -12,6 +12,7 @@ import { NOWHERE, type License, type Place } from "./license";
 import { forgetFolder, leftOut, recentFolders, rememberFolder, rememberLeftOut } from "./recent";
 import { RetouchEditor } from "./RetouchEditor";
 import { alike, lookOf } from "./similar";
+import { fits, limit, spend } from "./spending";
 import { addKeywords, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
 import { TrimEditor } from "./TrimEditor";
 import { Viewer } from "./Viewer";
@@ -37,7 +38,7 @@ export function App() {
   const itemsNow = useRef(items);
   itemsNow.current = items;
   const [work, setWork] = useState<Work | null>(null);
-  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number } | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean } | null>(null);
   const [cost, setCost] = useState(0);
   const [existing, setExisting] = useState<{ ids: number[]; found: number[] } | null>(null);
   const [guideOpen, setGuideOpen] = useState(!stored("guide"));
@@ -193,12 +194,28 @@ export function App() {
     if (picked !== output) setItems((all) => all.map((i) => (i.status === "saved" ? { ...i, status: "described" } : i)));
   }
 
+  function pay(price: number) {
+    setCost((c) => c + price);
+    spend(price);
+  }
+
   async function describe(ids: number[]) {
     let failed = 0;
+    let done = 0;
+    let limited = false;
+    // Files on their way to the AI count too, because their price is known only after the answer.
+    let underway = 0;
     const branded: number[] = [];
     let fatal = "";
     const byId = new Map(items.map((item) => [item.id, item]));
     await run("Describing", ids, 4, async (id) => {
+      const price = estimate([byId.get(id)!.kind], quality);
+      if (!fits(underway + price)) {
+        limited = true;
+        stop.current = true;
+        return;
+      }
+      underway += price;
       update(id, { status: "describing", error: undefined });
       try {
         const result = await api.describe(
@@ -207,7 +224,8 @@ export function App() {
           note,
           licenseOf(byId.get(id)!, shared) === "editorial" ? { dateline: prefixOf(byId.get(id)!, shared) } : null,
         );
-        setCost((c) => c + result.cost);
+        pay(result.cost);
+        done += 1;
         // A closer look is worth more than what the AI noticed in passing.
         const known = byId.get(id)!;
         const item = known.check ? known : { ...known, brands: result.brands };
@@ -223,8 +241,10 @@ export function App() {
           stop.current = true;
         }
       }
+      underway -= price;
     });
     if (fatal) setMessage({ text: fatal, error: true });
+    else if (limited) setMessage({ text: `${done ? `${files(done)} described. The rest` : "This"} would go over your limit of $${limit()} a month.`, error: true, limit: true });
     else if (failed) setMessage({ text: `Could not describe ${files(failed)}.`, error: true });
     else if (stop.current) setMessage({ text: "Stopped." });
     else if (branded.length) {
@@ -259,11 +279,15 @@ export function App() {
     setItems((all) => all.map((i) => (i.short && i.status === "saved" ? { ...i, status: "described" } : i)));
   }
 
-  async function checkBrands(id: number) {
+  async function checkBrands({ id, info, kind }: Item) {
+    if (!fits(checkPrice(info!, kind, quality))) {
+      setMessage({ text: `This check would go over your limit of $${limit()} a month.`, error: true, limit: true });
+      return;
+    }
     await run("Checking for brands", [id], 1, async () => {
       try {
         const { cost: price, ...found } = await api.checkBrands(id, quality);
-        setCost((c) => c + price);
+        pay(price);
         update(id, found);
         const count = found.brands.length;
         const text = count === 0 ? "No brands found." : count === 1 ? "Found 1 brand or text." : `Found ${count} brands or texts.`;
@@ -494,6 +518,7 @@ export function App() {
                     Show
                   </button>
                 )}
+                {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>Change the limit</button>}
               </>
             ) : (
               <span>
@@ -539,7 +564,7 @@ export function App() {
           price={roughly(checkPrice(toCheck.info!, toCheck.kind, quality))}
           onClose={() => setChecking(null)}
           onTrim={() => openTrim(toCheck.id, toCheck.check?.clean ?? undefined)}
-          onCheck={() => checkBrands(toCheck.id)}
+          onCheck={() => checkBrands(toCheck)}
         />
       )}
       {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end) => addMade("Trimming", toTrim, () => api.trim(toTrim.id, start, end, output))} />}
