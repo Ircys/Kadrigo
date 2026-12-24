@@ -149,7 +149,7 @@ The prices are from December 2026. For Claude they were measured, for Gemini and
 The instructions for the AI were written and tested with Claude, so other models may follow them less closely. If you use
 Gemini or OpenAI, please [say how it went](../../issues/new/choose).
 
-For a local model, install Ollama, type `ollama pull qwen3-vl:4b` in the Terminal and pick the model in the app. Its texts are
+For a local model, install Ollama, type `ollama pull gemma3:4b` in the Terminal and pick the model in the app. Its texts are
 simpler and need more corrections. **Check for brands** needs a paid AI.
 
 ## What leaves your computer
