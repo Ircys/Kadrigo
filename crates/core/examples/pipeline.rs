@@ -46,9 +46,9 @@ fn main() {
             }
             let edited = if quick { 0 } else { edit(&tools, &plain, &std::env::temp_dir().join("kadrigo-edits"))? };
             Ok(format!(
-                "{}x{} {:.1}s {:.0}fps, {} frames, {} kB of {} kB{}, preview {seen:.1}s, save {:.1}s, edit {:.1}s to {} kB",
+                "{}x{} {:.1}s {:.0}fps, {} frames, {} kB of {} kB{}{}, preview {seen:.1}s, save {:.1}s, edit {:.1}s to {} kB",
                 p.info.width, p.info.height, p.info.duration, p.info.fps, p.frames.len(), bytes / 1000,
-                file.size / 1000, p.info.fix.map(|fix| format!(", {}", fix.label)).unwrap_or_default(), saved - seen, start.elapsed().as_secs_f32() - saved, edited / 1000
+                file.size / 1000, if p.info.damaged { ", DAMAGED" } else { "" }, p.info.fix.map(|fix| format!(", {}", fix.label)).unwrap_or_default(), saved - seen, start.elapsed().as_secs_f32() - saved, edited / 1000
             ))
         });
         match result {
