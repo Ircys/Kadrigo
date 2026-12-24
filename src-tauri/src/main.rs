@@ -9,7 +9,7 @@ use kadrigo_core::ai::{self, AiError, Described, Editorial, Notes, Quality};
 use kadrigo_core::brands::{self, Checked};
 use kadrigo_core::dust::Spot;
 use kadrigo_core::fill::Rect;
-use kadrigo_core::history::{Entry, History, Original};
+use kadrigo_core::history::{Entry, Folder, History, Original};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::{Clip, Mark};
 use kadrigo_core::preview::{self, Info, Preview};
@@ -649,6 +649,17 @@ async fn delete_past(app: tauri::AppHandle, id: i64) -> Result<(), String> {
     blocking(move || app.state::<App>().history.delete(id)).await
 }
 
+/// Folders that the user has opened.
+#[tauri::command]
+async fn folders(app: tauri::AppHandle) -> Result<Vec<Folder>, String> {
+    blocking(move || app.state::<App>().history.folders()).await
+}
+
+#[tauri::command]
+async fn keep_folder(app: tauri::AppHandle, folder: Folder) -> Result<(), String> {
+    blocking(move || app.state::<App>().history.keep_folder(&folder)).await
+}
+
 #[tauri::command]
 fn copy_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
     app.clipboard().write_text(text).map_err(|e| format!("Could not copy: {e}"))
@@ -776,7 +787,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
-            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, set_uploaded, write_csv, history, delete_past,
+            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, set_uploaded, write_csv, history, delete_past, folders, keep_folder,
             copy_text, categories, has_key, save_key, delete_key, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())

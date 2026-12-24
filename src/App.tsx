@@ -7,14 +7,15 @@ import { api, pool, type AiError, type Categories, type Changes, type Kind, type
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
+import { fresh, keep, readFolders, type Folder } from "./folders";
 import { Guide } from "./Guide";
 import { History } from "./History";
 import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, releaseOf, repeats, restore, toDraft, toEntry, VIEWS, viewsOf, type Draft, type Item, type View } from "./item";
 import { Icon, Logo, type IconName } from "./Icons";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
-import { forgetFolder, leftOut, recentFolders, rememberFolder, rememberLeftOut } from "./recent";
 import { RetouchEditor } from "./RetouchEditor";
+import { SettingsDialog } from "./SettingsDialog";
 import { alike, lookOf } from "./similar";
 import { fits, limit, spend } from "./spending";
 import { addKeywords, AT_ONCE, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
@@ -77,10 +78,29 @@ export function App() {
   const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
   const stop = useRef(false);
 
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const foldersNow = useRef(folders);
+  /** The folder on the screen, once its files are known. Before that there is nothing to keep. */
+  const [opened, setOpened] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
   useEffect(() => {
     api.hasKey().then(setHasKey);
     api.categories().then(setCategories);
+    readFolders().then(changeFolders, (e) => setMessage({ text: String(e), error: true }));
   }, []);
+  function changeFolders(list: Folder[]) {
+    foldersNow.current = list;
+    setFolders(list);
+  }
+  const folderOf = (path: string) => foldersNow.current.find((folder) => folder.path === path) ?? fresh(path);
+  function keepFolder(folder: Folder) {
+    const list = foldersNow.current;
+    const known = list.find(({ path }) => path === folder.path);
+    if (known && JSON.stringify(known) === JSON.stringify({ ...known, ...folder })) return;
+    changeFolders(known ? list.map((one) => (one === known ? folder : one)) : [folder, ...list]);
+    return keep(folder).catch((e) => setMessage({ text: String(e), error: true }));
+  }
   useEffect(() => localStorage.setItem("quality", quality), [quality]);
   useEffect(() => Object.entries(saving).forEach(([name, on]) => localStorage.setItem(name, on ? "yes" : "no")), [saving]);
 
@@ -110,11 +130,41 @@ export function App() {
       return api.remember(item.id, entry).catch((e) => setMessage({ text: String(e), error: true }));
     }));
   }, [shared]);
+  /** What belongs to the whole folder goes to the same place as the texts. */
+  const keepOpened = useRef<() => unknown>(undefined);
+  keepOpened.current = () => {
+    if (!opened) return;
+    const before = folderOf(opened);
+    // Files that Stop kept off the list still have their notes.
+    const listed = new Set(items.map((i) => i.name));
+    keepFolder({
+      ...before,
+      output: output === besides(opened) ? "" : output,
+      note,
+      license,
+      place,
+      notes: Object.fromEntries([...Object.entries(before.notes).filter(([name]) => !listed.has(name)), ...items.flatMap((i) => (i.note ? [[i.name, i.note]] : []))]),
+      out: [...before.out.filter((name) => !listed.has(name)), ...items.filter((i) => i.out).map((i) => i.name)],
+      unsaved: items.filter((i) => !i.out && i.draft && !isBlank(i.draft) && i.status !== "saved").length,
+    });
+  };
+  const lastFlush = useRef(flush);
+  lastFlush.current = flush;
+  /** Runs soon after the first change and does not wait for a break in the changes, so a power cut takes away less than a second of work. */
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     pending.current = items.filter((i) => i.info && ((i.draft && !isBlank(i.draft)) || i.check !== undefined || i.origin) && i.status !== "saving");
-    const timer = setTimeout(flush, EDIT_PAUSE);
-    return () => clearTimeout(timer);
-  }, [items, flush]);
+    timer.current ??= setTimeout(() => {
+      timer.current = undefined;
+      lastFlush.current();
+      keepOpened.current?.();
+    }, EDIT_PAUSE);
+  }, [items, flush, opened, output, note, license, place]);
+  /** Keeps everything right now, before something else takes its place on the screen. */
+  function keepAll() {
+    keepOpened.current?.();
+    return lastFlush.current();
+  }
 
   /** One batch: progress counter, a few files at a time, can be stopped. */
   async function run(label: string, ids: number[], parallel: number, one: (id: number) => Promise<void>) {
@@ -138,8 +188,10 @@ export function App() {
     api.clip.stop();
   }
 
-  async function load(from: string, to: string) {
-    flush();
+  async function load(folder: Folder) {
+    const from = folder.path;
+    const to = folder.output || besides(from);
+    const kept = { ...shared, license: folder.license, place: folder.place };
     known.current.clear();
     looks.current.clear();
     setAlikes({});
@@ -152,11 +204,10 @@ export function App() {
     setWork({ label: "Looking for files", done: 0, total: 0 });
     try {
       const found = await api.scan(from, to);
+      keepFolder(folder);
       setOthers(await api.others(from, to));
-      rememberFolder(from);
       const past = new Map(found.map((item) => [item.id, item.past]));
-      const out = leftOut(from);
-      setItems(found.map((item) => ({ ...item, status: "loading", out: out.includes(item.name) })));
+      setItems(found.map((item) => ({ ...item, status: "loading", out: folder.out.includes(item.name), note: folder.notes[item.name] })));
       if (found.length === 0) {
         setWork(null);
         setMessage({ text: "No JPG, HEIC, TIFF, MP4 or MOV files in this folder.", error: true });
@@ -175,7 +226,7 @@ export function App() {
             ? { ...seen, ...restore(before), status: before.saved ? "saved" : "described" }
             : { ...seen, draft: toDraft({ ...texts!, adobe: null, shutterstock: [] }), status: "described" };
           if (!item.draft) item.status = "ready";
-          known.current.set(id, JSON.stringify(toEntry(item as Item, shared)));
+          known.current.set(id, JSON.stringify(toEntry(item as Item, kept)));
           update(id, item);
         } catch (e) {
           update(id, { status: "error", error: String(e) });
@@ -187,9 +238,9 @@ export function App() {
         setItems((all) => all.filter((item) => item.status !== "loading"));
         setMessage({ text: "Stopped. Files without a preview are not on the list." });
       }
+      setOpened(from);
     } catch (e) {
       setWork(null);
-      forgetFolder(from);
       setMessage({ text: String(e), error: true });
     }
   }
@@ -219,27 +270,34 @@ export function App() {
 
   /** Set after an attempt to close the window in the middle of the work. */
   const [closing, setClosing] = useState(false);
-  const lastFlush = useRef(flush);
-  lastFlush.current = flush;
+  const beforeClosing = useRef(keepAll);
+  beforeClosing.current = keepAll;
   useEffect(() => {
     const listening = api.onClose(async () => {
       setClosing(!free.current);
-      if (free.current) await lastFlush.current();
+      if (free.current) await beforeClosing.current();
       return free.current;
     });
     return () => void listening.then((stop) => stop());
   }, []);
 
   async function openSource(picked: string) {
-    const target = `${picked.replace(/[\\/]+$/, "")} - tagged`;
+    keepAll();
+    setOpened("");
+    setInHistory(false);
+    const folder = { ...folderOf(picked), shown: true };
     setSource(picked);
-    setOutput(target);
+    setOutput(folder.output || besides(picked));
+    setNote(folder.note);
+    setLicense(folder.license);
+    setPlace(folder.place);
     setCost(0);
-    await load(picked, target);
+    await load(folder);
   }
 
   function goHome() {
-    flush();
+    keepAll();
+    setOpened("");
     setInHistory(false);
     setSource("");
     setOutput("");
@@ -249,6 +307,12 @@ export function App() {
     setPlace(NOWHERE);
     setCost(0);
     setMessage(null);
+  }
+
+  /** Texts and notes stay, in case the folder comes back. */
+  function removeFolder(folder: Folder) {
+    if (folder.path === source) goHome();
+    keepFolder({ ...folderOf(folder.path), shown: false });
   }
 
   function closeGuide() {
@@ -492,11 +556,9 @@ export function App() {
   }, []);
   const leaveOut = useCallback(
     (id: number, out: boolean) => {
-      const next = itemsNow.current.map((i) => (i.id === id ? { ...i, out } : i));
-      setItems(next);
-      rememberLeftOut(source, next.filter((i) => i.out).map((i) => i.name));
+      update(id, { out });
     },
-    [source],
+    [update],
   );
   const select = useCallback((id: number) => {
     setSelected(id);
@@ -673,13 +735,29 @@ export function App() {
         <h1><Logo /> <span>Kadrigo</span></h1>
         <nav aria-label="Main">
           <NavButton icon="home" label="Home" current={!source && !inHistory} disabled={!!work} onClick={goHome} />
-          {source && <NavButton icon="folder" label={nameOf(source)} title={source} current={!inHistory} onClick={() => setInHistory(false)} />}
           <NavButton icon="history" label="History" current={inHistory} onClick={() => (flush(), setInHistory(true))} />
         </nav>
-        <nav aria-label="Settings">
+        <nav aria-label="Folders" className="folders">
+          {folders.some((folder) => folder.shown) && <h3>Folders</h3>}
+          {folders.filter((folder) => folder.shown).map((folder) => {
+            const here = folder.path === source;
+            const unsaved = folder.unsaved ? `${files(folder.unsaved)} not saved yet` : "";
+            return (
+              <div key={folder.path}>
+                <button aria-label={folder.path} title={[folder.path, unsaved].filter(Boolean).join("\n")} aria-current={here && !inHistory ? "page" : undefined} disabled={!!work && !here} onClick={() => (here ? setInHistory(false) : openSource(folder.path))}>
+                  <Icon name="folder" /> <i>{nameOf(folder.path).slice(0, 2)}</i> <span>{nameOf(folder.path)}</span>
+                  {unsaved && <b aria-label={unsaved}>{folder.unsaved}</b>}
+                </button>
+                <button className="remove" aria-label={`Remove ${folder.path} from the list`} title="Remove from the list. The files and their texts stay." disabled={!!work} onClick={() => removeFolder(folder)}><Icon name="close" /></button>
+              </div>
+            );
+          })}
+        </nav>
+        <nav aria-label="App">
           <NavButton icon="agency" label="Agencies" disabled={!!work} onClick={() => setAgenciesOpen(true)} />
-          <NavButton icon="key" label={hasKey ? "API key" : "Add API key"} onClick={() => setKeyOpen(true)} />
+          {!hasKey && <NavButton icon="key" label="Add API key" onClick={() => setKeyOpen(true)} />}
           <NavButton icon="guide" label="Guide" onClick={() => setGuideOpen(true)} />
+          <NavButton icon="settings" label="Settings" onClick={() => setSettingsOpen(true)} />
           <span className="hint version">{version} beta</span>
         </nav>
       </aside>
@@ -687,7 +765,7 @@ export function App() {
       {inHistory && <History />}
       {!source && (
         <main className="landing" hidden={inHistory}>
-          <Home onPick={pickSource} onOpen={openSource} message={message?.error ? message.text : ""} />
+          <Home onPick={pickSource} message={message?.error ? message.text : ""} />
         </main>
       )}
       {source && (
@@ -792,6 +870,21 @@ export function App() {
       {dragged && <div className="drop">Drop to open this folder</div>}
       {keyOpen && <KeyDialog hasKey={hasKey} onChange={setHasKey} onClose={() => setKeyOpen(false)} />}
       {agenciesOpen && <AgenciesDialog chosen={agencies} onChange={changeAgencies} onClose={() => setAgenciesOpen(false)} />}
+      {settingsOpen && (
+        <SettingsDialog
+          version={version}
+          hasKey={hasKey}
+          agencies={namesOf(agenciesOf(agencies))}
+          busy={!!work}
+          saving={saving}
+          onShort={(short) => changeSaving({ short }, (i) => i.short)}
+          onConvert={(convert) => changeSaving({ convert }, (i) => i.info?.fix)}
+          onSilent={(silent) => changeSaving({ silent }, (i) => i.info?.sound)}
+          onKey={() => setKeyOpen(true)}
+          onAgencies={() => setAgenciesOpen(true)}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       {guideOpen && <Guide onClose={closeGuide} />}
       {toCheck && (
         <CheckDialog
@@ -822,7 +915,7 @@ export function App() {
         />
       )}
       {inView && <Viewer item={inView} onClose={() => setViewed(null)} />}
-      {closing && work && <CloseDialog work={work} onClose={() => setClosing(false)} />}
+      {closing && work && <CloseDialog work={work} onLeave={async () => (await keepAll(), api.close())} onClose={() => setClosing(false)} />}
       {againOpen && (
         <AgainDialog
           count={texts.length}
@@ -844,6 +937,8 @@ export function App() {
   );
 }
 
+/** Where the copies go unless the user picks another folder. */
+const besides = (path: string) => `${path.replace(/[\\/]+$/, "")} - tagged`;
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 function NavButton(props: { icon: IconName; label: string; title?: string; current?: boolean; disabled?: boolean; onClick: () => void }) {
@@ -854,8 +949,7 @@ function NavButton(props: { icon: IconName; label: string; title?: string; curre
   );
 }
 
-function Home(props: { onPick: () => void; onOpen: (path: string) => void; message: string }) {
-  const recent = recentFolders();
+function Home(props: { onPick: () => void; message: string }) {
   return (
     <section className="home">
       <h2>Tag your stock photos and clips</h2>
@@ -867,18 +961,6 @@ function Home(props: { onPick: () => void; onOpen: (path: string) => void; messa
         <p className="hint">JPG, HEIC, TIFF, MP4, MOV</p>
       </div>
       {props.message && <p className="error" role="alert">{props.message}</p>}
-      {recent.length > 0 && (
-        <div className="recent">
-          <h3>Recent folders</h3>
-          {recent.map((path) => (
-            <button key={path} aria-label={path} title={path} onClick={() => props.onOpen(path)}>
-              <Icon name="folder" />
-              <b>{nameOf(path)}</b>
-              <span>{path}</span>
-            </button>
-          ))}
-        </div>
-      )}
     </section>
   );
 }
@@ -942,7 +1024,7 @@ function UploadedTo({ name, sent, all, onChange }: { name: string; sent: number;
 const stateOf = ({ label, done, total, part }: Work) =>
   part !== undefined ? `${label}: ${Math.floor(part * 100)}%` : total > 0 ? `${label}: ${done} of ${total}` : label;
 
-function CloseDialog({ work, onClose }: { work: Work; onClose: () => void }) {
+function CloseDialog({ work, onLeave, onClose }: { work: Work; onLeave: () => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
   return (
@@ -950,7 +1032,7 @@ function CloseDialog({ work, onClose }: { work: Work; onClose: () => void }) {
       <h2>Close Kadrigo now?</h2>
       <p>It is not done yet. {stateOf(work)}.</p>
       <div className="actions">
-        <button className="quiet" onClick={api.close}>Close</button>
+        <button className="quiet" onClick={onLeave}>Close</button>
         <button autoFocus className="primary" onClick={onClose}>Keep working</button>
       </div>
     </dialog>

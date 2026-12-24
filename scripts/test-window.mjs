@@ -40,9 +40,8 @@ let count = 0;
 const shot = (name) => page.screenshot({ path: `${pictures}/${++count}-${name}.png` });
 const idle = () => page.waitForFunction(() => document.querySelector(".paper") && !document.querySelector(".paper.busy, .note"));
 async function open(folder) {
-  await page.evaluate((folder) => localStorage.setItem("recent", JSON.stringify([folder])), folder);
   await button("Home").click();
-  await button(folder).click();
+  await drop(folder);
 }
 /** Says what the window hears from Windows when something happens to it. */
 const happen = (kind, event, payload) =>
@@ -88,12 +87,11 @@ async function steady() {
 }
 
 try {
-  await page.evaluate((folder) => {
-    localStorage.setItem("guide", "seen");
-    localStorage.setItem("recent", JSON.stringify([folder]));
-  }, folder);
+  await page.evaluate(() => localStorage.setItem("guide", "seen"));
   await page.reload();
-  await button(folder).click();
+  await button("Choose folder").waitFor();
+  await page.waitForTimeout(1000);
+  await drop(folder);
   await button("Write myself").click();
   await fill("photo.jpg", "Red box", "A red box on a gray wall.", "box, wall");
   await button("Save 1 file").click();
@@ -219,6 +217,21 @@ try {
   await text("1 file already had texts inside.");
   assert.match(await says("phone.jpg"), /1200 × 1800/);
   await shot("photo from a phone");
+
+  // Nothing is saved here, so the texts have to come back on their own.
+  await button(folder).click();
+  await pick("photo.jpg");
+  await page.getByRole("tab", { name: "Whole folder" }).click();
+  await button("Add to all").waitFor();
+  await fill("photo.jpg", "Kept without saving", "A red box on a gray wall.", "box, wall");
+  await page.waitForTimeout(1500);
+  await page.reload();
+  await button(folder).click();
+  assert.equal(await (await pick("photo.jpg")).getByLabel("Title").inputValue(), "Kept without saving");
+  await shot("folders");
+  await button("Settings").click();
+  await shot("settings");
+  await button("Done").click();
 
   await button("History").click();
   await page.locator(".past").first().waitFor();

@@ -7,7 +7,7 @@ const PAGES = [
   },
   {
     title: "Pick a folder",
-    text: ["Choose the folder with your photos (JPG, HEIC, TIFF) and clips (MP4, MOV). Subfolders are included."],
+    text: ["Choose the folder with your photos (JPG, HEIC, TIFF) and clips (MP4, MOV). Subfolders are included.", "The folder stays in the side bar with everything you have done, also when it is not saved to files yet. The cross next to it takes it off the list."],
   },
   {
     title: "Describe your files",
