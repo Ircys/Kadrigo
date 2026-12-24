@@ -10,6 +10,7 @@ use kadrigo_core::brands::{self, Checked};
 use kadrigo_core::dust::Spot;
 use kadrigo_core::fill::Rect;
 use kadrigo_core::history::{Entry, Folder, History, Original};
+use kadrigo_core::kept::{self, Kept};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::{Clip, Mark};
 use kadrigo_core::preview::{self, Info, Preview};
@@ -31,13 +32,18 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
+/// Bytes on disk for previews, enough for several thousand files.
+const MOST_PREVIEWS: u64 = 2_000_000_000;
+
 /// Spots of dust removed together are one entry.
 type Marks = Vec<Vec<Mark>>;
 
 struct App {
     tools: Tools,
     history: History,
-    /// Previews stay on disk, so that hundreds of files do not fill the memory.
+    /// Previews stay on disk, so that hundreds of files do not fill the memory and a folder opens at once the next time.
+    previews: Kept,
+    /// Files needed only as long as the folder is open.
     cache: PathBuf,
     batch: Mutex<Batch>,
     /// The photo in the retouch window.
@@ -53,7 +59,8 @@ struct App {
 struct Batch {
     source: PathBuf,
     files: HashMap<u64, MediaFile>,
-    infos: HashMap<u64, (Info, Vec<f64>)>,
+    /// What is known about a file, and where its preview is.
+    infos: HashMap<u64, (Info, PathBuf)>,
 }
 
 #[derive(Serialize)]
@@ -68,6 +75,8 @@ struct Item {
     jpg: Option<String>,
     /// Texts from an earlier session. `saved` only if the copy is still in the output folder.
     past: Option<Entry>,
+    /// The preview, if it is there from the last time.
+    seen: Option<Seen>,
 }
 
 /// Options for all copies in the folder.
@@ -118,7 +127,7 @@ impl App {
         });
         let last = |path: &Option<PathBuf>| path.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
         let name = file.rel.to_string_lossy().into_owned();
-        (id, Item { id, name, short: last(&file.short), jpg: last(&file.jpg), kind: file.kind, size: file.size, past })
+        (id, Item { id, name, short: last(&file.short), jpg: last(&file.jpg), kind: file.kind, size: file.size, past, seen: None })
     }
 
     /// Puts a file made by the app on the list.
@@ -154,31 +163,18 @@ impl App {
         Ok(copy)
     }
 
-    fn frame_path(&self, id: u64, index: usize) -> PathBuf {
-        self.cache.join(format!("{id}-{index}.jpg"))
-    }
-
-    fn thumb_path(&self, id: u64) -> PathBuf {
-        self.cache.join(format!("{id}-thumb.jpg"))
-    }
-
     fn record(&self, id: u64, entry: &Entry, copy: Option<&Path>) -> Result<(), String> {
         let file = self.file(id)?;
-        let thumb = fs::read(self.thumb_path(id)).unwrap_or_default();
+        let place = self.batch.lock().unwrap().infos.get(&id).map(|(_, place)| place.clone());
+        let thumb = place.and_then(|place| kept::thumb(&place)).unwrap_or_default();
         let name = file.rel.to_string_lossy();
         let original = Original { path: &file.path, size: file.size, name: &name, kind: file.kind, thumb: &thumb };
         self.history.record(&original, entry, copy)
     }
 
     fn cached_preview(&self, id: u64) -> Result<Preview, String> {
-        let known = self.batch.lock().unwrap().infos.get(&id).cloned();
-        let (info, times) = known.ok_or("The preview of this file is not ready yet.")?;
-        let mut frames = Vec::new();
-        for (index, at) in times.into_iter().enumerate() {
-            let jpeg = fs::read(self.frame_path(id, index)).map_err(|e| format!("The preview is missing from disk: {e}"))?;
-            frames.push(preview::Frame { at, jpeg });
-        }
-        Ok(Preview { info, frames, thumb: vec![] })
+        let known = self.batch.lock().unwrap().infos.get(&id).map(|(_, place)| place.clone());
+        kept::read(&known.ok_or("The preview of this file is not ready yet.")?)
     }
 }
 
@@ -204,7 +200,11 @@ async fn scan_folder(app: tauri::AppHandle, source: PathBuf, output: PathBuf) ->
         let mut batch = Batch { source, ..Batch::default() };
         let mut items = Vec::new();
         for file in files {
-            let (id, item) = state.item(&file, &output);
+            let (id, mut item) = state.item(&file, &output);
+            if let Some((place, info, thumb)) = state.previews.find(&file) {
+                item.seen = Some(Seen { info: info.clone(), thumb: jpeg_url(&thumb) });
+                batch.infos.insert(id, (info, place));
+            }
             items.push(item);
             batch.files.insert(id, file);
         }
@@ -226,12 +226,8 @@ async fn make_preview(app: tauri::AppHandle, id: u64) -> Result<Seen, String> {
         let state = app.state::<App>();
         let file = state.file(id)?;
         let made = preview::make(&state.tools, &file, &state.cache.join(format!("work-{id}")))?;
-        for (index, frame) in made.frames.iter().enumerate() {
-            fs::write(state.frame_path(id, index), &frame.jpeg).map_err(|e| format!("Working folder: {e}"))?;
-        }
-        fs::write(state.thumb_path(id), &made.thumb).map_err(|e| format!("Working folder: {e}"))?;
-        let times = made.frames.iter().map(|f| f.at).collect();
-        state.batch.lock().unwrap().infos.insert(id, (made.info.clone(), times));
+        let place = state.previews.save(&file, &made)?;
+        state.batch.lock().unwrap().infos.insert(id, (made.info.clone(), place));
         Ok(Seen { info: made.info, thumb: jpeg_url(&made.thumb) })
     })
     .await
@@ -772,10 +768,14 @@ fn main() {
         .setup(|app| {
             // The bundled tools sit next to the program.
             let exe = std::env::current_exe()?;
+            let previews = app.path().app_local_data_dir()?.join("kept");
+            let old = Kept::new(previews.clone());
+            std::thread::spawn(move || old.tidy(MOST_PREVIEWS));
             app.manage(App {
                 tools: Tools::locate(exe.parent().unwrap_or(Path::new("."))),
                 // Roaming, so that uninstalling the app does not take the history with it.
                 history: History::open(&app.path().app_data_dir()?.join("history.db")),
+                previews: Kept::new(previews),
                 cache: app.path().app_local_data_dir()?.join("previews"),
                 batch: Mutex::default(),
                 retouched: Mutex::default(),

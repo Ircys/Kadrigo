@@ -18,7 +18,8 @@ export type Check = { clean: [number, number] | null };
 /** `brands` lists logos and texts that the AI noticed. `person`: somebody can be recognized. `origin` is the name of the clip this one was cut out of. */
 export type Entry = Meta & Picked & { brands: string[]; person: boolean; check: Check | null; origin: string; dateline: string; license: License; city: string; country: string; date: string };
 export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null; uploaded: AgencyId[] };
-export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; jpg: string | null; past?: PastEntry | null };
+export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; jpg: string | null; past?: PastEntry | null; seen?: Seen | null };
+export type Seen = { info: Info; thumb: string };
 /** Options for all copies in the folder. */
 export type Saving = { short: boolean; silent: boolean; convert: boolean };
 /** Seconds where a clip can start and end. */
@@ -52,7 +53,7 @@ export const api = {
   scan: (source: string, output: string) => invoke<ScanItem[]>("scan_folder", { source, output }),
   /** Photos and clips of types that the app does not open, such as `{ HEIC: 3 }`. */
   others: (source: string, output: string) => invoke<Record<string, number>>("other_files", { source, output }),
-  preview: (id: number) => invoke<{ info: Info; thumb: string }>("make_preview", { id }),
+  preview: (id: number) => invoke<Seen>("make_preview", { id }),
   frames: (id: number) => invoke<{ at: number; url: string }[]>("frames", { id }),
   cuts: (id: number) => invoke<Cuts>("cuts", { id }),
   playable: (id: number) => invoke<ArrayBuffer>("playable", { id }),
