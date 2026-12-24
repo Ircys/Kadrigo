@@ -74,17 +74,18 @@ jobs:
           "$ff" -v error -f lavfi -i testsrc2=s=3840x2160:r=25:d=6 -pix_fmt yuv420p "Próba/Łąka i morze/ujęcie.mp4"
           "$ff" -v error -f lavfi -i testsrc2=s=3840x2160:r=25:d=2 -c:v prores_ks -pix_fmt yuv422p10le "Próba/prores.mov"
           "$ff" -v error -f lavfi -i testsrc2=s=2160x3840:r=60:d=3 -pix_fmt yuv420p -movflags +frag_keyframe+empty_moov "Próba/kawałki.mp4"
+          "$ff" -v error -f lavfi -i testsrc2=s=1920x1080:r=24:d=2 -c:v libx265 -pix_fmt yuv420p10le -tag:v hvc1 -x265-params log-level=error "Próba/telefon.mov"
           for tools in "$app" "$PWD/Program Żółw"; do
             rm -rf Gotowe
             "$GITHUB_WORKSPACE/pipeline/pipeline.exe" "$(cygpath -w "$tools")" "$(cygpath -w "$PWD/Próba")" "$(cygpath -w "$PWD/Gotowe")" | tee result.txt
-            grep -q "4 files, 0 failed" result.txt
+            grep -q "5 files, 0 failed" result.txt
           done
       - name: Windows shows the title, tags and description of clips
         shell: pwsh
         run: |
           $shell = New-Object -ComObject Shell.Application
           $clips = Get-ChildItem "$env:LOCALAPPDATA\Temp\Gotowe" -Recurse -Include *.mp4, *.mov
-          if ($clips.Count -ne 3) { throw "Clips: $($clips.Count)" }
+          if ($clips.Count -ne 4) { throw "Clips: $($clips.Count)" }
           foreach ($clip in $clips) {
             $item = $shell.Namespace($clip.DirectoryName).ParseName($clip.Name)
             $title = $item.ExtendedProperty('System.Title')

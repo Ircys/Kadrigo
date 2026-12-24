@@ -9,6 +9,7 @@ use kadrigo_core::brands::{self, Checked};
 use kadrigo_core::fill::Rect;
 use kadrigo_core::history::{Entry, History, Original};
 use kadrigo_core::meta::Metadata;
+use kadrigo_core::moving::{Clip, Mark};
 use kadrigo_core::preview::{self, Info, Preview};
 use kadrigo_core::retouch::{Area, Effect, Opened, Session};
 use kadrigo_core::scan::{self, Kind, MediaFile};
@@ -20,7 +21,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::{Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
@@ -35,6 +36,10 @@ struct App {
     batch: Mutex<Batch>,
     /// The photo in the retouch window.
     retouched: Mutex<Option<(u64, Session)>>,
+    /// The clip in the retouch window with the places marked so far.
+    marked: Mutex<Option<(u64, Clip, Vec<Mark>)>>,
+    /// Ends the search for a marked place.
+    stop: AtomicBool,
     next_id: AtomicU64,
 }
 
@@ -96,6 +101,23 @@ impl App {
             Some((open, session)) if *open == id => work(session),
             _ => Err("This photo is no longer open.".into()),
         }
+    }
+
+    /// Works on the clip in the retouch window.
+    fn clip<T>(&self, id: u64, work: impl FnOnce(&Clip, &mut Vec<Mark>) -> Result<T, String>) -> Result<T, String> {
+        match self.marked.lock().unwrap().as_mut() {
+            Some((open, clip, marks)) if *open == id => work(clip, marks),
+            _ => Err("This clip is no longer open.".into()),
+        }
+    }
+
+    /// A small copy of the clip that plays in the windows.
+    fn playable(&self, id: u64) -> Result<PathBuf, String> {
+        let copy = self.cache.join(format!("playable-{id}.mp4"));
+        if !copy.exists() {
+            preview::playable(&self.tools, &self.file(id)?, &copy)?;
+        }
+        Ok(copy)
     }
 
     fn frame_path(&self, id: u64, index: usize) -> PathBuf {
@@ -199,16 +221,11 @@ async fn cuts(app: tauri::AppHandle, id: u64) -> Result<Cuts, String> {
     .await
 }
 
-/// A small copy of the clip that plays in the trim window.
 #[tauri::command]
 async fn playable(app: tauri::AppHandle, id: u64) -> Result<tauri::ipc::Response, String> {
     blocking(move || {
-        let state = app.state::<App>();
-        let copy = state.cache.join(format!("playable-{id}.mp4"));
-        if !copy.exists() {
-            preview::playable(&state.tools, &state.file(id)?, &copy)?;
-        }
-        std::fs::read(&copy).map(tauri::ipc::Response::new).map_err(|e| format!("Working folder: {e}"))
+        let copy = app.state::<App>().playable(id)?;
+        fs::read(copy).map(tauri::ipc::Response::new).map_err(|e| format!("Working folder: {e}"))
     })
     .await
 }
@@ -277,6 +294,116 @@ async fn retouch_close(app: tauri::AppHandle, id: u64) -> Result<(), String> {
         Ok(())
     })
     .await
+}
+
+#[derive(Serialize)]
+struct OpenedClip {
+    width: usize,
+    height: usize,
+    /// When each frame appears, and at the end when the last one disappears.
+    frames: Vec<f64>,
+}
+
+#[tauri::command]
+async fn clip_open(app: tauri::AppHandle, id: u64) -> Result<OpenedClip, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let clip = Clip::open(&state.tools, &state.file(id)?.path)?;
+        let opened = OpenedClip { width: clip.width, height: clip.height, frames: clip.times.clone() };
+        *state.marked.lock().unwrap() = Some((id, clip, Vec::new()));
+        Ok(opened)
+    })
+    .await
+}
+
+/// Where a marked place is in the clip. Each move turns a point of the marked frame into a point
+/// of another one, starting with the frame number `first`.
+#[derive(Serialize)]
+struct Followed {
+    first: usize,
+    moves: Vec<[f64; 6]>,
+}
+
+/// Follows a place through the clip. `progress` gets numbers from 0 to 1.
+#[tauri::command]
+async fn clip_mark(
+    app: tauri::AppHandle,
+    id: u64,
+    effect: Effect,
+    frame: usize,
+    place: Rect,
+    progress: tauri::ipc::Channel<f64>,
+) -> Result<Followed, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        state.stop.store(false, Ordering::Relaxed);
+        let clip = state.clip(id, |clip, _| Ok(clip.clone()))?;
+        let mark = clip.mark(&state.tools, effect, frame, place, &|part| {
+            // The window may already be gone.
+            let _ = progress.send(part);
+            !state.stop.load(Ordering::Relaxed)
+        })?;
+        if state.stop.load(Ordering::Relaxed) {
+            return Err("Stopped.".into());
+        }
+        let found = Followed { first: mark.track.first, moves: mark.track.moves.iter().map(|m| m.0).collect() };
+        state.clip(id, |_, marks| {
+            marks.push(mark);
+            Ok(found)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+fn clip_stop(state: State<'_, App>) {
+    state.stop.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+async fn clip_unmark(app: tauri::AppHandle, id: u64, index: usize) -> Result<(), String> {
+    app.state::<App>().clip(id, |_, marks| {
+        if index < marks.len() {
+            marks.remove(index);
+        }
+        Ok(())
+    })
+}
+
+/// The small copy of the clip with the marked places covered.
+#[tauri::command]
+async fn clip_draft(app: tauri::AppHandle, id: u64) -> Result<tauri::ipc::Response, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let (clip, marks) = state.clip(id, |clip, marks| Ok((clip.clone(), marks.clone())))?;
+        let draft = state.cache.join(format!("draft-{id}.mp4"));
+        clip.draft(&state.tools, &state.playable(id)?, &marks, &draft)?;
+        let data = fs::read(&draft).map_err(|e| format!("Working folder: {e}"));
+        let _ = fs::remove_file(&draft);
+        data.map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
+/// Saves the clip from the retouch window as a new file and adds it to the list.
+#[tauri::command]
+async fn clip_save(app: tauri::AppHandle, id: u64, output: PathBuf) -> Result<Item, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let source = state.batch.lock().unwrap().source.clone();
+        let (clip, marks) = state.clip(id, |clip, marks| Ok((clip.clone(), std::mem::take(marks))))?;
+        let rel = clip.save(&state.tools, &state.file(id)?, &source, &marks)?;
+        state.add(&source, rel, &output)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn clip_close(app: tauri::AppHandle, id: u64) -> Result<(), String> {
+    let state = app.state::<App>();
+    state.stop.store(true, Ordering::Relaxed);
+    state.marked.lock().unwrap().take_if(|(open, ..)| *open == id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -446,13 +573,15 @@ fn main() {
                 cache: app.path().app_local_data_dir()?.join("previews"),
                 batch: Mutex::default(),
                 retouched: Mutex::default(),
+                marked: Mutex::default(),
+                stop: AtomicBool::new(false),
                 next_id: AtomicU64::new(1),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             scan_folder, make_preview, frames, cuts, playable, trim_clip, retouch_open, retouch_view, retouch_apply, retouch_undo,
-            retouch_save, retouch_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
+            retouch_save, retouch_close, clip_open, clip_mark, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_console, open_folder
         ])
         .run(tauri::generate_context!())

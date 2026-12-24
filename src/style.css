@@ -121,8 +121,11 @@ button.dim { color: var(--dim); font-size: 13px; }
 .stage > img { opacity: .4; }
 .stage .note { position: absolute; }
 .controls { display: flex; justify-content: center; gap: 24px; align-items: center; }
-.controls > div { display: flex; align-items: center; gap: 6px; }
+.controls > div, .play, .mark { display: flex; align-items: center; gap: 6px; }
+.play { justify-content: center; }
+.mark { gap: 0; }
 .retouch[open] { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.moving[open] { grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; }
 .retouch .controls { justify-content: start; flex-wrap: wrap; gap: 8px 16px; }
 .controls .right { margin-left: auto; }
 .choice { gap: 0 !important; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
@@ -136,6 +139,11 @@ button.dim { color: var(--dim); font-size: 13px; }
 .paper canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .paper .marks { opacity: .55; }
 .paper.busy .marks { animation: wait 1s ease-in-out infinite alternate; }
+.paper video, .paper svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.paper svg { pointer-events: none; }
+.paper polygon, .paper rect { fill: none; stroke: var(--accent); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.paper rect { fill: rgb(240 166 58 / .25); }
+.paper.busy rect { animation: wait 1s ease-in-out infinite alternate; }
 @keyframes wait { to { opacity: .2; } }
 .crop { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 9999px rgb(15 16 17 / .72); pointer-events: none; }
 .timeline { padding-inline: 14px; display: grid; gap: 8px; user-select: none; }
@@ -144,6 +152,7 @@ button.dim { color: var(--dim); font-size: 13px; }
 .track i { position: absolute; inset-block: 0; pointer-events: none; }
 .track .cut { background: rgb(20 21 22 / .78); }
 .track .chosen { border-block: 3px solid var(--accent); }
+.track .span { inset-block: auto; height: 4px; background: var(--accent); }
 .track .head { width: 2px; margin-left: -1px; background: #fff; inset-block: -6px; }
 .handle { position: absolute; inset-block: 0; width: 14px; background: var(--accent); cursor: ew-resize; display: grid; place-items: center; touch-action: none; }
 .handle::after { content: ""; width: 2px; height: 20px; background: var(--accent-ink); border-radius: 1px; }

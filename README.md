@@ -46,8 +46,8 @@ compression and the start moves to the nearest key frame.
 
 ![Trimming a clip](docs/trim.png)
 
-On photos, **Retouch** removes what you paint over and fills the place with its surroundings. It can also blur and crop.
-This runs on your computer, without AI, so it costs nothing.
+**Retouch** removes what you mark and fills the place with its surroundings. It can also blur, and crop photos. This runs on
+your computer, without AI, so it costs nothing.
 
 ![Retouching a photo](docs/retouch.png)
 
@@ -55,6 +55,14 @@ It does well with texts and logos on plain or evenly patterned surfaces. It has 
 things and faces come out wrong:
 
 ![What removing can and cannot do](docs/retouch-example.jpg)
+
+In a clip, draw a rectangle on one frame and the app follows the thing under it through the others, also when the camera
+moves, turns or comes closer:
+
+![A banner removed from a drone shot](docs/retouch-clip.jpg)
+
+This is meant for flat things, such as signs, walls and devices. A logo on cloth that folds is better blurred. When
+something disappears for a while and comes back, mark it again there. The new clip is compressed again at high quality.
 
 Treat the check as help, not as a guarantee. Something small can still slip through.
 

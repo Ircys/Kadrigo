@@ -162,7 +162,8 @@ pub fn playable(tools: &Tools, file: &MediaFile, copy: &Path) -> Result<(), Stri
         .args(["-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-c:a", "aac", "-ac", "2", "-b:a", "96k"])
         .args(["-fps_mode", "passthrough", "-enc_time_base", "demux", "-vf"])
         .arg(format!("{}:flags=fast_bilinear,format=yuv420p", fit(PLAYABLE_SIDE)))
-        .args(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-g", "10", "-movflags", "+faststart"])
+        .args(PLAYABLE)
+        .args(["-movflags", "+faststart"])
         .arg(&partial);
     run(&mut ffmpeg, None, "FFmpeg")
         .map_err(|_| unreadable())
@@ -170,6 +171,7 @@ pub fn playable(tools: &Tools, file: &MediaFile, copy: &Path) -> Result<(), Stri
 }
 
 const PLAYABLE_SIDE: u32 = 960;
+pub(crate) const PLAYABLE: &[&str] = &["-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-g", "10"];
 
 /// All pixels of a photo, turned the right way up.
 pub fn pixels(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Picture, String> {

@@ -3,6 +3,7 @@ import { version } from "../package.json";
 import { api, pool, type AiError, type Categories, type Quality, type ScanItem } from "./api";
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
+import { ClipEditor } from "./ClipEditor";
 import { Guide } from "./Guide";
 import { History } from "./History";
 import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, restore, toDraft, toEntry, type Draft, type Item } from "./item";
@@ -513,7 +514,15 @@ export function App() {
         />
       )}
       {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end) => addMade("Trimming", toTrim, () => api.trim(toTrim.id, start, end, output))} />}
-      {toRetouch && (
+      {toRetouch?.kind === "video" && (
+        <ClipEditor
+          item={toRetouch}
+          editorial={licenseOf(toRetouch, shared) === "editorial"}
+          onClose={() => setRetouching(null)}
+          onSave={() => addMade("Saving the clip", toRetouch, () => api.clip.save(toRetouch.id, output).finally(() => api.clip.close(toRetouch.id)))}
+        />
+      )}
+      {toRetouch?.kind === "photo" && (
         <RetouchEditor
           item={toRetouch}
           editorial={licenseOf(toRetouch, shared) === "editorial"}

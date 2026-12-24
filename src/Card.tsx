@@ -127,8 +127,8 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
               </button>
             )}
             {hasKey && !editorial && <button onClick={() => onCheck(item.id)}><Icon name="search" /> Check for brands</button>}
-            {item.kind === "photo" && <button onClick={() => onRetouch(item.id)}><Icon name="retouch" /> Retouch</button>}
             {item.kind === "video" && <button onClick={() => onTrim(item.id)}><Icon name="trim" /> Trim</button>}
+            <button onClick={() => onRetouch(item.id)}><Icon name="retouch" /> Retouch</button>
           </div>
         )}
       </div>

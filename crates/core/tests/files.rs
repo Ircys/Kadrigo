@@ -8,6 +8,7 @@ use std::process::Command;
 use kadrigo_core::fill::Rect;
 use kadrigo_core::retouch::{Area, Effect, Opened, Session};
 use kadrigo_core::meta::Metadata;
+use kadrigo_core::moving::Clip;
 use kadrigo_core::scan::{self, MediaFile};
 use kadrigo_core::{preview, tools::Tools, trim, write};
 
@@ -317,4 +318,66 @@ fn nothing_from_nearby_appears_where_text_was() {
         let (darkest, middle, lightest) = (greens[0], greens[greens.len() / 2], greens[greens.len() - 1]);
         assert!(middle - darkest < 20 && lightest - middle < 20, "{left},{top}: {darkest} {middle} {lightest}");
     }
+}
+
+/// How many pixels are red in each frame.
+fn red_pixels(path: &Path) -> Vec<usize> {
+    let mut ffmpeg = Command::new("ffmpeg");
+    ffmpeg.args(["-v", "error", "-i"]).arg(path).args(["-vf", "scale=320:180:flags=area", "-pix_fmt", "rgb24"]);
+    let out = ffmpeg.args(["-fps_mode", "passthrough", "-f", "rawvideo", "-"]).output().unwrap();
+    out.stdout.chunks_exact(320 * 180 * 3).map(|f| f.chunks_exact(3).filter(|p| p[0] > 140 && p[1] < 80).count()).collect()
+}
+
+#[test]
+fn a_moving_thing_is_covered_in_every_frame() {
+    let scene = "color=0x608080:s=900x500:r=25:d=1.2,noise=alls=100:all_seed=7,gblur=sigma=2,\
+        drawbox=x=400:y=200:w=80:h=40:c=red:t=fill,drawbox=x=410:y=208:w=24:h=12:c=white:t=fill,\
+        crop=640:360:x='100+60*sin(5*t)':y='60+40*t'";
+    let uneven = format!("{scene},select='not(eq(mod(n,7),3))'");
+    let sound = ["-f", "lavfi", "-i", "sine=d=1.2"];
+    let plain = ["-c:v", "libx264", "-pix_fmt", "yuv420p"];
+    let deep = ["-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1", "-x265-params", "log-level=error", "-fps_mode", "vfr"];
+    for (name, scene, codec) in [("łódź.mp4", scene, &plain[..]), ("łódź.mov", &uneven, &deep[..])] {
+        let s = Setup::new(name, &[&[scene][..], &sound, codec].concat(), &[]);
+        let before = fs::read(&s.file.path).unwrap();
+        assert!(red_pixels(&s.file.path).iter().all(|&n| n > 400), "{name}");
+        let clip = Clip::open(&tools(), &s.file.path).unwrap();
+        assert_eq!((clip.width, clip.height), (640, 360));
+        // In the first frame the box starts 100 and 60 pixels closer to the corner.
+        let box_at = |x: usize, y: usize| Rect { x: x - 6, y: y - 6, width: 92, height: 52 };
+        let time = clip.times[10] + 0.001;
+        let (x, y) = (400.0 - (100.0 + 60.0 * (5.0 * time).sin()), 200.0 - (60.0 + 40.0 * time));
+        assert_eq!(clip.frame_at(time), 10);
+        let marks: Vec<_> = [Effect::Remove, Effect::Blur]
+            .map(|effect| clip.mark(&tools(), effect, 10, box_at(x as usize, y as usize), &|_| true).unwrap())
+            .into();
+        assert!(marks.iter().all(|m| m.track.first == 0 && m.track.moves.len() == clip.count()), "{name}: lost");
+
+        let small = s.dir.path().join("small.mp4");
+        preview::playable(&tools(), &s.file, &small).unwrap();
+        let draft = s.dir.path().join("draft.mp4");
+        clip.draft(&tools(), &small, &marks[..1], &draft).unwrap();
+        let source = s.file.path.parent().unwrap();
+        let rel = clip.save(&tools(), &s.file, source, &marks[..1]).unwrap();
+        for path in [&draft, &source.join(&rel)] {
+            assert_eq!(red_pixels(path), vec![0; clip.count()], "{name}: {}", path.display());
+        }
+        let made = Clip::open(&tools(), &source.join(&rel)).unwrap();
+        let start = |c: &Clip| c.times.iter().map(|t| t - c.times[0]).collect::<Vec<_>>();
+        assert!(start(&made).iter().zip(start(&clip)).all(|(a, b)| (a - b).abs() < 0.002), "{name}: times");
+        assert_eq!(sound_of(&source.join(&rel)), sound_of(&s.file.path), "{name}");
+
+        // Blurring leaves a paler spot without the white part.
+        let rel = clip.save(&tools(), &s.file, source, &marks[1..]).unwrap();
+        assert_eq!(rel.file_name().unwrap(), name.replace("ź.", "ź-edit2.").as_str());
+        assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
+        assert_eq!(fs::read_dir(source.join("Retouched")).unwrap().count(), 2, "a temporary file is left");
+        assert!(clip.mark(&tools(), Effect::Blur, 10, box_at(100, 100), &|part| part < 0.3).unwrap().track.moves.len() < clip.count());
+    }
+}
+
+fn sound_of(path: &Path) -> Vec<u8> {
+    let out = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(path).args(["-map", "0:a", "-f", "md5", "-"]).output().unwrap();
+    assert!(out.stdout.len() > 30);
+    out.stdout
 }

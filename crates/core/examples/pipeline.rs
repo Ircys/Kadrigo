@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+use kadrigo_core::fill::Rect;
+use kadrigo_core::moving::Clip;
 use kadrigo_core::retouch::{Area, Effect, Session};
 use kadrigo_core::scan::{self, Kind, MediaFile};
 use kadrigo_core::{ai, preview, tools::Tools, trim, write};
@@ -43,11 +45,16 @@ fn main() {
     println!("{} files, {failed} failed", files.len());
 }
 
-/// Retouches a photo or trims a clip, and returns the size of the new file.
+/// Trims a clip and retouches the photo or the shorter clip. Returns the size of the last file.
 fn edit(tools: &Tools, file: &MediaFile, folder: &Path) -> Result<u64, String> {
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let rel = if file.kind == Kind::Video {
-        trim::cut(tools, file, folder, 0.5, 1.5)?
+        let part = MediaFile::open(folder, trim::cut(tools, file, folder, 0.5, 1.5)?)?;
+        let clip = Clip::open(tools, &part.path)?;
+        let mark = |effect, x, y| clip.mark(tools, effect, clip.count() / 2, Rect { x, y, width: 300, height: 120 }, &|_| true);
+        let marks = [mark(Effect::Remove, clip.width / 3, clip.height / 5)?, mark(Effect::Blur, clip.width / 2, clip.height / 2)?];
+        clip.draft(tools, &part.path, &marks, &folder.join("draft.mp4"))?;
+        clip.save(tools, &part, folder, &marks)?
     } else {
         let mut session = Session::open(tools, file, &folder.join("work"))?;
         session.apply(Effect::Remove, &Area::Box { x: 1000.0, y: 700.0, width: 300.0, height: 200.0 })?;

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { License } from "./license";
 
@@ -20,6 +20,8 @@ export type Rect = { x: number; y: number; width: number; height: number };
 export type Effect = "remove" | "blur";
 /** A marked place, in pixels of the photo. */
 export type Area = { shape: "brush"; points: [number, number][]; radius: number } | ({ shape: "box" } & Rect);
+/** Where a marked place is in a clip. Each move turns a point of the marked frame into a point of the frame number `first`, `first + 1` and so on. */
+export type Followed = { first: number; moves: [number, number, number, number, number, number][] };
 export type Categories = { adobe: string[]; photo: string[]; video: string[] };
 export type AiError = { message: string; fatal: boolean };
 
@@ -37,6 +39,19 @@ export const api = {
     undo: (id: number) => invoke<Rect | null>("retouch_undo", { id }),
     save: (id: number, crop: Rect | null, output: string) => invoke<ScanItem>("retouch_save", { id, crop, output }),
     close: (id: number) => invoke<void>("retouch_close", { id }),
+  },
+  clip: {
+    open: (id: number) => invoke<{ width: number; height: number; frames: number[] }>("clip_open", { id }),
+    mark: (id: number, effect: Effect, frame: number, place: Rect, onProgress: (part: number) => void) => {
+      const progress = new Channel<number>();
+      progress.onmessage = onProgress;
+      return invoke<Followed>("clip_mark", { id, effect, frame, place, progress });
+    },
+    stop: () => invoke<void>("clip_stop"),
+    unmark: (id: number, index: number) => invoke<void>("clip_unmark", { id, index }),
+    draft: (id: number) => invoke<ArrayBuffer>("clip_draft", { id }),
+    save: (id: number, output: string) => invoke<ScanItem>("clip_save", { id, output }),
+    close: (id: number) => invoke<void>("clip_close", { id }),
   },
   describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null) =>
     invoke<{ meta: Meta; brands: string[]; cost: number } & Picked>("describe", { id, quality, note, editorial }),
