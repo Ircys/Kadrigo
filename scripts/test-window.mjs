@@ -200,13 +200,14 @@ try {
   await button("Save as new clip").click();
   await text(/^Saved Retouched.phone dusty-edit1\.mp4/);
   await button("Agencies").click();
-  await page.getByLabel("Pond5", { exact: true }).check();
-  await page.getByLabel("Adobe Stock", { exact: true }).uncheck();
+  await page.locator("dialog").getByLabel("Pond5", { exact: true }).check();
+  await page.locator("dialog").getByLabel("Adobe Stock", { exact: true }).uncheck();
   await shot("agencies");
   await button("Done").click();
   await fill("phone.heic", "Green and orange", "Two flat colors.", "green, orange");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");
+  await card("phone.heic").getByRole("checkbox", { name: "Pond5" }).check();
   const csv = readdirSync(`${phone} - tagged`).filter((name) => name.endsWith(".csv"));
   assert.deepEqual(csv.sort(), ["pond5.csv", "shutterstock.csv"]);
   assert.match(readFileSync(`${phone} - tagged/pond5.csv`, "utf8"), /phone\.jpg,Green and orange,Two flat colors\.,"green, orange",,,no/);
@@ -217,6 +218,7 @@ try {
 
   await button("History").click();
   await page.locator(".past").first().waitFor();
+  await page.locator(".past").getByText("Uploaded to Pond5").waitFor();
   await shot("history");
   assert.deepEqual(errors, []);
 

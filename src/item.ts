@@ -27,6 +27,8 @@ export type Item = Omit<ScanItem, "past"> & {
   origin?: string;
   /** What the user tells the AI about this file only. */
   note?: string;
+  /** Agencies that already have the file, as marked by the user. */
+  uploaded?: AgencyId[];
   /** Left out by the user: it is neither described nor saved. */
   out?: boolean;
 };
@@ -55,7 +57,7 @@ export function toEntry(item: Item, shared: Shared): Entry {
 }
 
 /** Puts the texts from an earlier session back. */
-export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place" | "brands" | "person" | "check" | "origin"> {
+export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place" | "brands" | "person" | "check" | "origin" | "uploaded"> {
   const draft = toDraft(past);
   return {
     draft: isBlank(draft) ? undefined : draft,
@@ -63,6 +65,7 @@ export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "plac
     person: past.person,
     check: past.check,
     origin: past.origin,
+    uploaded: past.uploaded,
     license: past.license,
     place: { city: past.city, country: past.country, date: past.date },
   };

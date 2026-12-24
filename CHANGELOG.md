@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Mark which files you have uploaded to which agency, for the whole folder or for one file. History shows it too
+
 ## 0.14.0
 
 - Agencies: choose the ones you sell on out of ten, see what each of them wants, and get warnings for those only

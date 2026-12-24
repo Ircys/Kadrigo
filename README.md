@@ -48,7 +48,8 @@ metadata.
 
 ## Agencies
 
-Click **Agencies** and tick the ones you sell on. The same window shows what each of them wants.
+Click **Agencies** and tick the ones you sell on. The same window shows what each of them wants. After an upload you can tick
+the files as sent, all at once or one by one, and find that in History later.
 
 | Agency | Checks files | CSV |
 | --- | --- | --- |

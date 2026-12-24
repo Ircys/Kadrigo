@@ -612,6 +612,17 @@ async fn remember(app: tauri::AppHandle, id: u64, entry: Entry) -> Result<(), St
     blocking(move || app.state::<App>().record(id, &entry, None)).await
 }
 
+/// Remembers which agencies the user has sent the file to.
+#[tauri::command]
+async fn set_uploaded(app: tauri::AppHandle, id: u64, agencies: Vec<Agency>) -> Result<(), String> {
+    blocking(move || {
+        let app = app.state::<App>();
+        let file = app.file(id)?;
+        app.history.set_uploaded(&file.path, file.size, &agencies)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn write_csv(app: tauri::AppHandle, output: PathBuf, agencies: Vec<Agency>) -> Result<(), String> {
     blocking(move || agency::write_csv(&output, &app.state::<App>().history.saved_in(&output)?, &agencies)).await
@@ -765,7 +776,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
-            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
+            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, set_uploaded, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())

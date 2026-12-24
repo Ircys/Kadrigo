@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { agenciesOf, namesOf, type AgencyId } from "./agencies";
 import type { Categories, Saving } from "./api";
 import { Icon } from "./Icons";
 import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefixOf, problemOf, releaseOf, tooFew, type Draft, type Item, type Shared, type Status } from "./item";
@@ -33,13 +34,14 @@ type Props = {
   onRetouch: (id: number) => void;
   onCheck: (id: number) => void;
   onLeaveOut: (id: number, out: boolean) => void;
+  onUploaded: (ids: number[], agency: AgencyId, on: boolean) => void;
   /** About other files on the list that agencies could take for the same one. */
   warning: string;
   /** Only when the file was made from another one that has texts. */
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, saving, categories, hasKey, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, warning, onCopy }: Props) {
+export const Card = memo(function Card({ item, shared, saving, categories, hasKey, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, onUploaded, warning, onCopy }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -144,6 +146,16 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
               shutterstock={shared.agencies.includes("shutterstock") ? categories[item.kind] : []}
               onEdit={edit}
             />
+          </fieldset>
+        )}
+        {(status === "saved" || !!item.uploaded?.length) && shared.agencies.length > 0 && (
+          <fieldset className="uploaded" disabled={busy}>
+            <legend>Uploaded to</legend>
+            {agenciesOf(shared.agencies).map((agency) => (
+              <label key={agency.id}>
+                <input type="checkbox" checked={!!item.uploaded?.includes(agency.id)} onChange={(e) => onUploaded([item.id], agency.id, e.target.checked)} /> {namesOf([agency])}
+              </label>
+            ))}
           </fieldset>
         )}
         {!busy && item.info && (

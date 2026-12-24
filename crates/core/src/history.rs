@@ -3,6 +3,7 @@
 //! The history fills the fields in when a folder is opened again, feeds the CSV
 //! files and lets people copy a text by hand months later.
 
+use crate::agency::Agency;
 use crate::brands::Check;
 use crate::meta::Metadata;
 use crate::scan::Kind;
@@ -57,6 +58,9 @@ pub struct Entry {
     /// The finished copy. `None` also when the texts changed after saving.
     #[serde(default)]
     pub saved: Option<PathBuf>,
+    /// Where the user has already sent the file. Changed only by `set_uploaded`.
+    #[serde(default)]
+    pub uploaded: Vec<Agency>,
 }
 
 impl Entry {
@@ -109,15 +113,16 @@ CREATE INDEX IF NOT EXISTS entries_updated ON entries (updated DESC);
 ";
 
 /// Each step takes the file one version up. Version 1 is `SCHEMA`.
-const UPGRADES: [&str; 4] = [
+const UPGRADES: [&str; 5] = [
     "ALTER TABLE entries ADD COLUMN brands TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE entries ADD COLUMN checked TEXT",
     "ALTER TABLE entries ADD COLUMN origin TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE entries ADD COLUMN person INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE entries ADD COLUMN uploaded TEXT NOT NULL DEFAULT '[]'",
 ];
 
 const COLUMNS: &str = "id, name, title, description, keywords, dateline, license, city, country, date, adobe, \
-                       shutterstock, brands, checked, origin, person, updated, copy, fresh";
+                       shutterstock, brands, checked, origin, person, updated, copy, fresh, uploaded";
 
 impl History {
     /// A damaged file is set aside so that the app still starts.
@@ -196,6 +201,16 @@ impl History {
             ))
             .map(|_| ())
             .map_err(|e| format!("Could not update the history: {e}"))
+    }
+
+    /// Remembers which agencies already have the file.
+    pub fn set_uploaded(&self, path: &Path, size: u64, agencies: &[Agency]) -> Result<(), String> {
+        let list = serde_json::to_string(agencies).map_err(|e| e.to_string())?;
+        let changed = self.db().execute(
+            "UPDATE entries SET uploaded = ?3 WHERE path = ?1 AND size = ?2",
+            params![path.to_string_lossy(), size as i64, list],
+        );
+        changed.map(|_| ()).map_err(|e| format!("Could not update the history: {e}"))
     }
 
     pub fn find(&self, path: &Path, size: u64) -> Option<Entry> {
@@ -285,6 +300,7 @@ fn read(row: &Row) -> rusqlite::Result<Entry> {
         origin: row.get("origin")?,
         updated: row.get("updated")?,
         saved: copy.filter(|_| fresh).map(PathBuf::from),
+        uploaded: serde_json::from_str(&row.get::<_, String>("uploaded")?).unwrap_or_default(),
     })
 }
 
@@ -343,6 +359,18 @@ mod tests {
         assert_eq!((saved.len(), saved[0].meta.title.as_str()), (1, "Fourth"), "one row for one copy");
         std::fs::remove_file(&copy).unwrap();
         assert!(history.saved_in(&output).unwrap().is_empty());
+    }
+
+    #[test]
+    fn uploads_stay_after_a_change_of_texts() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History::open(&dir.path().join("history.db"));
+        let source = Path::new("/in/a.jpg");
+        history.record(&original(source, "a.jpg"), &entry("First"), None).unwrap();
+        assert!(history.find(source, 10).unwrap().uploaded.is_empty());
+        history.set_uploaded(source, 10, &[Agency::Pond5, Agency::Rf123]).unwrap();
+        history.record(&original(source, "a.jpg"), &entry("Second"), None).unwrap();
+        assert_eq!(history.find(source, 10).unwrap().uploaded, [Agency::Pond5, Agency::Rf123]);
     }
 
     #[test]

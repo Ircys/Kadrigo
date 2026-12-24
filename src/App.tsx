@@ -27,6 +27,8 @@ const EDIT_PAUSE = 400;
 /** Shorter lists do not need buttons that show a part of them. */
 const LONG_LIST = 8;
 
+const withAgency = (list: AgencyId[] = [], agency: AgencyId, on: boolean) => [...list.filter((id) => id !== agency), ...(on ? [agency] : [])];
+
 const stored = (name: string) => localStorage.getItem(name) ?? "";
 
 export function App() {
@@ -488,6 +490,12 @@ export function App() {
     if (view && !view.ids.has(id)) flushSync(() => setView(null));
     document.getElementById(`file-${id}`)?.scrollIntoView({ block: "center" });
   }
+  /** The user tells what was sent where, because agencies do not. */
+  const setUploaded = useCallback((ids: number[], agency: AgencyId, on: boolean) => {
+    setItems((all) => all.map((item) => (ids.includes(item.id) ? { ...item, uploaded: withAgency(item.uploaded, agency, on) } : item)));
+    const files = itemsNow.current.filter((item) => ids.includes(item.id));
+    Promise.all(files.map((item) => api.setUploaded(item.id, withAgency(item.uploaded, agency, on)))).catch((e) => setMessage({ text: String(e), error: true }));
+  }, []);
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
@@ -514,7 +522,8 @@ export function App() {
   }, [items, shared, saving.convert, warnings]);
   const described = new Set(items.filter((i) => i.draft && !isBlank(i.draft)).map((i) => i.name));
   const texts = used.filter((i) => i.info && i.draft && !isBlank(i.draft));
-  const saved = items.some((i) => i.status === "saved");
+  const finished = used.filter((i) => i.status === "saved");
+  const saved = finished.length > 0;
   const ids = (list: Item[]) => list.map((i) => i.id);
 
   return (
@@ -621,6 +630,21 @@ export function App() {
 
         {texts.length > 1 && <BulkKeywords disabled={!!work} onChange={changeKeywords} />}
 
+        {finished.length > 1 && agencies.length > 0 && (
+          <fieldset className="uploaded all" disabled={!!work}>
+            <legend>Uploaded to</legend>
+            {agenciesOf(agencies).map((agency) => (
+              <UploadedTo
+                key={agency.id}
+                name={namesOf([agency])}
+                sent={finished.filter((i) => i.uploaded?.includes(agency.id)).length}
+                all={finished.length}
+                onChange={(on) => setUploaded(ids(finished), agency.id, on)}
+              />
+            ))}
+          </fieldset>
+        )}
+
         {items.length > LONG_LIST && (
           <nav className="views" aria-label="Show">
             {VIEWS.filter((name) => parts.get(name)!.length || name === "All").map((name) => (
@@ -637,7 +661,7 @@ export function App() {
 
         <section className="list">
           {items.filter((item) => !view || view.ids.has(item.id)).map((item) => (
-            <Card key={item.id} item={item} shared={shared} saving={saving} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={warnings.get(item.id) ?? ""} />
+            <Card key={item.id} item={item} shared={shared} saving={saving} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} onUploaded={setUploaded} warning={warnings.get(item.id) ?? ""} />
           ))}
         </section>
       </main>
@@ -808,6 +832,19 @@ function BulkKeywords(props: { disabled: boolean; onChange: (change: (text: stri
       <button disabled={!words.length} onClick={() => apply((k) => addKeywords(k, words, LIMITS.keywords))}>Add to all</button>
       <button disabled={!words.length} onClick={() => apply((k) => removeKeywords(k, words))}>Remove from all</button>
     </fieldset>
+  );
+}
+
+/** One box for all the saved files. It has a dash when only some of them were sent. */
+function UploadedTo({ name, sent, all, onChange }: { name: string; sent: number; all: number; onChange: (on: boolean) => void }) {
+  const box = useRef<HTMLInputElement>(null);
+  const some = sent > 0 && sent < all;
+  useEffect(() => void (box.current!.indeterminate = some), [some]);
+  return (
+    <label>
+      <input ref={box} type="checkbox" checked={sent === all} onChange={() => onChange(sent < all)} /> {name}
+      <span className="hint">{sent} of {all}</span>
+    </label>
   );
 }
 
