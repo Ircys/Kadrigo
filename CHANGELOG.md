@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed: trimming or retouching a ProRes clip saved it as H.264. It stays ProRes now, with the same amount of color
+- Files with the same name in different subfolders get unique names of copies, so that the CSV and the agencies can tell them apart
 
 ## 0.7.0
 

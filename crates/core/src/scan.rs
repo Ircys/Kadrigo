@@ -18,7 +18,8 @@ pub struct MediaFile {
     pub rel: PathBuf,
     /// Path of the finished copy, relative to the output folder.
     pub copy: PathBuf,
-    /// A shorter `copy` for Adobe Stock, only if the name is too long for its CSV.
+    /// Another name for the copy, only if its own is too long for the CSV of Adobe Stock or already taken by
+    /// a file from another subfolder.
     pub short: Option<PathBuf>,
     pub path: PathBuf,
     pub kind: Kind,
@@ -92,13 +93,13 @@ pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String
 /// Agencies see only the file name, so a short name is unique in the whole batch, not just in its subfolder.
 fn shorten_names(files: &mut [MediaFile]) {
     let name = |file: &MediaFile| file.rel.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let long = |name: &str| name.chars().count() > ADOBE_NAME;
-    let mut taken: HashSet<String> = files.iter().map(name).filter(|n| !long(n)).map(|n| n.to_lowercase()).collect();
-    for file in files {
+    let mut taken = HashSet::new();
+    // The first file with a good name keeps it, whatever the others are called.
+    let good: Vec<bool> = (files.iter().map(name))
+        .map(|name| name.chars().count() <= ADOBE_NAME && taken.insert(name.to_lowercase()))
+        .collect();
+    for (file, _) in files.iter_mut().zip(good).filter(|(_, good)| !good) {
         let full = name(file);
-        if !long(&full) {
-            continue;
-        }
         let short = (1..)
             .map(|number| if number == 1 { short_name(&full, "") } else { short_name(&full, &format!("-{number}")) })
             .find(|short| taken.insert(short.to_lowercase()));
@@ -143,6 +144,7 @@ pub fn short_name(name: &str, suffix: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     use std::fs;
 
     #[test]
@@ -184,5 +186,22 @@ mod tests {
             "ŻółtaŁódźNaMorzuBałtyckim.jpeg",
         ];
         assert_eq!(copies, expected.map(PathBuf::from));
+    }
+
+    #[test]
+    fn the_same_name_in_another_subfolder_gets_a_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for f in ["day 1/DJI_0001.MP4", "day 2/DJI_0001.MP4", "day 2/DJI_0001-2.MP4", "day 3/dji_0001.mp4", "day 3/DJI_0001.JPG"] {
+            fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
+            fs::write(root.join(f), b"x").unwrap();
+        }
+        let found: HashMap<_, _> = scan(root, None).unwrap().into_iter().map(|f| (f.rel, f.short)).collect();
+        let short = |rel: &str| found[Path::new(rel)].clone();
+        assert_eq!(short("day 1/DJI_0001.MP4"), None);
+        assert_eq!(short("day 2/DJI_0001-2.MP4"), None);
+        assert_eq!(short("day 2/DJI_0001.MP4"), Some("day 2/DJI_0001-3.MP4".into()));
+        assert_eq!(short("day 3/dji_0001.mp4"), Some("day 3/dji_0001-4.mp4".into()));
+        assert_eq!(short("day 3/DJI_0001.JPG"), None);
     }
 }

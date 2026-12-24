@@ -359,7 +359,7 @@ export function App() {
     const long = short ? 0 : ids.filter((id) => byId.get(id)!.short).length;
     if (failed) setMessage({ text: `Could not save ${files(failed)}.`, error: true });
     else if (stopped) setMessage({ text: "Stopped." });
-    else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a name over 30 characters: Adobe Stock may skip ${long === 1 ? "it" : "them"} in the CSV.` });
+    else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a long or repeated name: agencies may not match ${long === 1 ? "it" : "them"} with the CSV.` });
     else setMessage({ text: `${files(ids.length)} saved, with CSV files for Adobe Stock and Shutterstock.` });
   }
 
@@ -467,7 +467,7 @@ export function App() {
             {items.some((i) => i.short) && (
               <label className="check">
                 <input type="checkbox" checked={short} disabled={!!work} onChange={(e) => changeShort(e.target.checked)} />
-                Shorten names of copies to 30 characters <span className="hint">Adobe Stock limit</span>
+                Short and unique names for copies <span className="hint">Adobe Stock limit: 30 characters</span>
               </label>
             )}
             {used.some((i) => i.info?.sound) && (
