@@ -35,6 +35,12 @@ async function open(folder) {
   await button("Home").click();
   await button(folder).click();
 }
+/** Says what the window hears from Windows when a file is dragged onto it. */
+const drop = (path) =>
+  page.evaluate((path) => {
+    const event = { target: { kind: "Webview", label: "main" }, event: "tauri://drag-drop", payload: { paths: [path], position: { x: 0, y: 0 } } };
+    return window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", event);
+  }, path);
 async function fill(name, title, description, keywords) {
   await card(name).getByLabel("Title").fill(title);
   await card(name).getByLabel("Description").fill(description);
@@ -134,7 +140,7 @@ try {
   await shot("saved copies");
 
   const phone = `${folder} z telefonu`;
-  await open(phone);
+  await drop(`${phone}\\phone.heic`);
   await text("Copy: phone.jpg · JPG in sRGB");
   await button("Write myself").click();
   await fill("phone.heic", "Green and orange", "Two flat colors.", "green, orange");

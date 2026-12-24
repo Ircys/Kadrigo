@@ -179,6 +179,24 @@ export function App() {
     if (picked) await openSource(picked);
   }
 
+  /** A folder, or files from it, can be dragged onto the window. */
+  const [dragged, setDragged] = useState(false);
+  const drop = useRef<(paths: string[]) => void>(undefined);
+  drop.current = async ([path]) => {
+    setInHistory(false);
+    await openSource(await api.folderOf(path));
+  };
+  const free = useRef(true);
+  free.current = !work;
+  useEffect(() => {
+    const listening = api.onDrag((drag) => {
+      const possible = free.current && !document.querySelector("dialog[open]");
+      setDragged(possible && (drag.type === "enter" || drag.type === "over"));
+      if (possible && drag.type === "drop" && drag.paths.length) drop.current?.(drag.paths);
+    });
+    return () => void listening.then((stop) => stop());
+  }, []);
+
   async function openSource(picked: string) {
     const target = `${picked.replace(/[\\/]+$/, "")} - tagged`;
     setSource(picked);
@@ -619,6 +637,7 @@ export function App() {
         </footer>
       )}
 
+      {dragged && <div className="drop">Drop to open this folder</div>}
       {keyOpen && <KeyDialog hasKey={hasKey} onChange={setHasKey} onClose={() => setKeyOpen(false)} />}
       {guideOpen && <Guide onClose={closeGuide} />}
       {toCheck && (
@@ -677,7 +696,9 @@ function Home(props: { onPick: () => void; onOpen: (path: string) => void }) {
     <section className="home">
       <h2>Tag your stock photos and clips</h2>
       <p>Titles, descriptions and keywords, saved inside copies of your files.</p>
-      <button className="primary big" onClick={props.onPick}>Choose folder</button>
+      <p>
+        <button className="primary big" onClick={props.onPick}>Choose folder</button> <span className="hint">or drag it here</span>
+      </p>
       <p className="hint">JPG, HEIC, TIFF, MP4, MOV</p>
       {recent.length > 0 && (
         <div className="recent">

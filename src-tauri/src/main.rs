@@ -581,6 +581,11 @@ fn open_folder(app: tauri::AppHandle, path: PathBuf) -> Result<(), String> {
     app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn folder_of(path: PathBuf) -> PathBuf {
+    if path.is_file() { path.parent().map_or(path.clone(), Path::to_path_buf) } else { path }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -616,7 +621,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, retouch_open, retouch_view, retouch_apply, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
-            copy_text, categories, has_key, save_key, delete_key, open_console, open_folder
+            copy_text, categories, has_key, save_key, delete_key, open_console, open_folder, folder_of
         ])
         .run(tauri::generate_context!())
         .expect("could not open the application window");

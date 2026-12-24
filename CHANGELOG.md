@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A folder can be dragged onto the window to open it. So can a few files from it
 - The window opens in the size and place where you left it
 - Fixed: "To check" did not change right after the formats of copies were switched on or off
 

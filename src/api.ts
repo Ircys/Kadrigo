@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { License } from "./license";
 
@@ -76,6 +77,9 @@ export const api = {
   deleteKey: () => invoke<void>("delete_key"),
   openConsole: () => invoke<void>("open_console"),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
+  onDrag: (act: (drag: DragDropEvent) => void) => getCurrentWebview().onDragDropEvent((event) => act(event.payload)),
+  /** The same path for a folder, and the folder with it for a file. */
+  folderOf: (path: string) => invoke<string>("folder_of", { path }),
   pickFolder: (title: string, defaultPath?: string) =>
     open({ directory: true, title, defaultPath: defaultPath || undefined }),
 };
