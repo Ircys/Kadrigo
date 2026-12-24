@@ -173,7 +173,9 @@ jobs:
           reg add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' //v kadrigo.exe //t REG_SZ //d --remote-debugging-port=9222 //f
           "$app/kadrigo.exe" &
           node scripts/test-window.mjs "$(cygpath -w "$PWD/Okno")" screenshots
-          taskkill //IM kadrigo.exe //F
+          # The last thing it does is to close the window in the middle of the work.
+          sleep 5
+          if tasklist | grep -iE "kadrigo.exe|ffmpeg.exe"; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

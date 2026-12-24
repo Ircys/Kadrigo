@@ -35,12 +35,10 @@ async function open(folder) {
   await button("Home").click();
   await button(folder).click();
 }
-/** Says what the window hears from Windows when a file is dragged onto it. */
-const drop = (path) =>
-  page.evaluate((path) => {
-    const event = { target: { kind: "Webview", label: "main" }, event: "tauri://drag-drop", payload: { paths: [path], position: { x: 0, y: 0 } } };
-    return window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", event);
-  }, path);
+/** Says what the window hears from Windows when something happens to it. */
+const happen = (kind, event, payload) =>
+  page.evaluate((event) => window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", event), { target: { kind, label: "main" }, event, payload });
+const drop = (path) => happen("Webview", "tauri://drag-drop", { paths: [path], position: { x: 0, y: 0 } });
 async function fill(name, title, description, keywords) {
   await card(name).getByLabel("Title").fill(title);
   await card(name).getByLabel("Description").fill(description);
@@ -69,6 +67,13 @@ const red = (selector) =>
     return sum;
   }, selector);
 
+async function steady() {
+  await card("clip.mp4").getByRole("button", { name: "Trim" }).click();
+  await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
+  await page.getByLabel("Steady a shaky picture").check();
+  await button("Save as new clip").click();
+}
+
 try {
   await page.evaluate((folder) => {
     localStorage.setItem("guide", "seen");
@@ -94,10 +99,7 @@ try {
   await button("Save as new clip").click();
   await text("Saved Trimmed");
 
-  await card("clip.mp4").getByRole("button", { name: "Trim" }).click();
-  await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
-  await page.getByLabel("Steady a shaky picture").check();
-  await button("Save as new clip").click();
+  await steady();
   await text("Steadying: ");
   await text("Saved Trimmed/clip-steady1.mp4");
 
@@ -168,11 +170,19 @@ try {
   await page.locator(".past").first().waitFor();
   await shot("history");
   assert.deepEqual(errors, []);
+
+  await open(folder);
+  await steady();
+  await text("Steadying: ");
+  await happen("Window", "tauri://close-requested", null);
+  await text("Close Kadrigo now?");
+  await shot("closing");
+  await Promise.all([page.waitForEvent("close"), button("Close").click()]);
   console.log("The window works.");
 } catch (e) {
-  await shot("failed");
-  console.log(await page.locator("body").innerText());
   console.log(errors.join("\n"));
+  await shot("failed").catch(() => {});
+  console.log(await page.locator("body").innerText().catch(() => "The window is closed."));
   throw e;
 } finally {
   await browser.close();
