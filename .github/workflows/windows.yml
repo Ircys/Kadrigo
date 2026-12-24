@@ -123,8 +123,28 @@ jobs:
           $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $img.Size)
           $img.Save("$PWD\window.png")
-          Stop-Process $p
           if (-not (Test-Path "$env:APPDATA\io.github.ircys.kadrigo\history.db")) { throw "No history file" }
+          Add-Type -Namespace Native -Name Window -MemberDefinition '
+            public struct Rect { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);'
+          function Place($p) {
+            $r = New-Object Native.Window+Rect
+            $p.Refresh()
+            [Native.Window]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+            "$($r.Left) $($r.Top) $($r.Right) $($r.Bottom)"
+          }
+          [Native.Window]::MoveWindow($p.MainWindowHandle, 40, 30, 830, 640, $true) | Out-Null
+          Start-Sleep 2
+          $left = Place $p
+          $p.CloseMainWindow() | Out-Null
+          if (-not $p.WaitForExit(20000)) { throw "The app did not close" }
+          $p = Start-Process "$env:LOCALAPPDATA\$env:APP\kadrigo.exe" -PassThru
+          Start-Sleep 10
+          $found = Place $p
+          Stop-Process $p
+          "Window: $left, after a restart: $found"
+          if ($left -ne $found -or $left -ne "40 30 870 670") { throw "The window did not come back to its place" }
       - name: Clicking through the app
         if: '!cancelled()'
         shell: bash
