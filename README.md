@@ -143,14 +143,14 @@ Click **Set up AI**, or **Settings** later on. Every key is kept, so you can swi
 | Claude | [API key](https://platform.claude.com/settings/keys) with credit | about $0.30 | about $6 | on real photos and clips |
 | Gemini | [API key](https://aistudio.google.com/apikey) with billing | about $3 | about $10 | not with a real account |
 | OpenAI | [API key](https://platform.openai.com/api-keys) with credit | about $0.80 | about $8 | not with a real account |
-| Local model | [Ollama](https://ollama.com/download) and a good graphics card | free | | not yet |
+| Local model | [Ollama](https://ollama.com/download) and a good graphics card | free | | on three files, with gemma3:4b |
 
 The prices are from December 2026. For Claude they were measured, for Gemini and OpenAI they come from the price lists.
 The instructions for the AI were written and tested with Claude, so other models may follow them less closely. If you use
 Gemini or OpenAI, please [say how it went](../../issues/new/choose).
 
 For a local model, install Ollama, type `ollama pull gemma3:4b` in the Terminal and pick the model in the app. Its texts are
-simpler and need more corrections. **Check for brands** needs a paid AI.
+simpler and need more corrections: expect 10 to 15 keywords, and sometimes a missing category. **Check for brands** needs a paid AI.
 
 ## What leaves your computer
 
