@@ -1,9 +1,16 @@
 name: AI check
 
-# Asks the real AI about real files from Pexels. Costs money, so it only runs by hand.
+# Asks a real AI about real files from Pexels. Claude costs money, so it only runs by hand.
+# `ollama` is a free local model, and `chat` asks the same model through the protocol of Gemini and OpenAI.
 on:
   workflow_dispatch:
     inputs:
+      ai:
+        type: choice
+        options: [claude, ollama, chat]
+      model:
+        description: Local model
+        default: qwen3-vl:4b
       quality:
         type: choice
         options: [fast, precise]
@@ -23,7 +30,7 @@ permissions:
 jobs:
   evaluate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: scripts/test-tools.sh >> "$GITHUB_PATH"
@@ -52,9 +59,25 @@ jobs:
           done
           ls -l
       - run: cargo build --release -p kadrigo-core --example evaluate
+      - name: Start the local model
+        if: inputs.ai != 'claude'
+        env:
+          MODEL: ${{ inputs.model }}
+          OLLAMA_CONTEXT_LENGTH: 12288
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true
+          ollama serve > ollama.log 2>&1 &
+          for i in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          ollama pull "$MODEL" 2> /dev/null
+          ollama show "$MODEL"
+          # The name that the app asks for.
+          ollama cp "$MODEL" gpt-6-luna
       - name: Ask the AI
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI: ${{ inputs.ai }}
+          MODEL: ${{ inputs.model }}
+          ANTHROPIC_API_KEY: ${{ inputs.ai == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           QUALITY: ${{ inputs.quality }}
           TASK: ${{ inputs.task }}
           FILES: ${{ inputs.files }}

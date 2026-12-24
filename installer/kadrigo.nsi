@@ -148,9 +148,11 @@ Section "Uninstall"
   !insertmacro RemoveProgram $INSTDIR kadrigo.exe
   Delete "$SMPROGRAMS\${NAME}.lnk"
   Delete "$DESKTOP\${NAME}.lnk"
-  ; Previews, window settings and the stored API key.
+  ; Previews, window settings and the stored API keys.
   RMDir /r "$LOCALAPPDATA\io.github.ircys.kadrigo"
   nsExec::Exec 'cmdkey /delete:claude-api-key.Kadrigo'
+  nsExec::Exec 'cmdkey /delete:gemini-api-key.Kadrigo'
+  nsExec::Exec 'cmdkey /delete:openai-api-key.Kadrigo'
   IfFileExists "$APPDATA\io.github.ircys.kadrigo\history.db" 0 no_history
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete your description history too?" /SD IDNO IDNO no_history
     RMDir /r "$APPDATA\io.github.ircys.kadrigo"

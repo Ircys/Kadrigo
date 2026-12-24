@@ -5,6 +5,7 @@ mod key;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use kadrigo_core::adjust::{self, Adjust};
 use kadrigo_core::agency::{self, Agency};
+use kadrigo_core::ask::{self, Ai, Maker};
 use kadrigo_core::ai::{self, AiError, Described, Editorial, Notes, Quality};
 use kadrigo_core::brands::{self, Checked};
 use kadrigo_core::dust::Spot;
@@ -532,10 +533,29 @@ async fn clip_close(app: tauri::AppHandle, id: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// The AI chosen in the window. `model` is only for a local one.
+#[derive(Deserialize)]
+struct Chosen {
+    maker: Maker,
+    model: String,
+}
+
+impl Chosen {
+    fn ready(&self) -> Result<Ai, AiError> {
+        let key = match self.maker {
+            Maker::Local => String::new(),
+            maker => key::load(maker).ok_or(AiError { message: "Add an API key first.".into(), fatal: true })?,
+        };
+        Ai::new(self.maker, &key, &self.model)
+    }
+}
+
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn describe(
     state: State<'_, App>,
     id: u64,
+    chosen: Chosen,
     quality: Quality,
     note: String,
     about: String,
@@ -544,16 +564,16 @@ async fn describe(
 ) -> Result<Described, AiError> {
     let local = |message: String| AiError { message, fatal: false };
     let file = state.file(id).map_err(local)?;
-    let key = key::load().ok_or(AiError { message: "Add an API key first.".into(), fatal: true })?;
+    let ai = chosen.ready()?;
     let preview = state.cached_preview(id).map_err(local)?;
-    ai::describe(&ai::client(&key)?, quality, &file, &preview, Notes { all: &note, file: &about }, editorial.as_ref(), many).await
+    ai::describe(&ai, quality, &file, &preview, Notes { all: &note, file: &about }, editorial.as_ref(), many).await
 }
 
 /// A closer look for brands, only when the user asks for it.
 #[tauri::command]
-async fn check_brands(app: tauri::AppHandle, id: u64, quality: Quality) -> Result<Checked, AiError> {
+async fn check_brands(app: tauri::AppHandle, id: u64, chosen: Chosen, quality: Quality) -> Result<Checked, AiError> {
     let local = |message: String| AiError { message, fatal: false };
-    let key = key::load().ok_or(AiError { message: "Add an API key first.".into(), fatal: true })?;
+    let ai = chosen.ready()?;
     let file = app.state::<App>().file(id).map_err(local)?;
     let kind = file.kind;
     let (duration, pictures) = blocking(move || {
@@ -562,7 +582,7 @@ async fn check_brands(app: tauri::AppHandle, id: u64, quality: Quality) -> Resul
     })
     .await
     .map_err(local)?;
-    brands::check(&ai::client(&key)?, quality, kind, duration, &pictures).await
+    brands::check(&ai, quality, kind, duration, &pictures).await
 }
 
 /// Checks the output folder and returns the files that are already in it.
@@ -678,26 +698,33 @@ fn categories() -> Categories {
 }
 
 #[tauri::command]
-async fn has_key() -> bool {
-    key::load().is_some()
+async fn has_key(maker: Maker) -> bool {
+    key::load(maker).is_some()
 }
 
 #[tauri::command]
-async fn save_key(key: String) -> Result<(), AiError> {
-    ai::check_key(&ai::client(&key)?).await?;
-    key::store(key.trim()).map_err(|message| AiError { message, fatal: true })
+async fn save_key(maker: Maker, key: String) -> Result<(), AiError> {
+    Ai::new(maker, &key, "")?.check().await?;
+    key::store(maker, key.trim()).map_err(|message| AiError { message, fatal: true })
 }
 
 #[tauri::command]
-async fn delete_key() -> Result<(), String> {
-    key::delete()
+async fn delete_key(maker: Maker) -> Result<(), String> {
+    key::delete(maker)
+}
+
+/// Models in Ollama that can see pictures.
+#[tauri::command]
+async fn local_models() -> Result<Vec<String>, AiError> {
+    ask::local_models().await
 }
 
 /// Pages that the app opens in the browser.
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Page {
-    Keys,
+    /// Where the key comes from, or the program for local models.
+    Keys(Maker),
     /// Where files are uploaded.
     Upload(Agency),
     /// Where the agency describes its rules.
@@ -707,7 +734,12 @@ enum Page {
 #[tauri::command]
 fn open_page(app: tauri::AppHandle, page: Page) -> Result<(), String> {
     let address = match page {
-        Page::Keys => "https://platform.claude.com/settings/keys",
+        Page::Keys(maker) => match maker {
+            Maker::Claude => "https://platform.claude.com/settings/keys",
+            Maker::Gemini => "https://aistudio.google.com/apikey",
+            Maker::OpenAi => "https://platform.openai.com/api-keys",
+            Maker::Local => "https://ollama.com/download",
+        },
         Page::Upload(agency) => match agency {
             Agency::Adobe => "https://contributor.stock.adobe.com/",
             Agency::Shutterstock => "https://submit.shutterstock.com/",
@@ -788,7 +820,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, set_uploaded, write_csv, history, delete_past, folders, keep_folder,
-            copy_text, categories, has_key, save_key, delete_key, open_page, open_folder, folder_of
+            copy_text, categories, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())
         .expect("could not open the application window");

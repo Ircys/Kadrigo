@@ -1,7 +1,8 @@
-// Clicks through the installed app on Windows: texts, trimming, retouching, sound and history.
+// Clicks through the installed app on Windows: texts, trimming, retouching, sound, AI and history.
 // The app has to run with --remote-debugging-port=9222, see .github/workflows/windows.yml.
 // node scripts/test-window.mjs <folder with test files> <folder for screenshots>
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { chromium } from "playwright-core";
 
@@ -96,6 +97,30 @@ async function steady() {
   await page.getByLabel("Steady a shaky picture").check();
   await button("Save as new clip").click();
 }
+
+/** Stands in for Ollama, so describing with AI can be tested without a model. */
+const asked = [];
+const ollama = createServer(async (request, response) => {
+  let body = "";
+  for await (const part of request) body += part;
+  const texts = {
+    title: "Red box on a gray wall",
+    description: "A plain red box stands in front of a gray wall in even light, seen from the front.",
+    keywords: ["box", "red", "wall"],
+    adobe_category: "Graphic Resources",
+    shutterstock_categories: ["Objects"],
+    brands: [],
+    person: false,
+  };
+  if (request.url === "/api/chat") asked.push(JSON.parse(body));
+  const answers = {
+    "/api/tags": { models: [{ name: "seeing:4b" }, { name: "blind:8b" }] },
+    "/api/show": { capabilities: body.includes("seeing") ? ["completion", "vision"] : ["completion"] },
+    "/api/chat": { message: { role: "assistant", content: JSON.stringify(texts) }, done_reason: "stop" },
+  };
+  response.end(JSON.stringify(answers[request.url]));
+});
+await new Promise((done) => ollama.listen(11434, "127.0.0.1", done));
 
 try {
   await page.evaluate(() => localStorage.setItem("guide", "seen"));
@@ -244,7 +269,23 @@ try {
   await shot("folders");
   await button("Settings").click();
   await shot("settings");
-  await button("Done").click();
+  await page.locator("dialog").getByRole("button", { name: /^(Change|Set up)$/ }).first().click();
+  await page.locator("dialog").getByRole("radio", { name: "Gemini" }).check();
+  await page.getByLabel("Gemini API key").fill("not-a-real-key");
+  await button("Use Gemini").click();
+  await text("The API key is invalid or has been deleted.");
+  await shot("wrong key");
+  await page.locator("dialog").getByRole("radio", { name: "Local" }).check();
+  await page.getByLabel("Model").waitFor();
+  await page.locator("dialog option", { hasText: "seeing:4b" }).waitFor({ state: "attached" });
+  assert.equal(await page.locator("dialog option").count(), 1, "a model that cannot see is on the list");
+  await shot("local model");
+  await button("Use this model").click();
+  await (await pick("photo.jpg")).getByRole("button", { name: "Describe again" }).click();
+  await page.waitForFunction(() => document.querySelector(".card input")?.value === "Red box on a gray wall");
+  assert.equal(asked[0].model, "seeing:4b");
+  assert.equal(asked[0].messages[1].images.length, 1);
+  await shot("described");
 
   await button("History").click();
   await page.locator(".past").first().waitFor();
@@ -266,5 +307,6 @@ try {
   console.log(await page.locator("body").innerText().catch(() => "The window is closed."));
   throw e;
 } finally {
+  ollama.close();
   await browser.close();
 }

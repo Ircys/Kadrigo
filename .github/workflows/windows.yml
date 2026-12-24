@@ -58,7 +58,7 @@ jobs:
       - name: Install
         shell: pwsh
         run: |
-          cmdkey /generic:claude-api-key.Kadrigo /user:claude-api-key /pass:sk-ant-test | Out-Null
+          foreach ($maker in "claude", "gemini", "openai") { cmdkey /generic:$maker-api-key.Kadrigo /user:$maker-api-key /pass:sk-test | Out-Null }
           Start-Process (Get-Item installer\*.exe) -ArgumentList /S -Wait
           Get-ChildItem "$env:LOCALAPPDATA\$env:APP"
           if (-not (Test-Path "$env:LOCALAPPDATA\$env:APP\kadrigo.exe")) { throw "The app was not installed" }
@@ -204,5 +204,5 @@ jobs:
           Start-Sleep 10
           if (Test-Path "$mine\Kadrigo") { throw "The app is still there" }
           if (-not (Test-Path "$mine\ffmpeg\not ours.txt")) { throw "Uninstalling deleted a file it does not own" }
-          if (cmdkey /list | Select-String -SimpleMatch claude-api-key) { throw "The API key is still there" }
+          if (cmdkey /list | Select-String -SimpleMatch api-key.Kadrigo) { throw "An API key is still there" }
           if (-not (Test-Path "$env:APPDATA\io.github.ircys.kadrigo\history.db")) { throw "The history was deleted without asking" }

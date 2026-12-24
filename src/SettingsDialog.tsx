@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
 import type { Saving } from "./api";
+import { NAMES, type Chosen } from "./makers";
 import { limit, spent } from "./spending";
 import { dollars } from "./text";
 
 type Props = {
   version: string;
-  hasKey: boolean;
+  chosen: Chosen;
+  ready: boolean;
   agencies: string;
   busy: boolean;
   saving: Saving;
@@ -21,7 +23,7 @@ type Props = {
 export function SettingsDialog(props: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
-  const { hasKey, agencies, busy, saving } = props;
+  const { chosen, ready, agencies, busy, saving } = props;
   const instead = (open: () => void) => () => {
     props.onClose();
     open();
@@ -45,10 +47,14 @@ export function SettingsDialog(props: Props) {
           <span>
             AI
             <span className="hint">
-              {hasKey ? `Claude, ${dollars(spent())} spent this month, ${most === null ? "no limit" : `limit $${most}`}` : "No API key yet"}
+              {!ready
+                ? "Not set up yet"
+                : chosen.maker === "local"
+                  ? `${chosen.model} on this computer, free`
+                  : `${NAMES[chosen.maker].name}, ${dollars(spent())} spent this month, ${most === null ? "no limit" : `limit $${most}`}`}
             </span>
           </span>
-          <button onClick={instead(props.onKey)}>{hasKey ? "Key and limit" : "Add API key"}</button>
+          <button onClick={instead(props.onKey)}>{ready ? "Change" : "Set up"}</button>
         </div>
         <div className="setting">
           <span>

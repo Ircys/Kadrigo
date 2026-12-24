@@ -1,14 +1,10 @@
-//! Describes the previews with Claude, using the user's own API key.
+//! Describes the previews with AI, using the user's own API key or a model on their own computer.
 
 use crate::agency;
+use crate::ask::{Ai, Part, Question, skip};
 use crate::meta::{MAX_DESCRIPTION, Metadata};
 use crate::preview::Preview;
 use crate::scan::{Kind, MediaFile};
-use anthropic::types::messages::{
-    Base64ImageSourceMediaType, CacheControl, ContentBlockParam, EffortLevel, ImageBlockParam, MessageCreateParams, MessageParam,
-    OutputConfig, StopReason, TextBlockParam, Usage,
-};
-use anthropic::{ApiErrorKind, CallError, Client};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,34 +12,6 @@ use serde::{Deserialize, Serialize};
 pub enum Quality {
     Fast,
     Precise,
-}
-
-impl Quality {
-    pub fn model(self) -> &'static str {
-        match self {
-            Quality::Fast => "claude-haiku-5-5",
-            Quality::Precise => "claude-sonnet-5-6",
-        }
-    }
-
-    /// Dollars per million tokens, prices from December 2026: input, output, and input that the API
-    /// puts aside for the next requests or already has from an earlier one.
-    fn price(self) -> [f64; 4] {
-        match self {
-            Quality::Fast => [0.10, 0.50, 0.125, 0.01],
-            Quality::Precise => [2.0, 10.0, 2.50, 0.10],
-        }
-    }
-
-    pub(crate) fn cost(self, usage: &Usage) -> f64 {
-        let [input, output, stored, known] = self.price();
-        let tokens = |count: Option<i64>| count.unwrap_or(0) as f64;
-        (usage.input_tokens as f64 * input
-            + usage.output_tokens as f64 * output
-            + tokens(usage.cache_creation_input_tokens) * stored
-            + tokens(usage.cache_read_input_tokens) * known)
-            / 1e6
-    }
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -148,18 +116,6 @@ fn editorial_rules(editorial: &Editorial) -> String {
     rules
 }
 
-pub fn client(key: &str) -> Result<Client, AiError> {
-    // A big folder can run into the limit of requests per minute, which passes after a short wait.
-    let client = Client::builder().api_key(key.trim()).max_retries(5).build();
-    client.map_err(|_| AiError { message: "The API key has an invalid format.".into(), fatal: true })
-}
-
-/// The smallest possible request: checks the key and the account balance.
-pub async fn check_key(client: &Client) -> Result<(), AiError> {
-    let params = MessageCreateParams::new(Quality::Fast.model(), [MessageParam::user("Reply with: ok")], 256);
-    client.messages().create(params).await.map(|_| ()).map_err(explain)
-}
-
 /// What the photographer says, in any language.
 #[derive(Clone, Copy, Default)]
 pub struct Notes<'a> {
@@ -172,7 +128,7 @@ pub struct Notes<'a> {
 /// `many`: more files follow at once, so the API keeps the instructions for a few minutes. That makes the first
 /// file slightly more expensive and every next one much cheaper.
 pub async fn describe(
-    client: &Client,
+    ai: &Ai,
     quality: Quality,
     file: &MediaFile,
     preview: &Preview,
@@ -180,17 +136,7 @@ pub async fn describe(
     editorial: Option<&Editorial>,
     many: bool,
 ) -> Result<Described, AiError> {
-    let reply = client.messages().parse::<Answer>(request(quality, file, preview, notes, editorial, many)).await.map_err(explain)?;
-    let mut cost = quality.cost(&reply.message.usage);
-
-    let one = |message: &str| AiError { message: message.into(), fatal: false };
-    if reply.message.stop_reason == Some(StopReason::Refusal) {
-        return Err(one("The AI declined to describe this file. Skip it or process it separately."));
-    }
-    if reply.message.stop_reason != Some(StopReason::EndTurn) {
-        return Err(one("The AI answer was cut off. Try again."));
-    }
-    let answer = reply.parsed_output.map_err(|_| one("The AI answered in the wrong format. Try again."))?;
+    let (answer, mut cost) = ai.ask::<Answer>(quality, question(file, preview, notes, editorial, many)).await?;
     let room = editorial.map_or(MAX_DESCRIPTION, Editorial::room);
     let mut meta = Metadata { title: answer.title, description: answer.description, keywords: answer.keywords }
         .cleaned()
@@ -204,10 +150,10 @@ pub async fn describe(
     let adobe = agency::adobe_number(&answer.adobe_category);
     let shutterstock = agency::shutterstock_known(&answer.shutterstock_categories, file.kind);
     if meta.missing().is_some() {
-        return Err(one("The AI returned incomplete metadata. Try again."));
+        return Err(skip("The AI returned incomplete metadata. Try again."));
     }
     if meta.description.chars().count() > room {
-        let (shorter, extra) = shorten(client, quality, &meta.description, room).await;
+        let (shorter, extra) = shorten(ai, quality, &meta.description, room).await;
         cost += extra;
         // Without a shorter version the full text stays, and the card shows that it is too long.
         if let Some(description) = shorter {
@@ -219,35 +165,26 @@ pub async fn describe(
 }
 
 /// Asks for a shorter version of one long sentence, without sending the pictures again.
-async fn shorten(client: &Client, quality: Quality, text: &str, room: usize) -> (Option<String>, f64) {
+async fn shorten(ai: &Ai, quality: Quality, text: &str, room: usize) -> (Option<String>, f64) {
     // The AI counts characters poorly, so it gets a lower limit.
     let prompt = format!(
         "Shorten this photo description to one complete sentence of at most {} characters. \
          Keep the subject and the action, drop the least important details, add nothing new.\n\n{text}",
         room * 4 / 5
     );
-    let params = MessageCreateParams::new(quality.model(), [MessageParam::user(prompt)], 4000)
-        .output_config(OutputConfig::new().effort(EffortLevel::Low));
-    let Ok(reply) = client.messages().parse::<Shorter>(params).await else { return (None, 0.0) };
-    let cost = quality.cost(&reply.message.usage);
-    let shorter = reply.parsed_output.ok().map(|answer| answer.description.split_whitespace().collect::<Vec<_>>().join(" "));
+    let question = Question { parts: vec![Part::Text(prompt)], ..Default::default() };
+    let Ok((answer, cost)) = ai.ask::<Shorter>(quality, question).await else { return (None, 0.0) };
+    let shorter = Some(answer.description.split_whitespace().collect::<Vec<_>>().join(" "));
     (shorter.filter(|text| !text.is_empty() && text.chars().count() <= room), cost)
 }
 
-fn request(
-    quality: Quality,
-    file: &MediaFile,
-    preview: &Preview,
-    notes: Notes,
-    editorial: Option<&Editorial>,
-    many: bool,
-) -> MessageCreateParams {
-    let mut content: Vec<ContentBlockParam> = Vec::new();
+fn question(file: &MediaFile, preview: &Preview, notes: Notes, editorial: Option<&Editorial>, many: bool) -> Question {
+    let mut parts = Vec::new();
     for frame in &preview.frames {
         if file.kind == Kind::Video {
-            content.push(ContentBlockParam::text(format!("Frame at {:.1} s:", frame.at)));
+            parts.push(Part::Text(format!("Frame at {:.1} s:", frame.at)));
         }
-        content.push(ImageBlockParam::from_bytes(frame.jpeg.clone(), Base64ImageSourceMediaType::Jpeg).into());
+        parts.push(Part::Jpeg(frame.jpeg.clone()));
     }
     let info = &preview.info;
     let mut text = match file.kind {
@@ -262,50 +199,17 @@ fn request(
             text.push_str(&format!("\n\nThe photographer's note about {about}, possibly in Polish:\n{}", note.trim()));
         }
     }
-    content.push(ContentBlockParam::text(text));
+    parts.push(Part::Text(text));
 
     // The part that is the same for every photo or every clip. The place and date can differ, so they come after it.
-    let mut base = TextBlockParam::new(format!(
+    let base = format!(
         "{BASE}\nAdobe Stock: {}.\nShutterstock: {}.",
         agency::ADOBE.join("; "),
         agency::shutterstock(file.kind).join("; ")
-    ));
-    if many {
-        base = base.cache_control(CacheControl::ephemeral());
-    }
-    let license = TextBlockParam::new(editorial.map_or(COMMERCIAL.to_string(), editorial_rules));
-    MessageCreateParams::new(quality.model(), [MessageParam::user(content)], 8000)
-        .system([base, license])
-        .output_config(OutputConfig::new().effort(EffortLevel::Low))
+    );
+    let license = editorial.map_or(COMMERCIAL.to_string(), editorial_rules);
+    Question { system: vec![base, license], many, parts }
 }
-
-pub(crate) fn explain(error: CallError) -> AiError {
-    let (message, fatal) = match &error {
-        CallError::Api(api) => match api.kind() {
-            ApiErrorKind::Authentication => ("The API key is invalid or has been deleted.".into(), true),
-            ApiErrorKind::PaymentRequired => (NO_FUNDS.into(), true),
-            ApiErrorKind::PermissionDenied => ("This API key has no access to the selected model.".into(), true),
-            // A spending limit comes as a bad request or, for the limit of the whole account, as too many requests.
-            ApiErrorKind::BadRequest | ApiErrorKind::RateLimit if api.to_string().contains("API usage limits") => {
-                (SPENDING_LIMIT.into(), true)
-            }
-            ApiErrorKind::RateLimit => ("Too many requests at once. Wait a minute and try again.".into(), false),
-            // The API also reports missing credit as an ordinary bad request.
-            ApiErrorKind::BadRequest if api.to_string().contains("credit balance") => (NO_FUNDS.into(), true),
-            ApiErrorKind::Overloaded | ApiErrorKind::ServiceUnavailable => {
-                ("The AI service is busy. Try again in a few minutes.".into(), false)
-            }
-            _ => (format!("The AI service reported an error: {api}"), false),
-        },
-        CallError::Timeout(_) => ("The AI did not answer in time. Try again.".into(), false),
-        CallError::Connection(_) => ("Cannot reach the AI service. Check your internet connection.".into(), true),
-        other => (format!("AI connection error: {other}"), false),
-    };
-    AiError { message, fatal }
-}
-
-const NO_FUNDS: &str = "Your API account is out of credit. Add credit in the Claude Console.";
-const SPENDING_LIMIT: &str = "This API key has reached its spending limit. You can change the limit in the Claude Console.";
 
 /// Placeholder texts for `examples/pipeline.rs`, without asking the AI.
 pub fn sample(file: &MediaFile) -> Described {
@@ -322,6 +226,7 @@ pub fn sample(file: &MediaFile) -> Described {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ask::claude_request;
     use crate::preview::{Frame, Info};
     use anthropic::transport::mock::MockHttpClient;
     use anthropic::types::messages::Message;
@@ -352,7 +257,7 @@ mod tests {
                 "brands":[" SEKONIC logo on the meter ",""],"person":true}"#,
         ));
         let (file, preview) = clip();
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, Notes { all: "Bałtyk", file: "" }, None, false).await.unwrap();
+        let got = describe(&Ai::Claude(api.client()), Quality::Fast, &file, &preview, Notes { all: "Bałtyk", file: "" }, None, false).await.unwrap();
         assert_eq!(got.meta.title, "Calm sea at sunset");
         assert_eq!(got.meta.keywords, ["sea", "sunset"]);
         assert_eq!((got.adobe, got.shutterstock), (Some(11), vec!["Nature".to_string()]));
@@ -363,7 +268,7 @@ mod tests {
     #[test]
     fn request_has_images_note_and_effort() {
         let (file, preview) = clip();
-        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, Notes { all: "Bałtyk", file: "wydmy w Łebie" }, None, true)).unwrap();
+        let body = serde_json::to_value(claude_request(Quality::Fast, question(&file, &preview, Notes { all: "Bałtyk", file: "wydmy w Łebie" }, None, true))).unwrap();
         assert_eq!(body["model"], "claude-haiku-5-5");
         assert_eq!(body["output_config"]["effort"], "low");
         let content = body["messages"][0]["content"].as_array().unwrap();
@@ -377,7 +282,7 @@ mod tests {
     async fn editorial_leaves_room_for_place_and_date() {
         let editorial = Editorial { dateline: "KRAKOW, POLAND – DECEMBER 23, 2026: ".into() };
         let (file, preview) = clip();
-        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, Notes::default(), Some(&editorial), false)).unwrap();
+        let body = serde_json::to_value(claude_request(Quality::Fast, question(&file, &preview, Notes::default(), Some(&editorial), false))).unwrap();
         let system = body["system"].to_string();
         assert!(system.contains("KRAKOW, POLAND – DECEMBER 23, 2026.") && !system.contains("commercial use"), "{system}");
 
@@ -386,7 +291,7 @@ mod tests {
         api.push_message(Message::mock(format!(
             r#"{{"title":"Market","description":"{long}","keywords":["market"],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}}"#
         )));
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, Notes::default(), Some(&editorial), false).await.unwrap();
+        let got = describe(&Ai::Claude(api.client()), Quality::Fast, &file, &preview, Notes::default(), Some(&editorial), false).await.unwrap();
         let whole = format!("{}{}", editorial.dateline, got.meta.description);
         assert!(whole.chars().count() <= MAX_DESCRIPTION && whole.ends_with('.'), "{whole}");
     }
@@ -401,31 +306,14 @@ mod tests {
         let (file, preview) = clip();
         api.push_message(Message::mock(answer.clone()));
         api.push_message(Message::mock(r#"{"description":"An old man with a gray beard sits by the river."}"#));
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, Notes::default(), None, false).await.unwrap();
+        let got = describe(&Ai::Claude(api.client()), Quality::Fast, &file, &preview, Notes::default(), None, false).await.unwrap();
         assert_eq!(got.meta.description, "An old man with a gray beard sits by the river.");
 
         // Still too long: the user gets the whole text rather than a broken one.
         api.push_message(Message::mock(answer));
         api.push_message(Message::mock(format!(r#"{{"description":"{long}"}}"#)));
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, Notes::default(), None, false).await.unwrap();
+        let got = describe(&Ai::Claude(api.client()), Quality::Fast, &file, &preview, Notes::default(), None, false).await.unwrap();
         assert_eq!(got.meta.description, long);
-    }
-
-    #[tokio::test]
-    async fn a_reached_spending_limit_stops_the_work() {
-        let limits = [
-            (400, "invalid_request_error", "You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."),
-            (429, "rate_limit_error", "You have reached your API usage limits: your organization has crossed its monthly API usage threshold."),
-        ];
-        for (status, kind, message) in limits {
-            let api = MockHttpClient::new();
-            // The answer to a rate limit is repeated for every retry.
-            for _ in 0..3 {
-                api.push_json(status, serde_json::json!({"type": "error", "error": {"type": kind, "message": message}}));
-            }
-            let error = check_key(&api.client()).await.unwrap_err();
-            assert!(error.fatal && error.message == SPENDING_LIMIT, "{}", error.message);
-        }
     }
 
     #[tokio::test]
@@ -433,16 +321,7 @@ mod tests {
         let api = MockHttpClient::new();
         api.push_message(Message::mock(r#"{"title":"","description":"x","keywords":[],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}"#));
         let (file, preview) = clip();
-        let error = describe(&api.client(), Quality::Fast, &file, &preview, Notes::default(), None, false).await.unwrap_err();
+        let error = describe(&Ai::Claude(api.client()), Quality::Fast, &file, &preview, Notes::default(), None, false).await.unwrap_err();
         assert!(!error.fatal);
-    }
-
-    /// Connects to the real API, so it runs only on request (`--ignored`).
-    #[tokio::test]
-    #[ignore]
-    async fn bad_key_is_explained() {
-        let error = check_key(&client("sk-ant-not-real").unwrap()).await.unwrap_err();
-        assert!(error.fatal);
-        assert_eq!(error.message, "The API key is invalid or has been deleted.");
     }
 }

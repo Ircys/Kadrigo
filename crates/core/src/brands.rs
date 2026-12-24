@@ -1,13 +1,9 @@
 //! A closer look for brands: more frames and more detail than in `ai::describe`, for a higher price.
 
-use crate::ai::{AiError, Quality, explain};
+use crate::ai::{AiError, Quality};
+use crate::ask::{Ai, Part, Question};
 use crate::preview::Frame;
 use crate::scan::Kind;
-use anthropic::Client;
-use anthropic::types::messages::{
-    Base64ImageSourceMediaType, ContentBlockParam, EffortLevel, ImageBlockParam, MessageCreateParams, MessageParam,
-    OutputConfig, StopReason,
-};
 use serde::{Deserialize, Serialize};
 
 /// Agencies do not take shorter clips.
@@ -55,19 +51,13 @@ Then follow it through the other pictures, forward and back: the camera moves, s
 only smaller or at the edge. Give the numbers of all the pictures where any part of it is visible, even when it cannot be read there.";
 
 pub async fn check(
-    client: &Client,
+    ai: &Ai,
     quality: Quality,
     kind: Kind,
     duration: f64,
     pictures: &[Frame],
 ) -> Result<Checked, AiError> {
-    let reply = client.messages().parse::<Answer>(request(quality, kind, pictures)).await.map_err(explain)?;
-    let cost = quality.cost(&reply.message.usage);
-    let one = |message: &str| AiError { message: message.into(), fatal: false };
-    if reply.message.stop_reason != Some(StopReason::EndTurn) {
-        return Err(one("The AI did not finish checking this file. Try again."));
-    }
-    let answer = reply.parsed_output.map_err(|_| one("The AI answered in the wrong format. Try again."))?;
+    let (answer, cost) = ai.ask::<Answer>(quality, question(kind, pictures)).await?;
     let marks: Vec<Mark> = answer.brands.into_iter().filter(|mark| !mark.what.trim().is_empty()).collect();
     if kind == Kind::Photo {
         let brands = marks.iter().map(|mark| mark.what.trim().to_string()).collect();
@@ -78,19 +68,18 @@ pub async fn check(
     Ok(Checked { brands, check: Check { clean: clean_part(&marks, &times, duration) }, cost })
 }
 
-fn request(quality: Quality, kind: Kind, pictures: &[Frame]) -> MessageCreateParams {
-    let mut content: Vec<ContentBlockParam> = Vec::new();
+fn question(kind: Kind, pictures: &[Frame]) -> Question {
+    let mut parts = Vec::new();
     for (i, picture) in pictures.iter().enumerate() {
-        content.push(ContentBlockParam::text(format!("Picture {}:", i + 1)));
-        content.push(ImageBlockParam::from_bytes(picture.jpeg.clone(), Base64ImageSourceMediaType::Jpeg).into());
+        parts.push(Part::Text(format!("Picture {}:", i + 1)));
+        parts.push(Part::Jpeg(picture.jpeg.clone()));
     }
-    content.push(ContentBlockParam::text(match kind {
+    let task = match kind {
         Kind::Photo => "These are four overlapping parts of one photo. List what you found.",
         Kind::Video => "These are frames of one clip in chronological order. List what you found.",
-    }));
-    MessageCreateParams::new(quality.model(), [MessageParam::user(content)], 8000)
-        .system(RULES)
-        .output_config(OutputConfig::new().effort(EffortLevel::Low))
+    };
+    parts.push(Part::Text(task.into()));
+    Question { system: vec![RULES.into()], many: false, parts }
 }
 
 /// `SEA ONE banner on the building (0:02 to 0:36)`
@@ -137,6 +126,7 @@ fn clean_part(marks: &[Mark], times: &[f64], duration: f64) -> Option<(f64, f64)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ask::claude_request;
     use anthropic::transport::mock::MockHttpClient;
     use anthropic::types::messages::Message;
 
@@ -154,7 +144,7 @@ mod tests {
         api.push_message(Message::mock(
             r#"{"brands":[{"what":"SEA ONE banner on the building","pictures":[2,3,4]},{"what":"gas station sign","pictures":[1]}]}"#,
         ));
-        let got = check(&api.client(), Quality::Precise, Kind::Video, 24.8, &pictures(9, 3.0)).await.unwrap();
+        let got = check(&Ai::Claude(api.client()), Quality::Precise, Kind::Video, 24.8, &pictures(9, 3.0)).await.unwrap();
         assert_eq!(got.brands, ["SEA ONE banner on the building (0:03 to 0:09)", "gas station sign (0:00)"]);
         assert_eq!(got.check.clean, Some((12.0, 24.8)));
     }
@@ -172,7 +162,7 @@ mod tests {
 
     #[test]
     fn pictures_are_numbered() {
-        let body = serde_json::to_value(request(Quality::Fast, Kind::Video, &pictures(3, 1.0))).unwrap();
+        let body = serde_json::to_value(claude_request(Quality::Fast, question(Kind::Video, &pictures(3, 1.0)))).unwrap();
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!((content.len(), content[4]["text"].as_str()), (7, Some("Picture 3:")));
     }

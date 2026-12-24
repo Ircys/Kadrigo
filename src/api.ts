@@ -4,6 +4,7 @@ import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { License } from "./license";
+import type { Chosen, Maker } from "./makers";
 
 export type Kind = "photo" | "video";
 export type Quality = "fast" | "precise";
@@ -85,9 +86,9 @@ export const api = {
       invoke<ScanItem>("clip_save", { id, output, progress: channel(onProgress) }),
     close: (id: number) => invoke<void>("clip_close", { id }),
   },
-  describe: (id: number, quality: Quality, note: string, about: string, editorial: { dateline: string } | null, many: boolean) =>
-    invoke<{ meta: Meta; brands: string[]; person: boolean; cost: number } & Picked>("describe", { id, quality, note, about, editorial, many }),
-  checkBrands: (id: number, quality: Quality) => invoke<{ brands: string[]; check: Check; cost: number }>("check_brands", { id, quality }),
+  describe: (id: number, chosen: Chosen, quality: Quality, note: string, about: string, editorial: { dateline: string } | null, many: boolean) =>
+    invoke<{ meta: Meta; brands: string[]; person: boolean; cost: number } & Picked>("describe", { id, chosen, quality, note, about, editorial, many }),
+  checkBrands: (id: number, chosen: Chosen, quality: Quality) => invoke<{ brands: string[]; check: Check; cost: number }>("check_brands", { id, chosen, quality }),
   prepareSave: (ids: number[], output: string, saving: Saving) => invoke<number[]>("prepare_save", { ids, output, saving }),
   save: (id: number, output: string, saving: Saving, entry: Entry) => invoke<Entry>("save_file", { id, output, saving, entry }),
   remember: (id: number, entry: Entry) => invoke<void>("remember", { id, entry }),
@@ -100,10 +101,11 @@ export const api = {
   keepFolder: (path: string, data: string, shown: boolean) => invoke<void>("keep_folder", { folder: { path, data, shown } }),
   copy: (text: string) => invoke<void>("copy_text", { text }),
   categories: () => invoke<Categories>("categories"),
-  hasKey: () => invoke<boolean>("has_key"),
-  saveKey: (key: string) => invoke<void>("save_key", { key }),
-  deleteKey: () => invoke<void>("delete_key"),
-  openPage: (page: "keys" | { upload: AgencyId } | { rules: AgencyId }) => invoke<void>("open_page", { page }),
+  hasKey: (maker: Maker) => invoke<boolean>("has_key", { maker }),
+  saveKey: (maker: Maker, key: string) => invoke<void>("save_key", { maker, key }),
+  deleteKey: (maker: Maker) => invoke<void>("delete_key", { maker }),
+  localModels: () => invoke<string[]>("local_models"),
+  openPage: (page: { keys: Maker } | { upload: AgencyId } | { rules: AgencyId }) => invoke<void>("open_page", { page }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   onDrag: (act: (drag: DragDropEvent) => void) => getCurrentWebview().onDragDropEvent((event) => act(event.payload)),
   /** `allow` decides if the window can close now. */
