@@ -90,13 +90,13 @@ export function App() {
   const flush = useCallback(() => {
     const list = pending.current;
     pending.current = [];
-    for (const item of list) {
+    return Promise.all(list.map((item) => {
       const entry = toEntry(item, shared);
       const text = JSON.stringify(entry);
-      if (known.current.get(item.id) === text) continue;
+      if (known.current.get(item.id) === text) return;
       known.current.set(item.id, text);
-      api.remember(item.id, entry).catch((e) => setMessage({ text: String(e), error: true }));
-    }
+      return api.remember(item.id, entry).catch((e) => setMessage({ text: String(e), error: true }));
+    }));
   }, [shared]);
   useEffect(() => {
     pending.current = items.filter((i) => i.info && ((i.draft && !isBlank(i.draft)) || i.check !== undefined || i.origin) && i.status !== "saving");
@@ -199,6 +199,19 @@ export function App() {
       const possible = free.current && !document.querySelector("dialog[open]");
       setDragged(possible && (drag.type === "enter" || drag.type === "over"));
       if (possible && drag.type === "drop" && drag.paths.length) drop.current?.(drag.paths);
+    });
+    return () => void listening.then((stop) => stop());
+  }, []);
+
+  /** Set after an attempt to close the window in the middle of the work. */
+  const [closing, setClosing] = useState(false);
+  const lastFlush = useRef(flush);
+  lastFlush.current = flush;
+  useEffect(() => {
+    const listening = api.onClose(async () => {
+      setClosing(!free.current);
+      if (free.current) await lastFlush.current();
+      return free.current;
     });
     return () => void listening.then((stop) => stop());
   }, []);
@@ -608,8 +621,7 @@ export function App() {
             {work ? (
               <>
                 <span>
-                  {work.label}
-                  {work.part !== undefined ? `: ${Math.floor(work.part * 100)}%` : work.total > 0 && `: ${work.done} of ${work.total}`}
+                  {stateOf(work)}
                 </span>
                 <progress value={work.part ?? (work.total ? work.done : undefined)} max={work.total || undefined} />
               </>
@@ -695,6 +707,7 @@ export function App() {
         />
       )}
       {inView && <Viewer item={inView} onClose={() => setViewed(null)} />}
+      {closing && work && <CloseDialog work={work} onClose={() => setClosing(false)} />}
       {againOpen && (
         <AgainDialog
           count={texts.length}
@@ -765,6 +778,24 @@ function BulkKeywords(props: { disabled: boolean; onChange: (change: (text: stri
       <button disabled={!words.length} onClick={() => apply((k) => addKeywords(k, words, LIMITS.keywords))}>Add to all</button>
       <button disabled={!words.length} onClick={() => apply((k) => removeKeywords(k, words))}>Remove from all</button>
     </fieldset>
+  );
+}
+
+const stateOf = ({ label, done, total, part }: Work) =>
+  part !== undefined ? `${label}: ${Math.floor(part * 100)}%` : total > 0 ? `${label}: ${done} of ${total}` : label;
+
+function CloseDialog({ work, onClose }: { work: Work; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  return (
+    <dialog ref={dialog} onClose={onClose}>
+      <h2>Close Kadrigo now?</h2>
+      <p>It is not done yet. {stateOf(work)}.</p>
+      <div className="actions">
+        <button className="quiet" onClick={api.close}>Close</button>
+        <button autoFocus className="primary" onClick={onClose}>Keep working</button>
+      </div>
+    </dialog>
   );
 }
 

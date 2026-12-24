@@ -2,7 +2,7 @@
 
 use crate::fill::{self, Picture, Rect};
 use crate::preview;
-use crate::scan::{MediaFile, new_name};
+use crate::scan::{MediaFile, UNFINISHED, new_name};
 use crate::tools::{Tools, command, run};
 use crate::write::rename;
 use serde::{Deserialize, Serialize};
@@ -135,8 +135,8 @@ impl Session {
         let folder = source.join(FOLDER);
         fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Retouched folder: {e}"))?;
         let name = new_name(&folder, &file.rel.with_extension("jpg"), "edit");
-        let partial = folder.join(format!(".saving-{name}"));
-        let raw = folder.join(format!(".saving-{name}.raw"));
+        let partial = folder.join(format!("{UNFINISHED}{name}"));
+        let raw = folder.join(format!("{UNFINISHED}{name}.raw"));
         let (w, h) = (self.picture.width, self.picture.height);
         let crop = crop.filter(|r| r.width > 0 && r.height > 0 && r.x + r.width <= w && r.y + r.height <= h);
         let cropped = crop.map(|r| self.picture.cut(r));

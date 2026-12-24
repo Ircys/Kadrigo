@@ -3,6 +3,7 @@
 use crate::convert::Fix;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 use walkdir::{DirEntry, WalkDir};
 
@@ -95,6 +96,24 @@ const OTHER: &[&str] = &[
 fn is_live(path: &Path, size: u64) -> bool {
     let photo = |extension: &&str| path.with_extension(extension).exists() || path.with_extension(extension.to_uppercase()).exists();
     size < 10_000_000 && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mov")) && ["heic", "jpg", "jpeg"].iter().any(photo)
+}
+
+/// Files get their final names once they are complete. Until then the name starts with this.
+pub const UNFINISHED: &str = ".saving-";
+
+/// Removes what is left after the app was closed or the power went out in the middle of saving.
+pub fn clean(folder: &Path) {
+    let walker = WalkDir::new(folder).into_iter().filter_entry(|e| {
+        e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.') || is_unfinished(e)
+    });
+    let left: Vec<DirEntry> = walker.flatten().filter(is_unfinished).collect();
+    for entry in left {
+        let _ = if entry.file_type().is_dir() { fs::remove_dir_all(entry.path()) } else { fs::remove_file(entry.path()) };
+    }
+}
+
+fn is_unfinished(entry: &DirEntry) -> bool {
+    entry.depth() > 0 && entry.file_name().to_string_lossy().starts_with(UNFINISHED)
 }
 
 /// All files sorted by name, without hidden ones. Subfolders without access are skipped
@@ -221,7 +240,21 @@ pub fn short_name(name: &str, suffix: &str) -> String {
 mod tests {
     use super::*;
     use std::collections::HashMap;
-    use std::fs;
+
+    #[test]
+    fn only_unfinished_files_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("Trimmed/.saving-b.heic.work")).unwrap();
+        fs::create_dir_all(root.join(".git")).unwrap();
+        for f in ["a.mp4", ".saving-a.mp4", "Trimmed/.saving-b.heic.work/srgb.raw", "Trimmed/saving-c.mp4", ".git/.saving-d", ".hidden"] {
+            fs::write(root.join(f), b"x").unwrap();
+        }
+        clean(root);
+        let left: Vec<_> = WalkDir::new(root).sort_by_file_name().into_iter().flatten().filter(|e| e.file_type().is_file()).collect();
+        let left: Vec<_> = left.iter().map(|e| e.path().strip_prefix(root).unwrap()).collect();
+        assert_eq!(left, [".git/.saving-d", ".hidden", "Trimmed/saving-c.mp4", "a.mp4"].map(Path::new));
+    }
 
     #[test]
     fn finds_media_and_skips_output_and_hidden() {

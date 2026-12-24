@@ -1,7 +1,7 @@
 //! Evens out a shaky clip. The picture is shifted, turned and slightly enlarged, which crops the edges.
 
 use crate::convert;
-use crate::scan::{MediaFile, new_name};
+use crate::scan::{MediaFile, UNFINISHED, new_name};
 use crate::tools::{PROGRESS, Progress, Tools, command, run_long};
 use crate::trim::{self, H264};
 use crate::write::rename;
@@ -28,7 +28,7 @@ pub fn save(
     let folder = std::path::absolute(source.join(trim::FOLDER)).map_err(failed)?;
     fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Trimmed folder: {e}"))?;
     let name = new_name(&folder, &file.rel, "steady");
-    let partial = folder.join(format!(".saving-{name}"));
+    let partial = folder.join(format!("{UNFINISHED}{name}"));
 
     // The filters work with eight bits, so H.265 and HDR gain nothing here. Copies become H.264 anyway.
     let original = trim::encoder(tools, &file.path)?;

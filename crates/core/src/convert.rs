@@ -3,7 +3,7 @@
 use crate::preview::{self, Info};
 use crate::retouch::{self, MAX_BYTES};
 use crate::scan::{Kind, MediaFile, is_heic};
-use crate::tools::{Tools, command, run};
+use crate::tools::{Tools, command, run, spawn};
 use crate::trim;
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 use serde::Serialize;
@@ -82,7 +82,7 @@ fn photo(tools: &Tools, file: &MediaFile, target: &Path, work: &Path) -> Result<
 
     // Sixteen bits until the last step: a wide palette squeezed into eight bits would show bands in the sky.
     let mut ffmpeg = preview::whole(tools, file, "rgb48be", work)?;
-    let mut child = ffmpeg.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(failed)?;
+    let mut child = spawn(ffmpeg.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())).map_err(failed)?;
     let mut pixels = BufReader::with_capacity(1 << 20, child.stdout.take().ok_or("No picture.")?);
     let raw = work.join("srgb.raw");
     let mut save = || -> Result<(usize, usize), String> {
@@ -134,7 +134,7 @@ fn difference(tools: &Tools, (width, height): (usize, usize), raw: &Path, jpeg: 
     let mut ffmpeg = command(&tools.ffmpeg);
     ffmpeg.args(["-v", "error", "-nostdin", "-f", "image2", "-pattern_type", "none", "-i"]).arg(jpeg);
     ffmpeg.args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child = ffmpeg.spawn().map_err(failed)?;
+    let mut child = spawn(&mut ffmpeg).map_err(failed)?;
     let mut saved = BufReader::with_capacity(1 << 20, child.stdout.take().ok_or("No picture.")?);
     let mut wanted = BufReader::with_capacity(1 << 20, File::open(raw).map_err(failed)?);
     let (mut a, mut b) = (vec![0u8; width * 3], vec![0u8; width * 3]);

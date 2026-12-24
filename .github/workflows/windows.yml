@@ -95,6 +95,18 @@ jobs:
           chmod a-w "$deep"/*
           "$GITHUB_WORKSPACE/pipeline/pipeline.exe" "$(cygpath -w "$app")" "$(cygpath -w "$PWD/Głęboko")" "$(cygpath -w "$PWD/Gotowe z głębi")" | tee result.txt
           grep -q "3 files, 0 failed" result.txt
+      - name: FFmpeg ends together with the program that started it
+        shell: pwsh
+        run: |
+          $temp = "$env:LOCALAPPDATA\Temp"
+          $list = "`"$env:LOCALAPPDATA\Programs\Kadrigo`" `"$temp\Próba`" `"$temp\Przerwane`""
+          $p = Start-Process pipeline\pipeline.exe -ArgumentList $list -PassThru
+          for ($i = 0; $i -lt 200 -and -not ($found = Get-Process ffmpeg -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
+          if (-not $found) { throw "FFmpeg did not start" }
+          Stop-Process $p -Force
+          Start-Sleep 2
+          if (Get-Process ffmpeg, perl -ErrorAction SilentlyContinue) { throw "FFmpeg is still running" }
+          Remove-Item "$temp\Przerwane" -Recurse -Force -ErrorAction SilentlyContinue
       - name: Windows shows the title, tags and description of clips
         shell: pwsh
         run: |

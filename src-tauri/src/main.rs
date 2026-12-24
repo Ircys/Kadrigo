@@ -193,6 +193,8 @@ async fn scan_folder(app: tauri::AppHandle, source: PathBuf, output: PathBuf) ->
         let state = app.state::<App>();
         state.tools.check()?;
         let files = scan::scan(&source, Some(&output))?;
+        scan::clean(&source);
+        scan::clean(&output);
         let _ = fs::remove_dir_all(&state.cache);
         fs::create_dir_all(&state.cache).map_err(|e| format!("Working folder: {e}"))?;
         let mut batch = Batch { source, ..Batch::default() };

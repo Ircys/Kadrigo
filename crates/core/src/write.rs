@@ -3,7 +3,7 @@
 use crate::convert;
 use crate::fragments;
 use crate::meta::Metadata;
-use crate::scan::{Kind, MediaFile};
+use crate::scan::{Kind, MediaFile, UNFINISHED};
 use crate::tools::Tools;
 use std::fs;
 use std::io;
@@ -48,7 +48,7 @@ pub fn write(tools: &Tools, file: &MediaFile, output: &Path, meta: &Metadata) ->
     fs::create_dir_all(folder).map_err(|e| format!("Could not create the folder: {e}"))?;
 
     let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let partial = folder.join(format!(".saving-{name}"));
+    let partial = folder.join(format!("{UNFINISHED}{name}"));
     let result = write_partial(tools, file, &partial, meta).and_then(|()| {
         rename(&partial, &target).map_err(|e| {
             if busy(&e) && target.exists() {

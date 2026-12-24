@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { License } from "./license";
 
@@ -85,6 +86,12 @@ export const api = {
   openPage: (page: "keys" | "adobe" | "shutterstock") => invoke<void>("open_page", { page }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   onDrag: (act: (drag: DragDropEvent) => void) => getCurrentWebview().onDragDropEvent((event) => act(event.payload)),
+  /** `allow` decides if the window can close now. */
+  onClose: (allow: () => Promise<boolean>) =>
+    getCurrentWindow().onCloseRequested(async (event) => {
+      if (!(await allow())) event.preventDefault();
+    }),
+  close: () => getCurrentWindow().destroy(),
   /** The same path for a folder, and the folder with it for a file. */
   folderOf: (path: string) => invoke<string>("folder_of", { path }),
   pickFolder: (title: string, defaultPath?: string) =>

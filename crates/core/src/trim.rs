@@ -4,7 +4,7 @@
 //! Between those places the picture stays exactly as the camera saved it. Everywhere else
 //! the part is compressed again, with a quality high enough not to see the difference.
 
-use crate::scan::{MediaFile, new_name};
+use crate::scan::{MediaFile, UNFINISHED, new_name};
 use crate::tools::{PROGRESS, Progress, Tools, command, run, run_long};
 use crate::write::rename;
 use serde::Serialize;
@@ -68,7 +68,7 @@ pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, (start, end): (f64, f
     let folder = source.join(FOLDER);
     fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Trimmed folder: {e}"))?;
     let name = new_name(&folder, &file.rel, "cut");
-    let partial = folder.join(format!(".saving-{name}"));
+    let partial = folder.join(format!("{UNFINISHED}{name}"));
 
     let mut ffmpeg = command(&tools.ffmpeg);
     // Just after a key frame, because rounding down would jump to the one before.

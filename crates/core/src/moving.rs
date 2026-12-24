@@ -6,7 +6,7 @@
 use crate::fill::{self, Picture, Rect};
 use crate::preview;
 use crate::retouch::{Effect, FOLDER};
-use crate::scan::{MediaFile, new_name};
+use crate::scan::{MediaFile, UNFINISHED, new_name};
 use crate::tools::{self, PROGRESS, Progress, Tools, command, run};
 use crate::track::{Gray, Move, Tracker};
 use crate::trim;
@@ -148,11 +148,7 @@ impl Clip {
             "yuv444p" => 3,
             _ => 6,
         };
-        let mut child = ffmpeg
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
+        let mut child = tools::spawn(ffmpeg.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()))
             .map_err(|e| format!("Could not start FFmpeg: {e}"))?;
         let out = child.stdout.take().ok_or_else(unreadable)?;
         Ok(Frames { child, out, data: vec![0; w * h * pixel] })
@@ -266,7 +262,7 @@ impl Clip {
         let folder = source.join(FOLDER);
         fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Retouched folder: {e}"))?;
         let name = new_name(&folder, &file.rel, "edit");
-        let partial = folder.join(format!(".saving-{name}"));
+        let partial = folder.join(format!("{UNFINISHED}{name}"));
         let result = self.lay_over(tools, marks, trim::encoder(tools, &self.path)?, &partial, progress).and_then(|()| {
             if trim::cuts(tools, &partial)?.frames.len() != self.times.len() {
                 return Err("The check after saving failed: some frames are missing.".into());

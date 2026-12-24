@@ -1,6 +1,6 @@
 //! Saves one frame of a clip as a photo. A frame in 4K has 8 MP, twice as much as agencies ask for.
 
-use crate::scan::{MediaFile, new_name};
+use crate::scan::{MediaFile, UNFINISHED, new_name};
 use crate::tools::{Tools, command, run};
 use crate::write::rename;
 use crate::{convert, preview, retouch};
@@ -32,7 +32,7 @@ pub fn save(tools: &Tools, file: &MediaFile, source: &Path, at: f64, work: &Path
     let folder = source.join(FOLDER);
     fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Frames folder: {e}"))?;
     let name = new_name(&folder, &file.rel.with_extension("jpg"), "frame");
-    let partial = folder.join(format!(".saving-{name}"));
+    let partial = folder.join(format!("{UNFINISHED}{name}"));
     let result = retouch::encode(tools, size, &raw, &partial)
         .and_then(|()| tags(tools, &file.path, &partial, &convert::srgb_file(work)?))
         .and_then(|()| rename(&partial, &folder.join(&name)).map_err(failed));

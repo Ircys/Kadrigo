@@ -4,6 +4,9 @@
 
 - Steady a shaky picture: an option in the Trim window for clips shot handheld
 - Trimming and saving a retouched clip show how much is done, and Stop ends them
+- The app asks before it closes in the middle of the work
+- Fixed: closing the app in the middle of saving left unfinished files and a program working in the background
+- Fixed: the last words typed just before closing the window could be lost
 
 ## 0.9.0
 

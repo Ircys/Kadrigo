@@ -97,6 +97,43 @@ pub fn command(program: &Path) -> Command {
     command
 }
 
+/// Starts a program that ends together with the app, also when the app is closed in the middle of the work.
+pub fn spawn(command: &mut Command) -> std::io::Result<Child> {
+    let child = command.spawn()?;
+    #[cfg(windows)]
+    job::add(&child);
+    Ok(child)
+}
+
+/// Windows ends all programs of a job when the last handle to it is closed, and the only one belongs to the app.
+#[cfg(windows)]
+mod job {
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectExtendedLimitInformation, SetInformationJobObject,
+    };
+
+    static JOB: OnceLock<usize> = OnceLock::new();
+
+    pub fn add(child: &Child) {
+        // SAFETY: the structure is plain data of the size passed next to it, and both handles are open.
+        unsafe {
+            let job = JOB.get_or_init(|| {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let size = size_of_val(&limits) as u32;
+                SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size);
+                job as usize
+            });
+            AssignProcessToJobObject(*job as _, child.as_raw_handle() as _);
+        }
+    }
+}
+
 pub fn run(command: &mut Command, input: Option<String>, name: &str) -> Result<String, String> {
     run_with_warnings(command, input, name).map(|(text, _)| text)
 }
@@ -104,11 +141,7 @@ pub fn run(command: &mut Command, input: Option<String>, name: &str) -> Result<S
 /// Like `run`, but also returns what a program that succeeded had to complain about.
 pub fn run_with_warnings(command: &mut Command, input: Option<String>, name: &str) -> Result<(String, String), String> {
     let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
-    let mut child = command
-        .stdin(stdin)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+    let mut child = spawn(command.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()))
         .map_err(|e| format!("Could not start {name}: {e}"))?;
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         stdin
@@ -142,7 +175,7 @@ pub fn run_long(ffmpeg: &mut Command, count: usize, progress: Progress) -> Resul
 }
 
 pub fn start(ffmpeg: &mut Command) -> Result<Child, String> {
-    ffmpeg.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("Could not start FFmpeg: {e}"))
+    spawn(ffmpeg.stdout(Stdio::piped()).stderr(Stdio::piped())).map_err(|e| format!("Could not start FFmpeg: {e}"))
 }
 
 pub fn watch(mut ffmpeg: Child, count: usize, progress: Progress) -> Result<(), String> {
