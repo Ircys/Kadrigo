@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
 
 - Agencies: choose the ones you sell on out of ten, see what each of them wants, and get warnings for those only
 - CSV files for Pond5, iStock, Depositphotos, 123RF, Vecteezy and Magnific (Freepik), next to Adobe Stock and Shutterstock
