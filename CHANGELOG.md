@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 - Straighten clips too: draw a line along the horizon in the Trim window or move the slider. A frame saved as a photo is turned as well
 - The Trim window leaves more room for the picture when the window is low
