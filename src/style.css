@@ -55,6 +55,7 @@ main > * { width: 100%; max-width: 1040px; margin-inline: auto; flex-shrink: 0; 
 .setup { display: grid; gap: 10px; }
 .folder { display: grid; grid-template-columns: 110px 1fr auto; align-items: center; gap: 12px; }
 .check { display: flex; align-items: center; gap: 8px; margin-left: 122px; }
+.others { margin: -6px 0 0 122px; }
 .use { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .use legend { float: left; padding: 0; width: 110px; margin-right: -6px; }
 .use label { display: flex; align-items: center; gap: 8px; }

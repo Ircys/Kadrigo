@@ -8,6 +8,7 @@
 - Saving waits when an antivirus or another program holds the new file for a moment, and says when the old copy is open elsewhere
 - Fixed: a file with a keyword such as 1.50 or True could not be saved
 - Opening the app again brings back its minimized window
+- Photos and clips of types that the app does not open, such as HEIC or PNG, are counted under the folder name instead of missing without a word
 
 ## 0.7.0
 

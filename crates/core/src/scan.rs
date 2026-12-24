@@ -1,9 +1,9 @@
 //! Finds photos and clips in a folder.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use walkdir::WalkDir;
+use walkdir::{DirEntry, WalkDir};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -61,6 +61,34 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
     }
 }
 
+/// Photos and clips that the app does not open.
+const OTHER: &[&str] = &[
+    "heic", "heif", "png", "webp", "avif", "gif", "bmp", "psd", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2", //
+    "avi", "mkv", "webm", "m4v", "mts", "m2ts", "mpg", "mpeg", "wmv", "3gp", "braw", "r3d", "insv",
+];
+
+/// All files sorted by name, without hidden ones. Subfolders without access are skipped
+/// instead of stopping the whole scan.
+fn walk(source: &Path, skip: Option<&Path>) -> impl Iterator<Item = DirEntry> {
+    let walker = WalkDir::new(source).sort_by_file_name().into_iter().filter_entry(move |e| {
+        let hidden = e.depth() > 0 && e.file_name().to_string_lossy().starts_with('.');
+        !hidden && Some(e.path()) != skip
+    });
+    walker.flatten().filter(|e| e.file_type().is_file())
+}
+
+/// How many photos and clips of other types are in the folder: `HEIC` 3, `PNG` 1.
+pub fn others(source: &Path, skip: Option<&Path>) -> BTreeMap<String, usize> {
+    let mut found = BTreeMap::new();
+    for entry in walk(source, skip) {
+        let extension = entry.path().extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        if OTHER.contains(&extension.as_str()) {
+            *found.entry(extension.to_ascii_uppercase()).or_default() += 1;
+        }
+    }
+    found
+}
+
 /// Returns files sorted by name. `skip` is the output folder, which may lie
 /// inside the source folder.
 pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String> {
@@ -68,12 +96,7 @@ pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String
         return Err("This folder does not exist or cannot be opened.".into());
     }
     let mut files = Vec::new();
-    let walker = WalkDir::new(source).sort_by_file_name().into_iter().filter_entry(|e| {
-        let hidden = e.depth() > 0 && e.file_name().to_string_lossy().starts_with('.');
-        !hidden && Some(e.path()) != skip
-    });
-    // Subfolders without access are skipped instead of stopping the whole scan.
-    for entry in walker.flatten().filter(|e| e.file_type().is_file()) {
+    for entry in walk(source, skip) {
         let Some(kind) = kind_of(entry.path()) else { continue };
         let Ok(rel) = entry.path().strip_prefix(source) else { continue };
         files.push(MediaFile {
@@ -153,13 +176,15 @@ mod tests {
         let root = dir.path();
         fs::create_dir_all(root.join("Łąka")).unwrap();
         fs::create_dir_all(root.join("done")).unwrap();
-        for f in ["a.JPG", "Łąka/b.mov", "done/a.jpg", "._a.jpg", "notes.txt"] {
+        for f in ["a.JPG", "Łąka/b.mov", "done/a.jpg", "._a.jpg", "notes.txt", "c.HEIC", "Łąka/d.heic", "Łąka/e.avi", "done/f.png"] {
             fs::write(root.join(f), b"x").unwrap();
         }
         let found = scan(root, Some(&root.join("done"))).unwrap();
         let rel: Vec<_> = found.iter().map(|f| f.rel.as_path()).collect();
         assert_eq!(rel, [Path::new("a.JPG"), Path::new("Łąka/b.mov")]);
         assert_eq!(found[1].kind, Kind::Video);
+        let others: Vec<_> = others(root, Some(&root.join("done"))).into_iter().collect();
+        assert_eq!(others, [("AVI".to_string(), 1), ("HEIC".to_string(), 2)]);
     }
 
     #[test]

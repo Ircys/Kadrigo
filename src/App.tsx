@@ -39,6 +39,7 @@ export function App() {
   const [place, setPlace] = useState<Place>(NOWHERE);
   const shared = useMemo(() => ({ license, place }), [license, place]);
   const [items, setItems] = useState<Item[]>([]);
+  const [others, setOthers] = useState<Record<string, number>>({});
   const itemsNow = useRef(items);
   itemsNow.current = items;
   const [work, setWork] = useState<Work | null>(null);
@@ -124,10 +125,12 @@ export function App() {
     setAlikes({});
     setView(null);
     setItems([]);
+    setOthers({});
     setMessage(null);
     setWork({ label: "Looking for files", done: 0, total: 0 });
     try {
       const found = await api.scan(from, to);
+      setOthers(await api.others(from, to));
       rememberFolder(from);
       const past = new Map(found.map((item) => [item.id, item.past]));
       const out = leftOut(from);
@@ -463,6 +466,11 @@ export function App() {
             <Folder label="Originals" path={source} onPick={pickSource} disabled={!!work}>
               <button disabled={!!work} onClick={() => openSource(source)}>Reload</button>
             </Folder>
+            {Object.keys(others).length > 0 && (
+              <p className="hint others">
+                Not on the list: {Object.entries(others).map(([type, count]) => `${count} ${type}`).join(", ")}
+              </p>
+            )}
             <Folder label="Save copies to" path={output} onPick={pickOutput} disabled={!!work} />
             {items.some((i) => i.short) && (
               <label className="check">

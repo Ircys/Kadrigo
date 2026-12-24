@@ -17,7 +17,7 @@ use kadrigo_core::tools::Tools;
 use kadrigo_core::trim::{self, Cuts};
 use kadrigo_core::write;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -176,6 +176,12 @@ async fn scan_folder(app: tauri::AppHandle, source: PathBuf, output: PathBuf) ->
         Ok(items)
     })
     .await
+}
+
+/// Counts the photos and clips that `scan_folder` does not take.
+#[tauri::command]
+async fn other_files(source: PathBuf, output: PathBuf) -> Result<BTreeMap<String, usize>, String> {
+    blocking(move || Ok(scan::others(&source, Some(&output)))).await
 }
 
 #[tauri::command]
@@ -582,7 +588,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, make_preview, frames, cuts, playable, trim_clip, retouch_open, retouch_view, retouch_apply, retouch_undo,
+            scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, retouch_open, retouch_view, retouch_apply, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_console, open_folder
         ])

@@ -27,6 +27,8 @@ export type AiError = { message: string; fatal: boolean };
 
 export const api = {
   scan: (source: string, output: string) => invoke<ScanItem[]>("scan_folder", { source, output }),
+  /** Photos and clips of types that the app does not open, such as `{ HEIC: 3 }`. */
+  others: (source: string, output: string) => invoke<Record<string, number>>("other_files", { source, output }),
   preview: (id: number) => invoke<{ info: Info; thumb: string }>("make_preview", { id }),
   frames: (id: number) => invoke<{ at: number; url: string }[]>("frames", { id }),
   cuts: (id: number) => invoke<Cuts>("cuts", { id }),
