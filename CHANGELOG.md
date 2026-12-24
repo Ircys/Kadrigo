@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - Steady a shaky picture: an option in the Trim window for clips shot handheld
 - A note for the AI about a single photo or clip, for example the name of a mountain, next to the one about the whole folder
