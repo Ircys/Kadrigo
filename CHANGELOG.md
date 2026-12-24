@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.7.1
 
 - Fixed: trimming or retouching a ProRes clip saved it as H.264. It stays ProRes now, with the same amount of color
+- Fixed: a file with a keyword such as 1.50 or True could not be saved
+- Fixed: clips with an extra track of spatial sound, such as those from new iPhones, could not be retouched
 - Files with the same name in different subfolders get unique names of copies, so that the CSV and the agencies can tell them apart
 - A big folder waits out the limit of requests per minute instead of reporting an error, and a used-up spending limit of the API key is explained and stops the work
 - Saving waits when an antivirus or another program holds the new file for a moment, and says when the old copy is open elsewhere
-- Fixed: a file with a keyword such as 1.50 or True could not be saved
-- Fixed: clips with an extra track of spatial sound, such as those from new iPhones, could not be retouched
 - Opening the app again brings back its minimized window
 - Photos and clips of types that the app does not open, such as HEIC or PNG, are counted under the folder name instead of missing without a word
 
