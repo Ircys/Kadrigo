@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.1
+
+- Fixed: installing or uninstalling while Kadrigo was open ended with an error about a file. Now you are asked to close the app first
+
 ## 0.18.0
 
 - PNG photos. A picture with an empty background stays a PNG, for Adobe Stock and Vecteezy. Any other becomes JPG
