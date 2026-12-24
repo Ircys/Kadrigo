@@ -138,7 +138,7 @@ pub async fn describe(
 ) -> Result<Described, AiError> {
     let (answer, mut cost) = ai.ask::<Answer>(quality, question(file, preview, notes, editorial, many)).await?;
     let room = editorial.map_or(MAX_DESCRIPTION, Editorial::room);
-    let mut meta = Metadata { title: answer.title, description: answer.description, keywords: answer.keywords }
+    let mut meta = Metadata { title: capitalized(&answer.title), description: answer.description, keywords: answer.keywords }
         .cleaned()
         .one_season()
         .without_plurals()
@@ -162,6 +162,17 @@ pub async fn describe(
     }
     let brands = answer.brands.iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).take(5).collect();
     Ok(Described { meta, adobe, shutterstock, brands, person: answer.person, cost })
+}
+
+/// Small models forget the first letter. Names such as iPhone stay as they are.
+fn capitalized(title: &str) -> String {
+    let title = title.trim();
+    let first = title.split(' ').next().unwrap_or_default();
+    let mut letters = title.chars();
+    match letters.next() {
+        Some(letter) if !first.chars().any(char::is_uppercase) => letter.to_uppercase().chain(letters).collect(),
+        _ => title.to_string(),
+    }
 }
 
 /// Asks for a shorter version of one long sentence, without sending the pictures again.
@@ -263,6 +274,13 @@ mod tests {
         assert_eq!((got.adobe, got.shutterstock), (Some(11), vec!["Nature".to_string()]));
         assert_eq!(got.brands, ["SEKONIC logo on the meter"]);
         assert!(got.person);
+    }
+
+    #[test]
+    fn titles_start_with_a_capital_letter() {
+        assert_eq!(capitalized(" łódka at sea"), "Łódka at sea");
+        assert_eq!(capitalized("iPhone on a desk"), "iPhone on a desk");
+        assert_eq!(capitalized(""), "");
     }
 
     #[test]
