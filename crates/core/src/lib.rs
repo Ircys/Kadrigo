@@ -8,6 +8,7 @@ pub mod agency;
 pub mod ai;
 pub mod brands;
 pub mod convert;
+pub mod dust;
 pub mod fill;
 pub mod focus;
 pub mod fragments;

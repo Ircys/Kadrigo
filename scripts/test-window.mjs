@@ -180,6 +180,15 @@ try {
   await text("Straightening: ");
   await text(/^Saved Trimmed.phone fast-slow1\.mp4/);
   assert.doesNotMatch(await says(/fast-slow1/), /50 fps|sound/);
+  await card("phone sky.jpg").getByRole("button", { name: "Retouch" }).click();
+  await idle();
+  await button("Dust").click();
+  await text("Found 1 small dark spot.");
+  await shot("dust");
+  await button("Remove 1 spot").click();
+  await text("No dust found");
+  await button("Save as new photo").click();
+  await text(/^Saved Retouched.phone sky-edit1\.jpg/);
   await fill("phone.heic", "Green and orange", "Two flat colors.", "green, orange");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");

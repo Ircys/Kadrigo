@@ -1,5 +1,6 @@
 //! Removing and blurring things in a photo, and straightening it. The result is a new JPEG next to the originals.
 
+use crate::dust::{self, Spot};
 use crate::fill::{self, Picture, Rect};
 use crate::preview;
 use crate::scan::{MediaFile, UNFINISHED, new_name};
@@ -43,7 +44,7 @@ pub struct Session {
 
 /// What the photo looked like before a change.
 enum Change {
-    Place(Rect, Picture),
+    Places(Vec<(Rect, Picture)>),
     Turn { before: Picture, degrees: f64 },
 }
 
@@ -112,6 +113,35 @@ impl Session {
 
     /// Changes the marked area.
     pub fn apply(&mut self, effect: Effect, area: &Area) -> Result<Shown, String> {
+        let place = self.change(effect, area)?;
+        Ok(self.changed(vec![place]))
+    }
+
+    /// Small dark spots that dust on the sensor could have left.
+    pub fn dust(&self) -> Vec<Spot> {
+        dust::find(&self.picture)
+    }
+
+    /// Removes spots found by `dust`, all as one change.
+    pub fn clean(&mut self, spots: &[Spot]) -> Result<Shown, String> {
+        // Twice as far, because the edges of such spots are soft.
+        let area = |spot: &Spot| Area::Brush { points: vec![(spot.x, spot.y)], radius: spot.radius * 2.0 };
+        let mut places = Vec::new();
+        for spot in spots {
+            match self.change(Effect::Remove, &area(spot)) {
+                Ok(place) => places.push(place),
+                Err(e) => {
+                    self.changed(places);
+                    self.undo();
+                    return Err(e);
+                }
+            }
+        }
+        Ok(if places.is_empty() { self.shown() } else { self.changed(places) })
+    }
+
+    /// Changes the marked area and returns what was there before.
+    fn change(&mut self, effect: Effect, area: &Area) -> Result<(Rect, Picture), String> {
         let (w, h) = (self.picture.width, self.picture.height);
         let nothing = || "Mark a place in the photo.".to_string();
         let marked = area.bounds(w, h).ok_or_else(nothing)?;
@@ -140,8 +170,22 @@ impl Session {
             Effect::Blur => fill::blur(&mut part, &mask),
         }
         self.picture.paste(&part, x, y);
-        self.undo.push(Change::Place(around, before));
-        Ok(Shown { part: self.on_screen(around), ..self.shown() })
+        Ok((around, before))
+    }
+
+    /// Remembers a change of some places.
+    fn changed(&mut self, places: Vec<(Rect, Picture)>) -> Shown {
+        let part = self.around(&places);
+        self.undo.push(Change::Places(places));
+        Shown { part, ..self.shown() }
+    }
+
+    /// Part of the screen with all the places.
+    fn around(&self, places: &[(Rect, Picture)]) -> Rect {
+        let edge = |side: fn(&Rect) -> usize| places.iter().map(move |(place, _)| side(place));
+        let (x, y) = (edge(|r| r.x).min().unwrap_or(0), edge(|r| r.y).min().unwrap_or(0));
+        let (right, bottom) = (edge(|r| r.x + r.width).max().unwrap_or(x), edge(|r| r.y + r.height).max().unwrap_or(y));
+        self.on_screen(Rect { x, y, width: right - x, height: bottom - y })
     }
 
     /// Turns the photo clockwise. Right after another turn it starts from the photo before that one, so that trying
@@ -161,9 +205,10 @@ impl Session {
     /// Takes back the last change.
     pub fn undo(&mut self) -> Shown {
         match self.undo.pop() {
-            Some(Change::Place(place, before)) => {
-                self.picture.paste(&before, place.x, place.y);
-                return Shown { part: self.on_screen(place), ..self.shown() };
+            Some(Change::Places(places)) => {
+                // Backwards, because they can overlap.
+                places.iter().rev().for_each(|(place, before)| self.picture.paste(before, place.x, place.y));
+                return Shown { part: self.around(&places), ..self.shown() };
             }
             Some(Change::Turn { before, .. }) => self.picture = before,
             None => {}

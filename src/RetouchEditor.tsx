@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Area, type Effect, type Rect, type Shown } from "./api";
+import { api, type Area, type Effect, type Rect, type Shown, type Spot } from "./api";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
 import { Angle, growth, levelled } from "./straighten";
+import { count } from "./text";
 import { follow, pointIn, useZoom } from "./zoom";
 
-type Tool = Effect | "crop" | "straighten";
+type Tool = Effect | "dust" | "crop" | "straighten";
 type Props = { item: Item; editorial: boolean; onClose: () => void; onSave: (crop: Rect | null) => void };
 
-const TOOLS = [["remove", "Remove"], ["blur", "Blur"], ["crop", "Crop"], ["straighten", "Straighten"]] as const;
+const TOOLS = [["remove", "Remove"], ["blur", "Blur"], ["dust", "Dust"], ["crop", "Crop"], ["straighten", "Straighten"]] as const;
 const SHAPES = [["brush", "Brush"], ["box", "Rectangle"]] as const;
 const BRUSH = { min: 4, max: 60, step: 4 };
 const MIN_PIXELS = 4e6;
 
-const HINTS: Record<Tool, string> = {
+const HINTS: Record<Exclude<Tool, "dust">, string> = {
   remove: "Paint over a logo or text to remove it.",
   blur: "Paint over a logo or text to blur it.",
   crop: "Drag a frame around the part to keep.",
@@ -34,6 +35,8 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
   const [shape, setShape] = useState<"brush" | "box">("brush");
   const [brush, setBrush] = useState(20);
   const [crop, setCrop] = useState<Rect | null>(null);
+  /** Spots that dust on the sensor could have left. `null` until the photo is searched. */
+  const [spots, setSpots] = useState<(Spot & { stays?: boolean })[] | null>(null);
   /** The angle on the slider. The app turns the full photo to it a moment later. */
   const [angle, setAngle] = useState(0);
   const [busy, setBusy] = useState(true);
@@ -93,6 +96,17 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
   }
   const undo = () => changes > 0 && !waiting && work(() => api.retouch.undo(item.id));
 
+  useEffect(() => {
+    if (tool !== "dust" || !photo) return;
+    let current = true;
+    setSpots(null);
+    api.retouch.dust(item.id).then((found) => current && setSpots(found), (e) => current && setError(String(e)));
+    return () => {
+      current = false;
+    };
+  }, [tool, photo, item.id]);
+  const dust = (spots ?? []).filter((spot) => !spot.stays);
+
   /** Shows the turned photo at once, without the empty corners. */
   function straighten(degrees: number) {
     if (!photo) return;
@@ -120,7 +134,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
   });
 
   function start(e: React.PointerEvent) {
-    if (!photo || waiting || e.button !== 0) return;
+    if (!photo || waiting || tool === "dust" || e.button !== 0) return;
     e.preventDefault();
     const canvas = marks.current!;
     const at = pointIn(canvas, photo);
@@ -212,6 +226,11 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
             Size <input type="range" min={BRUSH.min} max={BRUSH.max} value={brush} onChange={(e) => setBrush(Number(e.target.value))} />
           </label>
         )}
+        {tool === "dust" && dust.length > 0 && (
+          <button disabled={waiting} onClick={() => work(() => api.retouch.clean(item.id, dust.map(({ x, y, radius }) => ({ x, y, radius }))))}>
+            Remove {count(dust.length, "spot")}
+          </button>
+        )}
         {tool === "straighten" && <Angle label="Angle" value={angle} onChange={straighten} />}
         {tool === "crop" && crop && <button onClick={() => setCrop(null)}>Clear crop</button>}
         <div className="right">
@@ -237,7 +256,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
           style={{
             width: wide,
             height: high,
-            cursor: busy ? "progress" : painting ? circle(brush) : "crosshair",
+            cursor: busy ? "progress" : painting ? circle(brush) : tool === "dust" ? "default" : "crosshair",
           }}
           onPointerDown={start}
         >
@@ -245,6 +264,17 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
           <canvas ref={before} hidden={!comparing} />
           <canvas ref={marks} className="marks" />
           {tool === "straighten" && <i className="grid" />}
+          {tool === "dust" && photo && spots?.map((spot, i) => (
+            <button
+              key={i}
+              className="spot"
+              aria-label={`Spot ${i + 1}`}
+              aria-pressed={!spot.stays}
+              disabled={waiting}
+              style={{ left: percent(spot.x, photo.width), top: percent(spot.y, photo.height), width: `max(24px, ${percent(spot.radius * 5, photo.width)})` }}
+              onClick={() => setSpots(spots.map((one) => (one === spot ? { ...one, stays: !one.stays } : one)))}
+            />
+          ))}
           {crop && photo && (
             <i
               className="crop"
@@ -272,7 +302,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
                 <p role="status">Working…</p>
               ) : (
                 <p>
-                  {HINTS[tool]}
+                  {tool === "dust" ? dustHint(spots) : HINTS[tool]}
                   {photo && <span className="hint"> {width} × {height}, {((width * height) / 1e6).toFixed(1)} MP</span>}
                   {photo && width * height < MIN_PIXELS && <span className="over"> Agencies want at least 4 MP.</span>}
                 </p>
@@ -298,6 +328,12 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
       </footer>
     </dialog>
   );
+}
+
+function dustHint(spots: Spot[] | null) {
+  if (!spots) return "Looking for spots left by dust on the sensor…";
+  if (!spots.length) return "No dust found in the smooth parts of the photo.";
+  return `Found ${count(spots.length, "small dark spot")}. Click one to leave it in the photo.`;
 }
 
 export function Leave({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {

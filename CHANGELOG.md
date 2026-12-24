@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Dust: the Retouch window finds small dark spots that dust on the sensor leaves in the sky, and removes them with one click
+
 ## 0.12.0
 
 - Straighten clips too: draw a line along the horizon in the Trim window or move the slider. A frame saved as a photo is turned as well

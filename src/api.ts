@@ -31,6 +31,8 @@ export type Followed = { first: number; moves: [number, number, number, number, 
 export type Categories = { adobe: string[]; photo: string[]; video: string[] };
 export type AiError = { message: string; fatal: boolean };
 
+export type Spot = { x: number; y: number; radius: number };
+
 /** A photo in the retouch window after a change. One pixel on the screen is a square of `step` pixels, and `part` has to
  * be drawn again. `turns` says how many of the `changes` turned the photo, and `degrees` by how much the last one did. */
 export type Shown = { width: number; height: number; step: number; part: Rect; changes: number; turns: number; degrees: number };
@@ -60,6 +62,8 @@ export const api = {
     open: (id: number) => invoke<Shown>("retouch_open", { id }),
     view: (id: number, part: Rect | null) => invoke<ArrayBuffer>("retouch_view", { id, part }),
     apply: (id: number, effect: Effect, area: Area) => invoke<Shown>("retouch_apply", { id, effect, area }),
+    dust: (id: number) => invoke<Spot[]>("retouch_dust", { id }),
+    clean: (id: number, spots: Spot[]) => invoke<Shown>("retouch_clean", { id, spots }),
     straighten: (id: number, degrees: number) => invoke<Shown>("retouch_straighten", { id, degrees }),
     undo: (id: number) => invoke<Shown>("retouch_undo", { id }),
     save: (id: number, crop: Rect | null, output: string) => invoke<ScanItem>("retouch_save", { id, crop, output }),

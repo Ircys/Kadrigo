@@ -557,6 +557,29 @@ fn retouched_photo_keeps_its_details_but_not_the_removed_thing() {
     assert_eq!(fs::read_dir(source.join("Retouched")).unwrap().count(), 1, "a temporary file is left");
 }
 
+#[test]
+fn dust_is_removed_and_can_come_back() {
+    let sky = "gradients=s=1500x1000:c0=0x90a8c8:c1=0xb0c0d0:x0=0:y0=0:x1=0:y1=1000,format=gbrp,\
+        geq='r=r(X,Y)*(1-0.12*D):g=g(X,Y)*(1-0.12*D):b=b(X,Y)*(1-0.12*D)'";
+    let spot = |x: u32, y: u32| format!("1/(1+pow(hypot(X-{x},Y-{y})/12,6))");
+    let sky = sky.replace('D', &format!("({}+{})", spot(700, 400), spot(1300, 900)));
+    let s = Setup::new("niebo.jpg", &[&sky, "-frames:v", "1", "-update", "1", "-q:v", "2"], &[]);
+    let source = s.file.path.parent().unwrap();
+    let mut session = Session::open(&tools(), &s.file, &s.dir.path().join("work")).unwrap();
+    let (before, spots) = (session.view(None), session.dust());
+    let mut places: Vec<_> = spots.iter().map(|spot| (spot.x.round() as i32 / 10, spot.y.round() as i32 / 10)).collect();
+    places.sort_unstable();
+    assert_eq!(places, [(70, 40), (130, 90)]);
+
+    assert_eq!(session.clean(&spots).unwrap().changes, 1);
+    assert_eq!(session.dust(), []);
+    let rel = session.save(&tools(), &s.file, source, None).unwrap();
+    let made = MediaFile::open(source, rel).unwrap();
+    assert_eq!(Session::open(&tools(), &made, &s.dir.path().join("work")).unwrap().dust(), []);
+    assert_eq!(session.undo().changes, 0);
+    assert!(session.view(None) == before);
+}
+
 /// `plate.jpg` is a part of a frame from a Pexels clip: text on a plate, with buttons, an edge and a dark line nearby.
 #[test]
 fn nothing_from_nearby_appears_where_text_was() {

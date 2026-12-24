@@ -77,3 +77,5 @@ const includes = (words: string[], word: string) => words.some((w) => w.toLowerC
 
 export const parseKeywords = (text: string) =>
   text.split(/[,;\n]/).map((k) => k.trim()).filter(Boolean);
+
+export const count = (number: number, what: string) => `${number} ${what}${number === 1 ? "" : "s"}`;

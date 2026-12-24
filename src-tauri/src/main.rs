@@ -7,6 +7,7 @@ use kadrigo_core::adjust::{self, Adjust};
 use kadrigo_core::agency;
 use kadrigo_core::ai::{self, AiError, Described, Editorial, Notes, Quality};
 use kadrigo_core::brands::{self, Checked};
+use kadrigo_core::dust::Spot;
 use kadrigo_core::fill::Rect;
 use kadrigo_core::history::{Entry, History, Original};
 use kadrigo_core::meta::Metadata;
@@ -356,6 +357,16 @@ async fn retouch_apply(app: tauri::AppHandle, id: u64, effect: Effect, area: Are
 }
 
 #[tauri::command]
+async fn retouch_dust(app: tauri::AppHandle, id: u64) -> Result<Vec<Spot>, String> {
+    blocking(move || app.state::<App>().retouch(id, |session| Ok(session.dust()))).await
+}
+
+#[tauri::command]
+async fn retouch_clean(app: tauri::AppHandle, id: u64, spots: Vec<Spot>) -> Result<Shown, String> {
+    blocking(move || app.state::<App>().retouch(id, |session| session.clean(&spots))).await
+}
+
+#[tauri::command]
 async fn retouch_straighten(app: tauri::AppHandle, id: u64, degrees: f64) -> Result<Shown, String> {
     blocking(move || app.state::<App>().retouch(id, |session| Ok(session.straighten(degrees)))).await
 }
@@ -700,7 +711,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_straighten, retouch_undo,
+            scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_page, open_folder, folder_of
         ])

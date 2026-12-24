@@ -169,6 +169,7 @@ jobs:
           "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i "$scene,crop=1920:1080:x='380+60*sin(2*t)':y='220+20*t'" -f lavfi -i sine=d=4 -pix_fmt yuv420p -g 25 Okno/clip.mp4
           "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i "$scene,crop=2560:1440:120:60" -frames:v 1 -update 1 -q:v 2 Okno/photo.jpg
           "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i testsrc2=s=1080x1920:r=50:d=3 -f lavfi -i sine=d=3 -pix_fmt yuv420p "Okno z telefonu/phone fast.mp4"
+          "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i "color=0xa0b0c0:s=2400x1700,drawbox=x=600:y=500:w=16:h=16:c=0x708090:t=fill,gblur=sigma=4" -frames:v 1 -update 1 -q:v 2 "Okno z telefonu/phone sky.jpg"
           npm install --no-save --silent playwright-core
           # Since version 150 WebView2 ignores the environment variable in programs that run as administrator.
           reg add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' //v kadrigo.exe //t REG_SZ //d --remote-debugging-port=9222 //f
