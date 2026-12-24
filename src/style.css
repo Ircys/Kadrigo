@@ -56,13 +56,14 @@ input[type="radio"], input[type="checkbox"], input[type="range"] { accent-color:
 select { width: auto; }
 ::placeholder { color: #7d8085; }
 
-.shell { height: 100vh; display: grid; grid-template-columns: 200px minmax(0, 1fr); }
+.shell { height: 100vh; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
 main { min-height: 0; }
 main[hidden] { display: none; }
 .icon { width: 18px; height: 18px; flex: none; }
 
 .side { background: var(--side); display: flex; flex-direction: column; gap: 20px; padding: 18px 12px 14px; border-right: 1px solid var(--line); }
-.side h1 { display: flex; align-items: center; gap: 10px; padding: 0 10px; }
+.side header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.side h1 { display: flex; align-items: center; gap: 10px; padding: 0 0 0 10px; }
 .logo { width: 24px; height: 24px; flex: none; }
 .side nav { display: grid; gap: 2px; }
 .side nav:last-child { margin-top: auto; }
@@ -71,6 +72,9 @@ main[hidden] { display: none; }
 .side button:hover:not(:disabled) { background: var(--panel); color: var(--text); }
 .side button[aria-current] { background: var(--raised); color: var(--text); }
 .side button[aria-current] .icon { color: var(--accent); }
+.side .donate { flex: none; gap: 5px; padding: 3px 9px 3px 7px; background: var(--glow); color: var(--accent); font-size: 13px; font-weight: 600; }
+.side .donate:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
+.donate .icon { width: 15px; height: 15px; }
 .side .folders { flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
 .folders h3 { padding: 0 10px 4px; color: var(--dim); font-size: 12px; font-weight: 400; }
 .folders > div { position: relative; }
@@ -318,7 +322,8 @@ dialog ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 @media (max-width: 1080px) {
   .shell { grid-template-columns: 60px minmax(0, 1fr); }
   .side { padding-inline: 10px; }
-  .side h1 { padding: 0 8px; }
+  .side header { display: grid; justify-items: center; gap: 14px; }
+  .side h1 { padding: 0; }
   .side h1 span, .side button span, .version { display: none; }
   .side button { padding: 10px; }
   .folders h3, .side .remove { display: none; }
@@ -331,6 +336,10 @@ dialog ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { animation: none !important; transition: none !important; }
 }
+
+.feedback { width: min(560px, 92vw); }
+.feedback label { display: grid; gap: 6px; }
+.feedback textarea { font: 13px/1.5 "Cascadia Mono", Consolas, monospace; resize: none; }
 
 .agencies { width: min(640px, 92vw); }
 .agencies > ul { list-style: none; margin: 0; padding: 0; max-height: 56vh; overflow-y: auto; }
