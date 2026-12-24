@@ -89,7 +89,10 @@ fn write_partial(tools: &Tools, file: &MediaFile, partial: &Path, meta: &Metadat
     let silent = file.silent && file.kind == Kind::Video && has_sound(tools, &file.path)?;
     let repacked = silent || (file.kind == Kind::Video && fragments::has_fragments(&file.path));
     if let Some(fix) = &file.fix {
-        let work = partial.with_extension("work");
+        // With the whole name: an iPhone saves a photo and a clip as IMG_1.HEIC and IMG_1.MOV.
+        let mut work = partial.as_os_str().to_owned();
+        work.push(".work");
+        let work = PathBuf::from(work);
         fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
         let converted = convert::convert(tools, file, fix, partial, &work);
         let _ = fs::remove_dir_all(&work);

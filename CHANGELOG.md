@@ -9,6 +9,7 @@
 - A note on photos and clips that are partly damaged, for example copied only halfway from a memory card
 - A note when a description has under 5 words or there are fewer than 7 keywords, because Shutterstock wants more
 - The AI also says when a photo or clip shows a recognizable person, because commercial files with people need a signed model release
+- Fixed: a photo and a clip with the same name, such as IMG_1.HEIC and IMG_1.MOV from an iPhone, could fail to save when both were converted at the same time
 - Fixed: "To check" did not change right after the formats of copies were switched on or off
 
 ## 0.8.0

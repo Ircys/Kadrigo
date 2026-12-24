@@ -189,6 +189,32 @@ fn previews_are_small_rotated_and_private() {
     assert!(!text.contains("GPS"), "{text}");
 }
 
+/// An iPhone saves a photo and a short clip under the same name.
+#[test]
+fn photo_and_clip_with_one_name_are_converted_at_once() {
+    let pair = Setup::new(
+        "IMG_1.MOV",
+        &["testsrc2=s=640x480:r=30:d=1,format=yuv420p10le", "-c:v", "libx265", "-tag:v", "hvc1", "-x265-params",
+          "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc"],
+        &[],
+    );
+    let source = pair.file.path.parent().unwrap();
+    fs::copy("tests/data/phone.heic", source.join("IMG_1.HEIC")).unwrap();
+    let files: Vec<_> = scan::scan(source, None).unwrap().into_iter().map(|file| {
+        let fix = preview::make(&tools(), &file, &pair.dir.path().join("work")).unwrap().info.fix;
+        file.converted(fix)
+    }).collect();
+    std::thread::scope(|threads| {
+        let saves: Vec<_> = files.iter().map(|file| threads.spawn(|| write::write(&tools(), file, &pair.output(), &meta()))).collect();
+        for save in saves {
+            save.join().unwrap().unwrap();
+        }
+    });
+    let mut names: Vec<_> = fs::read_dir(pair.output()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    names.sort();
+    assert_eq!(names, ["IMG_1.MOV", "IMG_1.jpg"]);
+}
+
 #[test]
 fn files_out_of_focus_are_noticed() {
     let dir = tempfile::tempdir().unwrap();

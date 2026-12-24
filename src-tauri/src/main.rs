@@ -28,7 +28,6 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
-
 struct App {
     tools: Tools,
     history: History,
