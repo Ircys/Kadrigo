@@ -1,8 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./Icons";
 
 const PICTURES = 14;
+
+/** Stops loading a clip. Otherwise the player goes on after it is gone, from an address that no longer works. */
+function release(player: HTMLVideoElement) {
+  player.removeAttribute("src");
+  player.load();
+}
 
 /** Address of a small copy of the clip that plays in every window. Empty until it is ready. */
 export function usePlayable(id: number, onError: (message: string) => void) {
@@ -78,8 +84,15 @@ export function usePlayer(frames: number[], first: number, end: number, onError:
     return () => cancelAnimationFrame(id);
   }, [playing, frames, end, seek]);
 
+  const hold = useCallback((player: HTMLVideoElement) => {
+    video.current = player;
+    return () => {
+      video.current = null;
+      release(player);
+    };
+  }, []);
   const events = {
-    ref: video,
+    ref: hold,
     onPlay: () => setPlaying(true),
     onPause: () => setPlaying(false),
     onLoadedData: () => seek(now),
@@ -107,7 +120,8 @@ export function PlayButtons({ ready, playing, now, show, toggle }: Buttons) {
 /** Small pictures along the timeline, taken from the same copy that plays above. */
 export function Filmstrip({ url, total }: { url: string; total: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
+  // Before the address stops working, which happens in an ordinary effect.
+  useLayoutEffect(() => {
     if (!url) return;
     const source = document.createElement("video");
     source.muted = true;
@@ -129,8 +143,7 @@ export function Filmstrip({ url, total }: { url: string; total: number }) {
     source.src = url;
     return () => {
       source.onloadeddata = source.onseeked = null;
-      source.removeAttribute("src");
-      source.load();
+      release(source);
     };
   }, [url, total]);
   return <canvas ref={canvas} width={1680} height={112} />;
