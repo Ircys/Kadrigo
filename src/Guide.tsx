@@ -8,7 +8,7 @@ const PAGES = [
   {
     title: "Describe your files",
     text: [
-      "With AI: add your Claude API key once, then click Describe. A note such as the place and date makes the results more accurate.",
+      "With AI: add your Claude API key once, then click Describe. A note such as the place and date makes the results more accurate. A monthly spending limit can be set in the same window as the key.",
       "By hand: click Write myself and fill in the fields. It costs nothing and needs no key.",
     ],
   },
@@ -22,7 +22,12 @@ const PAGES = [
   },
   {
     title: "Check the text",
-    text: ["Fix anything you like. The counters show the agency limits: 70 characters for a title, 200 for a description, 49 keywords.", "To add or remove a word in the whole folder, use the Keywords bar above the list.", "Click Trim to cut out a part of a clip. It is saved as a new file, and the original stays."],
+    text: [
+      "Fix anything you like. The counters show the agency limits: 70 characters for a title, 200 for a description, 49 keywords.",
+      "To add or remove a word in the whole folder, use the Keywords bar above the list.",
+      "Trim cuts out a part of a clip. Retouch removes or blurs a logo. Both save a new file, and the original stays.",
+      "The cross on a card leaves that file out.",
+    ],
   },
   {
     title: "Save",
