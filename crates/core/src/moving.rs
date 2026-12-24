@@ -7,7 +7,7 @@ use crate::fill::{self, Picture, Rect};
 use crate::preview;
 use crate::retouch::{Effect, FOLDER};
 use crate::scan::{MediaFile, UNFINISHED, new_name};
-use crate::tools::{self, PROGRESS, Progress, Tools, command, run};
+use crate::tools::{self, PROGRESS, Progress, Tools, command, run_with_warnings};
 use crate::track::{Gray, Move, Tracker};
 use crate::trim;
 use crate::write::rename;
@@ -36,6 +36,8 @@ pub struct Clip {
     deep: bool,
     /// How much color it stores: 420, 422 or 444.
     chroma: &'static str,
+    /// How it stores colors and their range, as FFmpeg calls them.
+    colors: [String; 2],
 }
 
 /// Where the marked place is in each frame, starting with the frame number `first`.
@@ -98,15 +100,17 @@ impl Clip {
     pub fn open(tools: &Tools, path: &Path) -> Result<Self, String> {
         let times = trim::cuts(tools, path)?.frames;
         let mut ffmpeg = command(&tools.ffmpeg);
-        ffmpeg.args(["-v", "error", "-nostdin", "-i"]).arg(path);
-        // The first line of this format says everything about the picture, after turning it upright.
-        ffmpeg.args(["-map", "0:v:0", "-frames:v", "1", "-strict", "-1", "-f", "yuv4mpegpipe", "-"]);
-        let text = run(&mut ffmpeg, None, "FFmpeg").map_err(|_| unreadable())?;
+        ffmpeg.args(["-hide_banner", "-nostats", "-nostdin", "-i"]).arg(path);
+        // The first line of this format says almost everything about the picture, after turning it upright.
+        // The filter says the rest.
+        ffmpeg.args(["-map", "0:v:0", "-vf", "showinfo", "-frames:v", "1", "-strict", "-1", "-f", "yuv4mpegpipe", "-"]);
+        let (text, notes) = run_with_warnings(&mut ffmpeg, None, "FFmpeg").map_err(|_| unreadable())?;
         let head = text.lines().next().unwrap_or_default();
         let find = |key: &str| head.split(' ').find_map(|part| part.strip_prefix(key));
         let number = |key: &str| find(key).and_then(|v| v.parse::<usize>().ok()).filter(|&v| v >= 16);
         let (width, height) = number("W").zip(number("H")).ok_or_else(unreadable)?;
         let colors = find("C").unwrap_or_default();
+        let note = |key: &str| notes.split_whitespace().find_map(|part| part.strip_prefix(key)).unwrap_or("unknown").to_string();
         Ok(Self {
             path: path.to_path_buf(),
             width,
@@ -115,6 +119,7 @@ impl Clip {
             full_range: find("XCOLORRANGE=") == Some("FULL") || colors.contains("jpeg") && !head.contains("XCOLORRANGE=LIMITED"),
             deep: colors.contains("p1"),
             chroma: ["422", "444"].into_iter().find(|kind| colors.starts_with(kind)).unwrap_or("420"),
+            colors: ["color_space:", "color_range:"].map(note),
         })
     }
 
@@ -312,22 +317,21 @@ impl Clip {
         let gap = if count < 2 { 1.0 } else if steady { even } else { least.max(0.002) };
 
         // Both pictures have to store colors the same way. Otherwise the whole clip would be converted.
-        let matrix = tools.exiftool(&["-s3".into(), "-n".into(), "-MatrixCoefficients".into(), self.path.to_string_lossy().into_owned()])?;
-        let matrix = matrix.lines().next().and_then(|line| line.trim().parse::<u8>().ok()).unwrap_or(2);
-
+        let [space, range] = &self.colors;
         let mut ffmpeg = command(&tools.ffmpeg);
         ffmpeg.args(PROGRESS).args(["-v", "error", "-y", "-i"]).arg(&self.path);
         ffmpeg.args(["-f", "rawvideo", "-pix_fmt", if self.deep { "yuva420p10le" } else { "yuva420p" }]);
-        ffmpeg.args(["-color_range", if self.full_range { "pc" } else { "tv" }, "-colorspace", &matrix.to_string()]);
+        ffmpeg.args(["-color_range", range, "-colorspace", space]);
         ffmpeg.args(["-s", &format!("{}x{}", area.width, area.height), "-framerate", "25", "-i", "pipe:0", "-filter_complex"]);
         // Half a gap early, so that rounding never picks the neighbor.
+        let (chroma, deep) = (self.chroma, if self.deep { "p10" } else { "" });
         ffmpeg.arg(format!(
             "[1:v]settb=1/1000000,setpts='({start:.7}+(N-0.5)*{gap:.9})*1000000'[layer];\
-             [0:v:0][layer]overlay=x={}:y={}:format=auto:eof_action=pass:repeatlast=0,format={}[out]",
+             [0:v:0][layer]overlay=x={}:y={}:format=yuv{chroma}{deep}:eof_action=pass:repeatlast=0,format={}[out]",
             area.x,
             area.y,
             // Otherwise it could keep the transparency, and encoders do not take that.
-            format_args!("yuv{}p{}", self.chroma, if self.deep { "10le" } else { "" })
+            if self.deep { format!("yuv{chroma}p10le") } else { format!("yuv{chroma}p") }
         ));
         // Only the first sound track: the second one of new iPhones is in a format that FFmpeg does not know.
         ffmpeg.args(["-map", "[out]", "-map", "0:a:0?", "-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"]);

@@ -440,15 +440,20 @@ fn exact_cut_starts_at_any_frame() {
         assert!(again.len() == 51 && again[0].abs() < 0.002 && (again[50] - 2.0).abs() < 0.002, "{again:?}");
 
         // The new clip holds exactly frames 33 to 82, with the same colors.
-        let compare = "[0:v]select='between(n,33,82)',setpts=N[a];[1:v]setpts=N[b];[a][b]psnr";
-        let mut ffmpeg = Command::new("ffmpeg");
-        ffmpeg.arg("-i").arg(&s.file.path).arg("-i").arg(&made).args(["-lavfi", compare, "-f", "null", "-"]);
-        let text = String::from_utf8_lossy(&ffmpeg.output().unwrap().stderr).into_owned();
-        let least: f64 = text.split("min:").nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
+        let (least, text) = likeness(&s.file.path, &made, "select='between(n,33,82)',setpts=N", "setpts=N");
         assert!(least > 40.0, "{codec} {least}");
         assert_eq!(text.matches("yuv420p10le(tv, bt709").count(), 3, "{text}");
         assert_eq!(text.matches("Audio: aac").count(), 2);
     }
+}
+
+/// How alike two clips are after some filters: 30 is a clear difference, 40 hardly any. Also what FFmpeg says about both.
+fn likeness(one: &Path, other: &Path, first: &str, second: &str) -> (f64, String) {
+    let compare = format!("[0:v]{first}[a];[1:v]{second}[b];[a][b]psnr");
+    let mut ffmpeg = Command::new("ffmpeg");
+    ffmpeg.arg("-i").arg(one).arg("-i").arg(other).args(["-lavfi", &compare, "-f", "null", "-"]);
+    let text = String::from_utf8_lossy(&ffmpeg.output().unwrap().stderr).into_owned();
+    (text.split("min:").nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap(), text)
 }
 
 #[test]
@@ -464,6 +469,23 @@ fn prores_stays_prores() {
         let out = Command::new("ffmpeg").arg("-i").arg(path).output().unwrap();
         let text = String::from_utf8_lossy(&out.stderr).into_owned();
         assert!(text.contains("prores (Standard) (apcn") && text.contains("yuv422p10le"), "{text}");
+    }
+}
+
+#[test]
+fn covering_a_place_does_not_change_other_colors() {
+    // The first clip says how it stores colors only in the picture itself, as some cameras do. The second has more colors.
+    for (format, saved) in [("yuv420p", "yuv420p(tv, bt709/unknown/unknown"), ("yuv422p10le", "yuv422p10le(tv, bt709/unknown/unknown")] {
+        let colors = "setparams=range=tv:colorspace=bt709:color_primaries=unknown:color_trc=unknown";
+        let picture = format!("testsrc2=s=640x360:r=25:d=0.4,format={format},{colors}");
+        let s = Setup::new("a.mp4", &[&picture, "-c:v", "libx264", "-crf", "4"], &[]);
+        let source = s.file.path.parent().unwrap();
+        let clip = Clip::open(&tools(), &s.file.path).unwrap();
+        let mark = clip.mark(&tools(), Effect::Blur, 3, Rect { x: 40, y: 40, width: 80, height: 60 }, &|_| true).unwrap();
+        let made = source.join(clip.save(&tools(), &s.file, source, &[mark], GO_ON).unwrap());
+        let rest = "crop=300:300:300:0";
+        let (least, text) = likeness(&s.file.path, &made, rest, rest);
+        assert!(least > 45.0 && text.matches(saved).count() >= 2, "{least} {text}");
     }
 }
 

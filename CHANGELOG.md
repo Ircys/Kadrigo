@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Dust: the Retouch window finds small dark spots that dust on the sensor leaves in the sky, and removes them with one click
+- Fixed: retouching a clip could change its colors a little when the camera saved the color information only inside the picture
+- Fixed: retouched H.264 and ProRes clips with 4:2:2 color lost half of the color detail
 
 ## 0.12.0
 
