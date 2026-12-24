@@ -26,9 +26,10 @@ type Props = {
   onHideBrands: (id: number) => void;
   onDescribe: (id: number) => void;
   onView: (id: number) => void;
+  onTrim: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView }: Props) {
+export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -101,10 +102,15 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
             <CategoryPicker draft={draft} adobe={categories.adobe} shutterstock={categories[item.kind]} onEdit={edit} />
           </fieldset>
         )}
-        {hasKey && !busy && item.info && draft && (
-          <button className="link" onClick={() => onDescribe(item.id)}>
-            {isBlank(draft) ? "Describe with AI" : "Describe again with AI"}
-          </button>
+        {!busy && item.info && (
+          <div className="links">
+            {hasKey && draft && (
+              <button className="link" onClick={() => onDescribe(item.id)}>
+                {isBlank(draft) ? "Describe with AI" : "Describe again with AI"}
+              </button>
+            )}
+            {item.kind === "video" && <button className="link" onClick={() => onTrim(item.id)}>Trim</button>}
+          </div>
         )}
       </div>
     </article>

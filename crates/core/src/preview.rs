@@ -125,16 +125,29 @@ fn video(tools: &Tools, path: &Path, duration: f64, work: &Path) -> Result<Image
     for i in 0..count {
         // Middles of equal parts, which avoids the very start and end of the clip.
         let at = duration * (f64::from(i) + 0.5) / f64::from(count);
-        let mut ffmpeg = command(&tools.ffmpeg);
-        // -ss before -i jumps straight there without decoding everything.
-        ffmpeg.args(["-v", "error", "-y", "-ss", &format!("{at:.3}"), "-i"]).arg(path);
-        if let Ok(jpeg) = render(ffmpeg, "", FRAME_SIDE, work) {
+        if let Ok(jpeg) = frame(tools, path, at, FRAME_SIDE, work) {
             frames.push(Frame { at, jpeg });
         }
     }
     let middle = frames.get(frames.len() / 2).ok_or_else(unreadable)?;
     let thumb = thumbnail(tools, &middle.jpeg, work)?;
     Ok((frames, thumb))
+}
+
+/// One frame of a clip as a JPEG, with the longer side of up to `side` pixels.
+fn frame(tools: &Tools, path: &Path, at: f64, side: u32, work: &Path) -> Result<Vec<u8>, String> {
+    let mut ffmpeg = command(&tools.ffmpeg);
+    // -ss before -i jumps straight there without decoding everything.
+    ffmpeg.args(["-v", "error", "-y", "-ss", &format!("{at:.3}"), "-i"]).arg(path);
+    render(ffmpeg, "", side, work)
+}
+
+/// The frame shown at the given second, for choosing where to cut.
+pub fn still(tools: &Tools, file: &MediaFile, at: f64, work: &Path) -> Result<Vec<u8>, String> {
+    fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
+    let jpeg = frame(tools, &file.path, at, FRAME_SIDE, work);
+    let _ = fs::remove_dir_all(work);
+    jpeg
 }
 
 fn thumbnail(tools: &Tools, jpeg: &[u8], work: &Path) -> Result<Vec<u8>, String> {

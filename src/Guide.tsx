@@ -22,7 +22,7 @@ const PAGES = [
   },
   {
     title: "Check the text",
-    text: ["Fix anything you like. The counters show the agency limits: 70 characters for a title, 200 for a description, 49 keywords.", "To add or remove a word in the whole folder, use the Keywords bar above the list."],
+    text: ["Fix anything you like. The counters show the agency limits: 70 characters for a title, 200 for a description, 49 keywords.", "To add or remove a word in the whole folder, use the Keywords bar above the list.", "Click Trim to cut a clip into a shorter one. It is saved as a new file, and the original stays."],
   },
   {
     title: "Save",

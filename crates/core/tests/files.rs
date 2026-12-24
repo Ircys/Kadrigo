@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::scan::{self, MediaFile};
-use kadrigo_core::{preview, tools::Tools, write};
+use kadrigo_core::{preview, tools::Tools, trim, write};
 
 fn sh(program: &str, args: &[&str], path: &Path) {
     let done = Command::new(program).args(args).arg(path).status().unwrap();
@@ -155,4 +155,34 @@ fn copy_gets_the_short_name() {
     assert_eq!(saved, s.output().join("żółta łódź na morzu przy.jpg"));
     assert_eq!(write::read(&tools(), &saved).unwrap(), meta());
     assert!(s.file.path.ends_with(name) && s.file.path.exists());
+}
+
+#[test]
+fn trimmed_clip_keeps_the_same_picture() {
+    let s = Setup::new(
+        "długi klip z wakacji nad morzem.mp4",
+        &[
+            "testsrc2=s=640x480:r=30:d=8", "-f", "lavfi", "-i", "sine=d=8", "-pix_fmt", "yuv420p", "-g", "30", "-bf", "3",
+            "-metadata", "creation_time=2026-05-04T10:00:00Z",
+        ],
+        &[],
+    );
+    let source = s.file.path.parent().unwrap();
+    let before = fs::read(&s.file.path).unwrap();
+    let cuts = trim::cuts(&tools(), &s.file.path).unwrap();
+    assert_eq!(cuts.starts.len(), 8, "{cuts:?}");
+    assert!((cuts.ends.last().unwrap() - 8.0).abs() < 0.01);
+
+    let end = *cuts.ends.iter().rfind(|end| **end <= 6.4).unwrap();
+    let rel = trim::cut(&tools(), &s.file, source, cuts.starts[2], end).unwrap();
+    assert_eq!(rel, Path::new("Trimmed/długi klip z wakacji-cut1.mp4"));
+    let made = preview::make(&tools(), &MediaFile::open(source, rel).unwrap(), &s.dir.path().join("work")).unwrap();
+    assert!((made.info.duration - (end - cuts.starts[2])).abs() < 0.1, "{:?}", made.info);
+    assert_eq!(made.info.date.as_deref(), Some("2026-05-04"));
+
+    let second = trim::cut(&tools(), &s.file, source, cuts.starts[0], end).unwrap();
+    assert!(second.ends_with("długi klip z wakacji-cut2.mp4"));
+    assert!(trim::cut(&tools(), &s.file, source, 0.5, end).is_err(), "not a key frame");
+    assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
+    assert_eq!(fs::read_dir(source.join("Trimmed")).unwrap().count(), 2, "a temporary file is left");
 }

@@ -26,6 +26,14 @@ pub struct MediaFile {
 }
 
 impl MediaFile {
+    /// A single file added to a folder that was scanned before.
+    pub fn open(source: &Path, rel: PathBuf) -> Result<Self, String> {
+        let path = source.join(&rel);
+        let kind = kind_of(&path).ok_or("This type of file is not supported.")?;
+        let size = path.metadata().map_err(|e| format!("Could not open the file: {e}"))?.len();
+        Ok(Self { copy: rel.clone(), rel, short: None, path, kind, size })
+    }
+
     pub fn with_short_name(mut self, wanted: bool) -> Self {
         if wanted && let Some(short) = self.short.clone() {
             self.copy = short;

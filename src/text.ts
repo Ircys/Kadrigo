@@ -12,6 +12,12 @@ export function dollars(value: number) {
   return `$${value.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** 38.04 becomes 0:38.0. */
+export function clock(seconds: number) {
+  const tenths = Math.round(seconds * 10);
+  return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
+}
+
 export function details(info: Info, kind: Kind) {
   const parts = [`${info.width} × ${info.height}`];
   if (kind === "video") {

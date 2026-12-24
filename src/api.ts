@@ -12,6 +12,8 @@ export type Picked = { adobe: number | null; shutterstock: string[] };
 export type Entry = Meta & Picked & { brands: string[]; dateline: string; license: License; city: string; country: string; date: string };
 export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null };
 export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; past?: PastEntry | null };
+/** Seconds where a clip can start and end. */
+export type Cuts = { starts: number[]; ends: number[] };
 export type Categories = { adobe: string[]; photo: string[]; video: string[] };
 export type AiError = { message: string; fatal: boolean };
 
@@ -19,6 +21,9 @@ export const api = {
   scan: (source: string, output: string) => invoke<ScanItem[]>("scan_folder", { source, output }),
   preview: (id: number) => invoke<{ info: Info; thumb: string }>("make_preview", { id }),
   frames: (id: number) => invoke<{ at: number; url: string }[]>("frames", { id }),
+  cuts: (id: number) => invoke<Cuts>("cuts", { id }),
+  still: (id: number, at: number) => invoke<string>("still", { id, at }),
+  trim: (id: number, start: number, end: number, output: string) => invoke<ScanItem>("trim_clip", { id, start, end, output }),
   describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null) =>
     invoke<{ meta: Meta; brands: string[]; cost: number } & Picked>("describe", { id, quality, note, editorial }),
   prepareSave: (ids: number[], output: string, short: boolean) => invoke<number[]>("prepare_save", { ids, output, short }),

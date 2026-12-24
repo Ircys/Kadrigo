@@ -10,6 +10,7 @@ use kadrigo_core::meta::Metadata;
 use kadrigo_core::preview::{self, Info, Preview};
 use kadrigo_core::scan::{self, Kind, MediaFile};
 use kadrigo_core::tools::Tools;
+use kadrigo_core::trim::{self, Cuts};
 use kadrigo_core::write;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -63,6 +64,19 @@ impl App {
         batch.files.get(&id).cloned().ok_or_else(|| "This file is no longer on the list.".into())
     }
 
+    /// Numbers a file and finds its texts in the history.
+    fn item(&self, file: &MediaFile, output: &Path) -> (u64, Item) {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let past = self.history.find(&file.path, file.size).map(|mut entry| {
+            let copy = output.join(&file.rel);
+            entry.saved = entry.saved.filter(|saved| saved.parent() == copy.parent() && saved.is_file());
+            entry
+        });
+        let short = file.short.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
+        let name = file.rel.to_string_lossy().into_owned();
+        (id, Item { id, name, short, kind: file.kind, size: file.size, past })
+    }
+
     fn frame_path(&self, id: u64, index: usize) -> PathBuf {
         self.cache.join(format!("{id}-{index}.jpg"))
     }
@@ -111,15 +125,8 @@ async fn scan_folder(app: tauri::AppHandle, source: PathBuf, output: PathBuf) ->
         let mut batch = Batch { source, ..Batch::default() };
         let mut items = Vec::new();
         for file in files {
-            let id = state.next_id.fetch_add(1, Ordering::Relaxed);
-            let name = file.rel.to_string_lossy().into_owned();
-            let past = state.history.find(&file.path, file.size).map(|mut entry| {
-                let folder = output.join(&file.rel);
-                entry.saved = entry.saved.filter(|copy| copy.parent() == folder.parent() && copy.is_file());
-                entry
-            });
-            let short = file.short.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
-            items.push(Item { id, name, short, kind: file.kind, size: file.size, past });
+            let (id, item) = state.item(&file, &output);
+            items.push(item);
             batch.files.insert(id, file);
         }
         *state.batch.lock().unwrap() = batch;
@@ -157,6 +164,41 @@ async fn frames(app: tauri::AppHandle, id: u64) -> Result<Vec<Shot>, String> {
     blocking(move || {
         let preview = app.state::<App>().cached_preview(id)?;
         Ok(preview.frames.iter().map(|frame| Shot { at: frame.at, url: jpeg_url(&frame.jpeg) }).collect())
+    })
+    .await
+}
+
+/// Where a clip can be cut.
+#[tauri::command]
+async fn cuts(app: tauri::AppHandle, id: u64) -> Result<Cuts, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        trim::cuts(&state.tools, &state.file(id)?.path)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn still(app: tauri::AppHandle, id: u64, at: f64) -> Result<String, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let work = state.cache.join(format!("still-{}", state.next_id.fetch_add(1, Ordering::Relaxed)));
+        Ok(jpeg_url(&preview::still(&state.tools, &state.file(id)?, at, &work)?))
+    })
+    .await
+}
+
+/// Cuts a part out of a clip and adds it to the list as a separate file.
+#[tauri::command]
+async fn trim_clip(app: tauri::AppHandle, id: u64, start: f64, end: f64, output: PathBuf) -> Result<Item, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let source = state.batch.lock().unwrap().source.clone();
+        let rel = trim::cut(&state.tools, &state.file(id)?, &source, start, end)?;
+        let file = MediaFile::open(&source, rel)?;
+        let (id, item) = state.item(&file, &output);
+        state.batch.lock().unwrap().files.insert(id, file);
+        Ok(item)
     })
     .await
 }
@@ -316,7 +358,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, make_preview, frames, describe, prepare_save, save_file, remember, write_csv, history, delete_past,
+            scan_folder, make_preview, frames, cuts, still, trim_clip, describe, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_console, open_folder
         ])
         .run(tauri::generate_context!())

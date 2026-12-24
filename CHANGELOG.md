@@ -2,6 +2,7 @@
 
 ## 0.4.0
 
+- Trimming clips without losing quality. The new clip is saved next to the originals, in the Trimmed folder
 - Shortened names keep the number at the end
 - The AI checks its keywords once more and drops guesses, for example about places, species and ethnicity
 

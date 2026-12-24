@@ -11,4 +11,5 @@ pub mod meta;
 pub mod preview;
 pub mod scan;
 pub mod tools;
+pub mod trim;
 pub mod write;
