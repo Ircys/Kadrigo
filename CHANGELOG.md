@@ -3,6 +3,7 @@
 ## 0.4.0
 
 - Shortened names keep the number at the end
+- The AI checks its keywords once more and drops guesses, for example about places, species and ethnicity
 
 ## 0.3.1
 
