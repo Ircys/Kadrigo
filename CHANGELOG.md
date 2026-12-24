@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Straighten clips too: draw a line along the horizon in the Trim window or move the slider. A frame saved as a photo is turned as well
+- The Trim window leaves more room for the picture when the window is low
+
 ## 0.11.0
 
 - Slow motion: clips shot at 48 or more frames per second can be slowed down in the Trim window. The AI is told about it

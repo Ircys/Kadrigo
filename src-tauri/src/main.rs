@@ -3,6 +3,7 @@
 mod key;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use kadrigo_core::adjust::{self, Adjust};
 use kadrigo_core::agency;
 use kadrigo_core::ai::{self, AiError, Described, Editorial, Notes, Quality};
 use kadrigo_core::brands::{self, Checked};
@@ -13,7 +14,6 @@ use kadrigo_core::moving::{Clip, Mark};
 use kadrigo_core::preview::{self, Info, Preview};
 use kadrigo_core::retouch::{Area, Effect, Session, Shown};
 use kadrigo_core::scan::{self, Kind, MediaFile};
-use kadrigo_core::steady;
 use kadrigo_core::still;
 use kadrigo_core::tools::Tools;
 use kadrigo_core::trim::{self, Cuts};
@@ -272,6 +272,8 @@ async fn playable(app: tauri::AppHandle, id: u64) -> Result<tauri::ipc::Response
 #[derive(Clone, Copy, Deserialize)]
 struct Changes {
     steady: bool,
+    /// How far to turn the picture clockwise.
+    degrees: f64,
     /// How many times longer each frame is shown.
     slower: u32,
 }
@@ -292,17 +294,18 @@ async fn trim_clip(
         let report = state.watched(progress);
         let source = state.batch.lock().unwrap().source.clone();
         let file = state.file(id)?;
-        let mut rel = if changes.steady {
-            let work = state.cache.join(format!("steady-{id}"));
+        let Changes { steady, degrees, slower } = changes;
+        let mut rel = if steady || degrees != 0.0 {
+            let work = state.cache.join(format!("adjust-{id}"));
             fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
-            let rel = steady::save(&state.tools, &file, &source, (start, end), &work, &report);
+            let rel = adjust::save(&state.tools, &file, &source, (start, end), Adjust { steady, degrees }, &work, &report);
             let _ = fs::remove_dir_all(&work);
             rel?
         } else {
             trim::cut(&state.tools, &file, &source, (start, end), &report)?
         };
-        if changes.slower > 1 {
-            let slowed = trim::slow(&state.tools, &file, &source, &rel, changes.slower);
+        if slower > 1 {
+            let slowed = trim::slow(&state.tools, &file, &source, &rel, slower);
             let _ = fs::remove_file(source.join(&rel));
             rel = slowed?;
         }
@@ -311,15 +314,15 @@ async fn trim_clip(
     .await
 }
 
-/// Saves the frame at `at` seconds as a photo and adds it to the list.
+/// Saves the frame at `at` seconds as a photo, turned like the clip in the window, and adds it to the list.
 #[tauri::command]
-async fn save_frame(app: tauri::AppHandle, id: u64, at: f64, output: PathBuf) -> Result<Item, String> {
+async fn save_frame(app: tauri::AppHandle, id: u64, at: f64, degrees: f64, output: PathBuf) -> Result<Item, String> {
     blocking(move || {
         let state = app.state::<App>();
         let source = state.batch.lock().unwrap().source.clone();
         let work = state.cache.join(format!("frame-{id}"));
         fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
-        let rel = still::save(&state.tools, &state.file(id)?, &source, at, &work);
+        let rel = still::save(&state.tools, &state.file(id)?, &source, at, degrees, &work);
         let _ = fs::remove_dir_all(&work);
         state.add(&source, rel?, &output)
     })

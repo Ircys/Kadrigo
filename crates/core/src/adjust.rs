@@ -1,21 +1,30 @@
-//! Evens out a shaky clip. The picture is shifted, turned and slightly enlarged, which crops the edges.
+//! Evens out a shaky clip and straightens a crooked one. Both enlarge the picture a little, which crops the edges.
 
 use crate::convert;
 use crate::scan::{MediaFile, UNFINISHED, new_name};
 use crate::tools::{PROGRESS, Progress, Tools, command, run_long};
 use crate::trim::{self, H264};
+use crate::turn;
 use crate::write::rename;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Saves the part between two times from `trim::cuts` as a new, steady clip next to the trimmed ones and returns
-/// its path relative to `source`. `work` is an empty folder for this clip only.
+#[derive(Clone, Copy, Debug)]
+pub struct Adjust {
+    pub steady: bool,
+    /// How far to turn the picture clockwise.
+    pub degrees: f64,
+}
+
+/// Saves the part between two times from `trim::cuts` as a new clip next to the trimmed ones and returns its path
+/// relative to `source`. `work` is an empty folder for this clip only.
 pub fn save(
     tools: &Tools,
     file: &MediaFile,
     source: &Path,
     (start, end): (f64, f64),
+    adjust: Adjust,
     work: &Path,
     progress: Progress,
 ) -> Result<PathBuf, String> {
@@ -27,7 +36,7 @@ pub fn save(
     }
     let folder = std::path::absolute(source.join(trim::FOLDER)).map_err(failed)?;
     fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Trimmed folder: {e}"))?;
-    let name = new_name(&folder, &file.rel, "steady");
+    let name = new_name(&folder, &file.rel, if adjust.steady { "steady" } else { "straight" });
     let partial = folder.join(format!("{UNFINISHED}{name}"));
 
     // The filters work with eight bits, so H.265 and HDR gain nothing here. Copies become H.264 anyway.
@@ -48,16 +57,23 @@ pub fn save(
         ffmpeg.args(["-frames:v", &count.to_string(), "-t", &format!("{:.6}", end - start)]);
         Ok(ffmpeg)
     };
-    // Finding the movements takes about a third of the time.
-    let mut find = pass("vidstabdetect=shakiness=6:accuracy=15:result=moves.trf")?;
-    run_long(find.args(["-f", "null", "-"]), count, &|part| progress(part * 0.3))?;
-
-    // Movements slower than a second or two are meant to be there, for example when the camera follows something.
-    let second = (count as f64 / (end - start)).round().max(1.0);
-    let mut ffmpeg = pass(&format!("vidstabtransform=input=moves.trf:smoothing={second}:optzoom=1:interpol=bicubic,format={format}"))?;
+    let (mut filters, mut before) = (String::new(), 0.0);
+    if adjust.steady {
+        // Finding the movements takes about a third of the time.
+        before = 0.3;
+        let mut find = pass("vidstabdetect=shakiness=6:accuracy=15:result=moves.trf")?;
+        run_long(find.args(["-f", "null", "-"]), count, &|part| progress(part * before))?;
+        // Movements slower than a second or two are meant to be there, for example when the camera follows something.
+        let second = (count as f64 / (end - start)).round().max(1.0);
+        filters = format!("vidstabtransform=input=moves.trf:smoothing={second}:optzoom=1:interpol=bicubic,");
+    }
+    if adjust.degrees != 0.0 {
+        filters += &format!("{},", turn::filter(adjust.degrees));
+    }
+    let mut ffmpeg = pass(&format!("{filters}format={format}"))?;
     // Only the first sound track: the second one of new iPhones is in a format that FFmpeg does not know.
     ffmpeg.args(["-map", "0:a:0?", "-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"]).args(encoder).arg(&partial);
-    let result = run_long(&mut ffmpeg, count, &|part| progress(0.3 + part * 0.7)).and_then(|()| {
+    let result = run_long(&mut ffmpeg, count, &|part| progress(before + part * (1.0 - before))).and_then(|()| {
         if trim::cuts(tools, &partial)?.frames.len() != count + 1 {
             return Err("The check of the new clip failed: some frames are missing.".into());
         }

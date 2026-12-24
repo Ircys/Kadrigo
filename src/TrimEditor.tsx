@@ -3,12 +3,14 @@ import { api, type Changes, type Cuts } from "./api";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
 import { clamp, dragTime, Filmstrip, nearest, PlayButtons, usePlayable, usePlayer } from "./player";
+import { Angle, growth, levelled } from "./straighten";
 import { clock } from "./text";
+import { follow, pointIn } from "./zoom";
 
 /** Agencies take clips of 5 to 60 seconds. */
 const LENGTH = { min: 5, max: 60 };
 
-type Props = { item: Item; part?: [number, number]; onClose: () => void; onTrim: (start: number, end: number, changes: Changes) => void; onFrame: (at: number) => void };
+type Props = { item: Item; part?: [number, number]; onClose: () => void; onTrim: (start: number, end: number, changes: Changes) => void; onFrame: (at: number, degrees: number) => void };
 
 /** Slower than this, a clip does not look smooth any more. */
 const LEAST_FPS = 23.9;
@@ -24,10 +26,14 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const [keep, setKeep] = useState(false);
   const [steady, setSteady] = useState(false);
+  const [angle, setAngle] = useState(0);
+  const [line, setLine] = useState<number[] | null>(null);
+  const drawn = useRef(false);
+  const picture = useRef<HTMLDivElement>(null);
   const [slower, setSlower] = useState(1);
   const speeds = [2, 4, 8].filter((times) => item.info!.fps / times >= LEAST_FPS);
   /** Any frame can be the first one. */
-  const exact = steady || !keep;
+  const exact = steady || angle !== 0 || !keep;
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -92,6 +98,26 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
     run();
   }
 
+  /** A line along the horizon. A short one is a click, which plays the clip. */
+  function draw(e: React.PointerEvent) {
+    drawn.current = false;
+    const box = picture.current;
+    if (!ready || !box || e.button !== 0) return;
+    const at = pointIn(box, { width: box.clientWidth, height: box.clientHeight });
+    const from = at(e);
+    let to = from;
+    follow((event) => {
+      to = at(event);
+      if (!drawn.current && Math.hypot(to[0] - from[0], to[1] - from[1]) < 20) return;
+      drawn.current = true;
+      video.current?.pause();
+      setLine([...from, ...to]);
+    }, (done) => {
+      setLine(null);
+      if (done && drawn.current) setAngle((now) => levelled(now, from, to));
+    });
+  }
+
   const drag = (e: React.PointerEvent, move: (frame: number) => void) => {
     if (ready) dragTime(e, track.current!, total, (time) => move(nearest(frames, time)));
   };
@@ -133,8 +159,16 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
         <button className="quiet square" aria-label="Close" title="Close" onClick={onClose}><Icon name="close" /></button>
       </header>
 
-      <div className="stage" onClick={() => ready && toggle()}>
-        {url ? <video src={url} {...events} /> : item.thumb && <img src={item.thumb} alt="" />}
+      <div className="stage screen" onPointerDown={draw} onClick={() => ready && !drawn.current && toggle()}>
+        {url ? (
+          <div ref={picture} className="picture" style={{ "--ratio": item.info!.width / item.info!.height } as React.CSSProperties}>
+            <video src={url} {...events} style={{ transform: `rotate(${angle}deg) scale(${growth(item.info!, angle)})` }} />
+            <i className="grid" />
+            {line && <svg><line x1={line[0]} y1={line[1]} x2={line[2]} y2={line[3]} /></svg>}
+          </div>
+        ) : (
+          item.thumb && <img src={item.thumb} alt="" />
+        )}
         {error ? <p className="note error" role="alert">{error}</p> : !ready && <p className="note" role="status">Preparing the preview…</p>}
       </div>
 
@@ -165,47 +199,52 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
         <div>
           <p>
             {length.toFixed(1)} s selected
-            {slower > 1 && `, ${(length * slower).toFixed(1)} s in slow motion`}
+            {slower > 1 && `, ${(length * slower).toFixed(1)} s in slow motion without sound`}
             {length * slower < LENGTH.min && <span className="over"> Agencies want at least {LENGTH.min} s.</span>}
             {length * slower > LENGTH.max && <span className="over"> Agencies take up to {LENGTH.max} s.</span>}
           </p>
-          <label className="lossless">
-            <input type="checkbox" checked={!exact} disabled={!ready || steady} onChange={(e) => setKeep(e.target.checked)} />
-            Keep the original compression <span className="hint">start and end jump to the nearest possible place</span>
-          </label>
-          <label className="lossless">
-            <input type="checkbox" checked={steady} disabled={!ready} onChange={(e) => setSteady(e.target.checked)} />
-            Steady a shaky picture <span className="hint">crops the edges a little, takes a few minutes in 4K</span>
-          </label>
-          {speeds.length > 0 && (
-            <label className="lossless">
-              Speed
-              <select value={slower} disabled={!ready} onChange={(e) => setSlower(Number(e.target.value))}>
-                <option value={1}>Normal</option>
-                {speeds.map((times) => (
-                  <option key={times} value={times}>{`${times}× slower, ${Math.round(item.info!.fps / times)} fps`}</option>
-                ))}
-              </select>
-              {slower > 1 && <span className="hint">without sound</span>}
+          <div className="options">
+            <label>
+              <input type="checkbox" checked={!exact} disabled={!ready || steady || angle !== 0} onChange={(e) => setKeep(e.target.checked)} />
+              Keep the original compression <span className="hint">start and end jump to the nearest possible place</span>
             </label>
-          )}
+            <label>
+              <input type="checkbox" checked={steady} disabled={!ready} onChange={(e) => setSteady(e.target.checked)} />
+              Steady a shaky picture <span className="hint">crops the edges a little, takes a few minutes in 4K</span>
+            </label>
+            <div>
+              <Angle label="Straighten" value={angle} disabled={!ready} onChange={setAngle} />
+              <span className="hint">or draw a line along the horizon</span>
+            </div>
+            {speeds.length > 0 && (
+              <label>
+                Speed
+                <select value={slower} disabled={!ready} onChange={(e) => setSlower(Number(e.target.value))}>
+                  <option value={1}>Normal</option>
+                  {speeds.map((times) => (
+                    <option key={times} value={times}>{`${times}× slower, ${Math.round(item.info!.fps / times)} fps`}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
         </div>
         <button className="quiet" onClick={onClose}>Cancel</button>
         <button
           disabled={!ready}
           onClick={() => {
             onClose();
-            onFrame(frames[now]);
+            onFrame(frames[now], angle);
           }}
         >
           Save frame as photo
         </button>
         <button
           className="primary"
-          disabled={!ready || (whole && !steady && slower === 1)}
+          disabled={!ready || (whole && !steady && !angle && slower === 1)}
           onClick={() => {
             onClose();
-            onTrim(frames[first], frames[end], { steady, slower });
+            onTrim(frames[first], frames[end], { steady, degrees: angle, slower });
           }}
         >
           Save as new clip

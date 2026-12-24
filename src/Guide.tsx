@@ -26,7 +26,7 @@ const PAGES = [
       "Fix anything you like. The counters show the agency limits: 70 characters for a title, 200 for a description, 49 keywords.",
       "Put the most important keywords first. Adobe Stock gives the first 10 the most weight.",
       "To add or remove a word in the whole folder, use the Keywords bar above the list.",
-      "Trim cuts out a part of a clip, steadies a shaky one, slows down one shot at 48 fps or more, or saves a frame as a photo. Retouch removes or blurs a logo, and crops or straightens a photo. Both save a new file, and the original stays.",
+      "Trim cuts out a part of a clip, steadies or straightens it, slows down one shot at 48 fps or more, or saves a frame as a photo. Retouch removes or blurs a logo, and crops or straightens a photo. Both save a new file, and the original stays.",
       "The cross on a card leaves that file out.",
     ],
   },

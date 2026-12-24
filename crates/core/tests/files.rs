@@ -5,13 +5,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use kadrigo_core::adjust::{self, Adjust};
 use kadrigo_core::fill::Rect;
-use kadrigo_core::retouch::{Area, Effect, Shown, Session};
+use kadrigo_core::retouch::{Area, Effect, Session, Shown};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::Clip;
 use kadrigo_core::scan::{self, MediaFile};
 use kadrigo_core::tools::{Progress, Tools};
-use kadrigo_core::{preview, steady, still, trim, write};
+use kadrigo_core::{preview, still, trim, write};
 
 const GO_ON: Progress = &|_| true;
 
@@ -314,7 +315,7 @@ fn saved_frame_is_the_chosen_one() {
     let times = trim::cuts(&tools(), &clip).unwrap().frames;
     let work = dir.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
-    let save = |frame: usize| still::save(&tools(), &file, dir.path(), times[frame], &work).unwrap();
+    let save = |frame: usize| still::save(&tools(), &file, dir.path(), times[frame], 0.0, &work).unwrap();
     let (before, after) = (save(29), save(30));
     assert_eq!((before.to_str(), after.to_str()), (Some("Frames/clip-frame1.jpg"), Some("Frames/clip-frame2.jpg")));
     close(color(&dir.path().join(&before), 640, 360), [0xC0, 0x30, 0x20], 4);
@@ -355,6 +356,7 @@ fn shaky_clip_is_steadied() {
         &["-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc"],
         &["-c:v", "prores_ks", "-profile:v", "standard"],
     ];
+    let steady = Adjust { steady: true, degrees: 0.0 };
     for (i, codec) in codecs.into_iter().enumerate() {
         let name = format!("ręka {i}.mov");
         sh("ffmpeg", &[&["-v", "error", "-f", "lavfi", "-i", input], &sound[..], codec].concat(), &dir.path().join(&name));
@@ -362,7 +364,7 @@ fn shaky_clip_is_steadied() {
         let work = dir.path().join(format!("work{i}"));
         fs::create_dir(&work).unwrap();
         let times = trim::cuts(&tools(), &file.path).unwrap().frames;
-        let made = steady::save(&tools(), &file, dir.path(), (times[5], times[65]), &work, GO_ON).unwrap();
+        let made = adjust::save(&tools(), &file, dir.path(), (times[5], times[65]), steady, &work, GO_ON).unwrap();
         assert_eq!(made, Path::new(&format!("Trimmed/ręka {i}-steady1.mov")));
         let (before, after) = (shake(&file.path), shake(&dir.path().join(&made)));
         assert!(after < before / 4.0, "{i}: {before} {after}");
@@ -372,9 +374,40 @@ fn shaky_clip_is_steadied() {
         assert_eq!(info.codec, ["avc1", "avc1", "apcn"][i]);
 
         fs::create_dir_all(&work).unwrap();
-        let stopped = steady::save(&tools(), &file, dir.path(), (times[5], times[65]), &work, &|part| part < 0.5);
+        let stopped = adjust::save(&tools(), &file, dir.path(), (times[5], times[65]), steady, &work, &|part| part < 0.5);
         assert_eq!(stopped, Err("Stopped.".into()));
         assert_eq!(fs::read_dir(dir.path().join("Trimmed")).unwrap().count(), i + 1, "a temporary file is left");
+    }
+}
+
+#[test]
+fn crooked_clip_is_straightened() {
+    let codecs: [&[&str]; 2] = [&["-pix_fmt", "yuv420p"], &["-c:v", "prores_ks", "-profile:v", "standard"]];
+    for (i, codec) in codecs.into_iter().enumerate() {
+        // A bright line, 4 degrees off level.
+        let line = "color=gray:s=640x360:r=25,geq=lum='20+200*exp(-pow((Y-H/2-(X-W/2)*tan(4*PI/180))/5,2))':cb=128:cr=128";
+        let s = Setup::new("morze.mov", &[&[line, "-f", "lavfi", "-i", "sine", "-t", "1"], codec].concat(), &[]);
+        let (source, work) = (s.file.path.parent().unwrap(), s.dir.path().join("work"));
+        fs::create_dir_all(&work).unwrap();
+        let times = trim::cuts(&tools(), &s.file.path).unwrap().frames;
+        let adjust = Adjust { steady: false, degrees: -4.0 };
+        let made = adjust::save(&tools(), &s.file, source, (times[3], times[23]), adjust, &work, GO_ON).unwrap();
+        assert_eq!(made, Path::new("Trimmed/morze-straight1.mov"));
+        let made = MediaFile::open(source, made).unwrap();
+        let info = preview::make(&tools(), &made, &work).unwrap().info;
+        assert_eq!((info.width, info.height, info.sound, info.codec.as_str()), (640, 360, true, ["avc1", "apcn"][i]));
+
+        fs::create_dir_all(&work).unwrap();
+        let photo = source.join(still::save(&tools(), &s.file, source, times[3], -4.0, &work).unwrap());
+        for (path, width, height, count) in [(made.path, 640, 360, 20), (photo, 570, 320, 1)] {
+            let out = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(path).args(["-pix_fmt", "gray", "-f", "rawvideo", "-"]).output().unwrap();
+            let frames: Vec<&[u8]> = out.stdout.chunks(width * height).collect();
+            assert_eq!((frames.len(), out.stdout.len()), (count, width * height * count));
+            for frame in frames {
+                let brightest = |x: usize| (0..height).max_by_key(|y| frame[y * width + x]).unwrap();
+                assert!(brightest(3).abs_diff(height / 2) <= 1 && brightest(width - 4).abs_diff(height / 2) <= 1);
+            }
+        }
     }
 }
 

@@ -3,16 +3,17 @@
 use crate::scan::{MediaFile, UNFINISHED, new_name};
 use crate::tools::{Tools, command, run};
 use crate::write::rename;
-use crate::{convert, preview, retouch};
+use crate::{convert, preview, retouch, turn};
+use crate::fill::Picture;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Saved frames land here, inside the folder with originals.
 pub const FOLDER: &str = "Frames";
 
-/// Saves the frame that appears at `at` seconds and returns its path relative to `source`.
+/// Saves the frame that appears at `at` seconds, turned clockwise by `degrees`, and returns its path relative to `source`.
 /// `work` is an empty folder for this frame only.
-pub fn save(tools: &Tools, file: &MediaFile, source: &Path, at: f64, work: &Path) -> Result<PathBuf, String> {
+pub fn save(tools: &Tools, file: &MediaFile, source: &Path, at: f64, degrees: f64, work: &Path) -> Result<PathBuf, String> {
     let failed = |e: std::io::Error| format!("Could not save the frame: {e}");
     let (picture, raw) = (work.join("frame.ppm"), work.join("frame.raw"));
     let clip = std::path::absolute(&file.path).map_err(failed)?;
@@ -26,14 +27,18 @@ pub fn save(tools: &Tools, file: &MediaFile, source: &Path, at: f64, work: &Path
     run(&mut ffmpeg, None, "FFmpeg")?;
     let bytes = fs::read(&picture).map_err(|_| preview::unreadable())?;
     let mut pixels = bytes.as_slice();
-    let size = preview::ppm_size(&mut pixels).ok_or_else(preview::unreadable)?;
-    fs::write(&raw, pixels).map_err(failed)?;
+    let (width, height) = preview::ppm_size(&mut pixels).ok_or_else(preview::unreadable)?;
+    let mut picture = Picture { width, height, data: pixels.to_vec() };
+    if degrees != 0.0 {
+        picture = turn::turned(&picture, degrees);
+    }
+    fs::write(&raw, &picture.data).map_err(failed)?;
 
     let folder = source.join(FOLDER);
     fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Frames folder: {e}"))?;
     let name = new_name(&folder, &file.rel.with_extension("jpg"), "frame");
     let partial = folder.join(format!("{UNFINISHED}{name}"));
-    let result = retouch::encode(tools, size, &raw, &partial)
+    let result = retouch::encode(tools, (picture.width, picture.height), &raw, &partial)
         .and_then(|()| tags(tools, &file.path, &partial, &convert::srgb_file(work)?))
         .and_then(|()| rename(&partial, &folder.join(&name)).map_err(failed));
     if result.is_err() {

@@ -3,6 +3,7 @@
 //! The path of one file: `scan` -> `preview` -> `ai` -> `write` -> `history`.
 //! Originals are only ever read. Metadata always goes into a copy.
 
+pub mod adjust;
 pub mod agency;
 pub mod ai;
 pub mod brands;
@@ -16,7 +17,6 @@ pub mod moving;
 pub mod preview;
 pub mod retouch;
 pub mod scan;
-pub mod steady;
 pub mod still;
 pub mod tools;
 pub mod track;

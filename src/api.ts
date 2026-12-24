@@ -35,8 +35,8 @@ export type AiError = { message: string; fatal: boolean };
  * be drawn again. `turns` says how many of the `changes` turned the photo, and `degrees` by how much the last one did. */
 export type Shown = { width: number; height: number; step: number; part: Rect; changes: number; turns: number; degrees: number };
 
-/** `slower` says how many times longer each frame is shown. */
-export type Changes = { steady: boolean; slower: number };
+/** `degrees` go clockwise, and `slower` says how many times longer each frame is shown. */
+export type Changes = { steady: boolean; degrees: number; slower: number };
 
 type OnProgress = (part: number) => void;
 function channel(onProgress: OnProgress) {
@@ -55,7 +55,7 @@ export const api = {
   playable: (id: number) => invoke<ArrayBuffer>("playable", { id }),
   trim: (id: number, start: number, end: number, changes: Changes, output: string, onProgress: OnProgress) =>
     invoke<ScanItem>("trim_clip", { id, start, end, changes, output, progress: channel(onProgress) }),
-  saveFrame: (id: number, at: number, output: string) => invoke<ScanItem>("save_frame", { id, at, output }),
+  saveFrame: (id: number, at: number, degrees: number, output: string) => invoke<ScanItem>("save_frame", { id, at, degrees, output }),
   retouch: {
     open: (id: number) => invoke<Shown>("retouch_open", { id }),
     view: (id: number, part: Rect | null) => invoke<ArrayBuffer>("retouch_view", { id, part }),

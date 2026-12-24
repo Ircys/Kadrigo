@@ -57,7 +57,8 @@ start and end at any frame. The part is then compressed again at high quality, o
 compression and the start moves to the nearest key frame.
 
 Shot handheld? **Steady a shaky picture** in the same window evens the clip out, on your computer and without AI. It
-enlarges the picture a little to hide the moving edges.
+enlarges the picture a little to hide the moving edges. For a crooked horizon there is **Straighten**: draw a line along it
+and the clip is turned until the line is level.
 
 Clips shot at 48 or more frames per second can be slowed down with **Speed**. It shows every frame for longer and makes
 up none, so the picture stays as sharp as it was. A clip at 50 fps becomes slow motion at 25 fps, without sound.

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Area, type Effect, type Rect, type Shown } from "./api";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
-import { clamp } from "./player";
+import { Angle, growth, levelled } from "./straighten";
 import { follow, pointIn, useZoom } from "./zoom";
 
 type Tool = Effect | "crop" | "straighten";
@@ -11,7 +11,6 @@ type Props = { item: Item; editorial: boolean; onClose: () => void; onSave: (cro
 const TOOLS = [["remove", "Remove"], ["blur", "Blur"], ["crop", "Crop"], ["straighten", "Straighten"]] as const;
 const SHAPES = [["brush", "Brush"], ["box", "Rectangle"]] as const;
 const BRUSH = { min: 4, max: 60, step: 4 };
-const MAX_ANGLE = 15;
 const MIN_PIXELS = 4e6;
 
 const HINTS: Record<Tool, string> = {
@@ -104,18 +103,15 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
       level.current.push(copy);
     }
     const from = level.current[level.current.length - 1];
-    const next = clamp(Math.round(degrees * 10) / 10, -MAX_ANGLE, MAX_ANGLE);
-    const turn = (next * Math.PI) / 180;
-    const [sin, cos] = [Math.abs(Math.sin(turn)), Math.cos(turn)];
-    const grow = Math.max(cos + (from.height / from.width) * sin, cos + (from.width / from.height) * sin) * (canvas.width / from.width);
+    const grow = growth(from, degrees) * (canvas.width / from.width);
     const context = canvas.getContext("2d")!;
     context.save();
     context.translate(canvas.width / 2, canvas.height / 2);
-    context.rotate(turn);
+    context.rotate((degrees * Math.PI) / 180);
     context.scale(grow, grow);
     context.drawImage(from, -from.width / 2, -from.height / 2);
     context.restore();
-    setAngle(next);
+    setAngle(degrees);
   }
   useEffect(() => {
     if (!photo || busy || angle === photo.degrees) return;
@@ -164,9 +160,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
       if (tool === "straighten" || !done || tiny) context.clearRect(0, 0, canvas.width, canvas.height);
       if (!done || tiny) return;
       if (tool === "straighten") {
-        const [x, y] = points[points.length - 1];
-        const tilt = (Math.atan2(y - first[1], x - first[0]) * 180) / Math.PI;
-        if (Math.hypot(width, height) * scale > 20) straighten(angle - (tilt - 90 * Math.round(tilt / 90)));
+        if (Math.hypot(width, height) * scale > 20) straighten(levelled(angle, first, points[points.length - 1]));
         return;
       }
       const area: Area = boxed ? { shape: "box", ...rect() } : { shape: "brush", points, radius };
@@ -218,12 +212,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
             Size <input type="range" min={BRUSH.min} max={BRUSH.max} value={brush} onChange={(e) => setBrush(Number(e.target.value))} />
           </label>
         )}
-        {tool === "straighten" && (
-          <label className="size">
-            Angle <input type="range" min={-MAX_ANGLE} max={MAX_ANGLE} step={0.1} value={angle} onChange={(e) => straighten(Number(e.target.value))} />
-            <span className="angle">{angle.toFixed(1)}°</span>
-          </label>
-        )}
+        {tool === "straighten" && <Angle label="Angle" value={angle} onChange={straighten} />}
         {tool === "crop" && crop && <button onClick={() => setCrop(null)}>Clear crop</button>}
         <div className="right">
           <button className="quiet square" disabled={!changes || waiting} aria-label="Undo" title="Undo (Ctrl+Z)" onClick={undo}><Icon name="undo" /></button>

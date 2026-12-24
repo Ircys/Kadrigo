@@ -174,8 +174,10 @@ try {
   await trim("phone fast.mp4");
   await page.getByLabel("Speed").selectOption({ label: "2× slower, 25 fps" });
   await text("3.0 s selected, 6.0 s in slow motion");
+  await page.getByLabel("Straighten").fill("-2");
   await shot("slow motion");
   await button("Save as new clip").click();
+  await text("Straightening: ");
   await text(/^Saved Trimmed.phone fast-slow1\.mp4/);
   assert.doesNotMatch(await says(/fast-slow1/), /50 fps|sound/);
   await fill("phone.heic", "Green and orange", "Two flat colors.", "green, orange");

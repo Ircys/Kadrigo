@@ -347,7 +347,7 @@ export function App() {
   function trim(item: Item, start: number, end: number, changes: Changes) {
     // The AI sees only single frames, so it could not know.
     const from = changes.slower > 1 ? { ...item, note: [item.note, "slow motion"].filter(Boolean).join(", ") } : item;
-    return addMade(changes.steady ? "Steadying" : "Trimming", from, (onProgress) => api.trim(item.id, start, end, changes, output, onProgress));
+    return addMade(changes.steady ? "Steadying" : changes.degrees ? "Straightening" : "Trimming", from, (onProgress) => api.trim(item.id, start, end, changes, output, onProgress));
   }
 
   /** Copies that the option changes have to be saved again. */
@@ -697,7 +697,7 @@ export function App() {
           onCheck={() => checkBrands(toCheck)}
         />
       )}
-      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end, changes) => trim(toTrim, start, end, changes)} onFrame={(at) => addMade("Saving the frame", toTrim, () => api.saveFrame(toTrim.id, at, output))} />}
+      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end, changes) => trim(toTrim, start, end, changes)} onFrame={(at, degrees) => addMade("Saving the frame", toTrim, () => api.saveFrame(toTrim.id, at, degrees, output))} />}
       {toRetouch?.kind === "video" && (
         <ClipEditor
           item={toRetouch}

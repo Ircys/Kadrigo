@@ -1,4 +1,4 @@
-//! Turns a photo by a few degrees, to straighten a crooked horizon.
+//! Turns a picture by a few degrees, to straighten a crooked horizon.
 
 use crate::fill::Picture;
 
@@ -24,6 +24,18 @@ pub fn turned(from: &Picture, degrees: f64) -> Picture {
         }
     });
     Picture { width, height, data }
+}
+
+/// The same for clips, as an FFmpeg filter. It enlarges the picture back to its size.
+pub fn filter(degrees: f64) -> String {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let fits = format!("min(W/(W*{cos}+H*{0}),H/(W*{0}+H*{cos}))", sin.abs());
+    // Which places of the old picture go to the corners of the new one.
+    let corner = |(i, (x, y)): (usize, (f64, f64))| {
+        format!("x{i}='W/2+{fits}*(W*{}+H*{})':y{i}='H/2+{fits}*(H*{}-W*{})'", x * cos, y * sin, y * cos, x * sin)
+    };
+    let corners: Vec<String> = [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)].into_iter().enumerate().map(corner).collect();
+    format!("perspective={}:interpolation=cubic", corners.join(":"))
 }
 
 /// The color between pixels, taken from 16 of them (Catmull-Rom), which keeps details sharp.
