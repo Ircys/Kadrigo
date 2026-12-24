@@ -5,7 +5,7 @@ import { api, type PastEntry } from "./api";
 const PAGE = 40;
 type Row = PastEntry & { thumb: string };
 
-export function History({ onBack }: { onBack?: () => void }) {
+export function History() {
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [more, setMore] = useState(false);
@@ -44,11 +44,10 @@ export function History({ onBack }: { onBack?: () => void }) {
   }
 
   return (
-    <main>
+    <main className="past-files">
       <section className="history-top">
         <h2>History</h2>
         <input type="search" aria-label="Search history" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
-        {onBack && <button onClick={onBack}>Back to files</button>}
       </section>
       {error && <p className="error" role="alert">{error}</p>}
       {rows?.length === 0 && <p className="hint">{search ? "Nothing found." : "Files you describe will show up here."}</p>}

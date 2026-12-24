@@ -10,6 +10,7 @@ import { ClipEditor } from "./ClipEditor";
 import { Guide } from "./Guide";
 import { History } from "./History";
 import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, releaseOf, repeats, restore, toDraft, toEntry, VIEWS, viewsOf, type Draft, type Item, type View } from "./item";
+import { Icon, Logo, type IconName } from "./Icons";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
 import { forgetFolder, leftOut, recentFolders, rememberFolder, rememberLeftOut } from "./recent";
@@ -17,6 +18,7 @@ import { RetouchEditor } from "./RetouchEditor";
 import { alike, lookOf } from "./similar";
 import { fits, limit, spend } from "./spending";
 import { addKeywords, AT_ONCE, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
+import { Tile } from "./Tile";
 import { TrimEditor } from "./TrimEditor";
 import { Viewer } from "./Viewer";
 
@@ -24,8 +26,6 @@ import { Viewer } from "./Viewer";
 type Work = { label: string; done: number; total: number; part?: number };
 
 const EDIT_PAUSE = 400;
-/** Shorter lists do not need buttons that show a part of them. */
-const LONG_LIST = 8;
 
 const withAgency = (list: AgencyId[] = [], agency: AgencyId, on: boolean) => [...list.filter((id) => id !== agency), ...(on ? [agency] : [])];
 
@@ -67,6 +67,12 @@ export function App() {
   const looks = useRef(new Map<number, Float32Array>());
   /** The shown part of the list. A file stays there until the next click, also when it no longer belongs. */
   const [view, setView] = useState<{ name: View; ids: Set<number> } | null>(null);
+  /** The file on the right, and whether the panel shows it or the settings of the whole folder. */
+  const [selected, setSelected] = useState<number | null>(null);
+  const [tab, setTab] = useState<"file" | "folder">("folder");
+  const tabNow = useRef(tab);
+  tabNow.current = tab;
+  const grid = useRef<HTMLElement>(null);
   const [againOpen, setAgainOpen] = useState(false);
   const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
   const stop = useRef(false);
@@ -138,6 +144,8 @@ export function App() {
     looks.current.clear();
     setAlikes({});
     setView(null);
+    setSelected(null);
+    setTab("folder");
     setItems([]);
     setOthers({});
     setMessage(null);
@@ -326,6 +334,8 @@ export function App() {
       const text = `${files(ids.length)} described, ${risky.length} with a brand, a text or a person.`;
       setMessage({ text, show: ids.find((id) => risky.includes(id)) });
     } else setMessage({ text: `${files(ids.length)} described. Check the text, then save.` });
+    // The next thing to do is to read what came back.
+    if (done && tabNow.current === "folder") select(ids.find((id) => risky.includes(id)) ?? ids[0]);
   }
 
   /** Adds a file made by the app right after the one it was made from. */
@@ -341,6 +351,7 @@ export function App() {
         const seen = await api.preview(made.id);
         await compare(made.id, seen.thumb);
         update(made.id, { ...seen, status: "ready" });
+        showFile(made.id);
       } catch (e) {
         failed = String(e);
         if (added) update(added.id, { status: "error", error: failed });
@@ -390,6 +401,7 @@ export function App() {
 
   function writeMyself() {
     setMessage(null);
+    if (untouched[0]) showFile(untouched[0].id);
     setItems((all) => all.map((item) => (item.info && !item.draft && !item.out ? { ...item, draft: BLANK, status: "ready", error: undefined } : item)));
   }
 
@@ -486,8 +498,15 @@ export function App() {
     },
     [source],
   );
+  const select = useCallback((id: number) => {
+    setSelected(id);
+    setTab("file");
+  }, []);
   function showFile(id: number) {
-    if (view && !view.ids.has(id)) flushSync(() => setView(null));
+    flushSync(() => {
+      if (view && !view.ids.has(id)) setView(null);
+      select(id);
+    });
     document.getElementById(`file-${id}`)?.scrollIntoView({ block: "center" });
   }
   /** The user tells what was sent where, because agencies do not. */
@@ -514,125 +533,98 @@ export function App() {
   const toRetouch = items.find((i) => i.id === retouching);
   const toTrim = items.find((i) => i.id === trimming?.id);
   const inView = items.find((i) => i.id === viewed);
+  const current = items.find((i) => i.id === selected);
+  const listed = items.filter((item) => !view || view.ids.has(item.id));
   const show = message?.error ? failed?.id : message?.show;
   const parts = useMemo(() => {
     const parts = new Map<View, number[]>(VIEWS.map((name) => [name, []]));
     for (const item of items) for (const name of viewsOf(item, shared, saving.convert, warnings.get(item.id))) parts.get(name)!.push(item.id);
     return parts;
   }, [items, shared, saving.convert, warnings]);
+  const toLookAt = useMemo(() => new Set(parts.get("To check")), [parts]);
   const described = new Set(items.filter((i) => i.draft && !isBlank(i.draft)).map((i) => i.name));
   const texts = used.filter((i) => i.info && i.draft && !isBlank(i.draft));
   const finished = used.filter((i) => i.status === "saved");
   const saved = finished.length > 0;
   const ids = (list: Item[]) => list.map((i) => i.id);
 
-  return (
-    <>
-      <header className="top">
-        <h1>Kadrigo</h1>
-        <span className="hint">{version} beta</span>
-        <nav>
-          {(source || inHistory) && <button disabled={!!work} onClick={goHome}>Home</button>}
-          {!inHistory && <button onClick={() => (flush(), setInHistory(true))}>History</button>}
-          <button disabled={!!work} onClick={() => setAgenciesOpen(true)}>Agencies</button>
-          <button onClick={() => setGuideOpen(true)}>Guide</button>
-          <button onClick={() => setKeyOpen(true)}>{hasKey ? "API key" : "Add API key"}</button>
-        </nav>
-      </header>
+  function step(by: number) {
+    const next = listed[listed.findIndex((i) => i.id === selected) + by];
+    if (!next) return;
+    select(next.id);
+    document.getElementById(`file-${next.id}`)?.scrollIntoView({ block: "nearest" });
+  }
+  /** Arrows move between the pictures, Page Up and Page Down also work while typing. */
+  function onKeys(e: React.KeyboardEvent) {
+    const inGrid = grid.current?.contains(e.target as Node);
+    const tiles = [...(grid.current?.children ?? [])] as HTMLElement[];
+    const row = tiles.filter((tile) => tile.offsetTop === tiles[0].offsetTop).length;
+    const by = { PageUp: -1, PageDown: 1, ...(inGrid && { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -row, ArrowDown: row }) }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    flushSync(() => step(by));
+    if (inGrid) grid.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
+  }
 
-      {inHistory && <History onBack={source ? () => setInHistory(false) : undefined} />}
-      <main hidden={inHistory}>
-        {source ? (
-          <section className="setup">
-            <Folder label="Originals" path={source} onPick={pickSource} disabled={!!work}>
-              <button disabled={!!work} onClick={() => openSource(source)}>Reload</button>
-            </Folder>
-            {Object.keys(others).length > 0 && (
-              <p className="hint others">
-                Not on the list: {Object.entries(others).map(([type, count]) => `${count} ${type}`).join(", ")}
-              </p>
-            )}
-            <Folder label="Save copies to" path={output} onPick={pickOutput} disabled={!!work} />
-            <div className="folder">
-              <span className="label">Agencies</span>
-              <span className="path">{namesOf(agenciesOf(agencies)) || "None chosen"}</span>
-              <div className="buttons">
-                <button disabled={!!work} onClick={() => setAgenciesOpen(true)}>Change</button>
-              </div>
-            </div>
-            {items.some((i) => i.short) && (
-              <label className="check">
-                <input type="checkbox" checked={saving.short} disabled={!!work} onChange={(e) => changeSaving({ short: e.target.checked }, (i) => i.short)} />
-                Simple names for copies <span className="hint">up to 30 characters, no accents</span>
-              </label>
-            )}
-            {fixable.length > 0 && (
-              <label className="check">
-                <input type="checkbox" checked={saving.convert} disabled={!!work} onChange={(e) => changeSaving({ convert: e.target.checked }, (i) => i.info?.fix)} />
-                Convert copies to {fixable.join(" and ")} <span className="hint">formats that agencies take</span>
-              </label>
-            )}
-            {used.some((i) => i.info?.sound) && (
-              <label className="check">
-                <input type="checkbox" checked={saving.silent} disabled={!!work} onChange={(e) => changeSaving({ silent: e.target.checked }, (i) => i.info?.sound)} />
-                Save clips without sound <span className="hint">Shutterstock takes sound only if it adds something</span>
-              </label>
-            )}
-          </section>
-        ) : (
-          <Home onPick={pickSource} onOpen={openSource} />
+  const folderPanel = (
+    <div className="panel">
+      <Section title="Folders">
+        <Folder label="Originals" path={source} onPick={pickSource} disabled={!!work}>
+          <button disabled={!!work} onClick={() => openSource(source)}>Reload</button>
+        </Folder>
+        {Object.keys(others).length > 0 && (
+          <p className="hint">
+            Not on the list: {Object.entries(others).map(([type, count]) => `${count} ${type}`).join(", ")}
+          </p>
         )}
+        <Folder label="Save copies to" path={output} onPick={pickOutput} disabled={!!work} />
+      </Section>
 
-        {items.length > 0 && (
-          <fieldset className="use" disabled={!!work}>
-            <legend>License</legend>
+      {items.length > 0 && (
+        <Section title="License">
+          <fieldset className="segments" disabled={!!work} aria-label="License">
             <label>
               <input type="radio" checked={license === "commercial"} onChange={() => setAll({ license: "commercial" })} /> Commercial
             </label>
             <label>
               <input type="radio" checked={license === "editorial"} onChange={() => setAll({ license: "editorial" })} /> Editorial
             </label>
-            {license === "editorial" && (
-              <>
-                <input aria-label="City for all files" placeholder="City" value={place.city} onChange={(e) => setAll({ place: { city: e.target.value } })} />
-                <input aria-label="Country for all files" placeholder="Country" value={place.country} onChange={(e) => setAll({ place: { country: e.target.value } })} />
-                <input aria-label="Date for all files" title="Leave empty to use the date from each file" type="date" value={place.date} onChange={(e) => setAll({ place: { date: e.target.value } })} />
-              </>
-            )}
           </fieldset>
-        )}
-
-        {items.length > 0 && hasKey && (
-          <section className="ai">
-            <label className="field">
-              <span>
-                Notes for the AI <span className="hint">optional, any language</span>
-              </span>
-              <textarea
-                rows={2}
-                placeholder="Baltic Sea near Łeba, September, drone"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </label>
-            <fieldset className="quality" disabled={!!work}>
-              <legend>Quality</legend>
-              <label>
-                <input type="radio" checked={quality === "fast"} onChange={() => setQuality("fast")} /> Fast
-              </label>
-              <label>
-                <input type="radio" checked={quality === "precise"} onChange={() => setQuality("precise")} /> Precise
-                <span className="hint">20× the price</span>
-              </label>
+          {license === "editorial" && (
+            <fieldset className="place" disabled={!!work}>
+              <input aria-label="City for all files" placeholder="City" value={place.city} onChange={(e) => setAll({ place: { city: e.target.value } })} />
+              <input aria-label="Country for all files" placeholder="Country" value={place.country} onChange={(e) => setAll({ place: { country: e.target.value } })} />
+              <input aria-label="Date for all files" title="Leave empty to use the date from each file" type="date" value={place.date} onChange={(e) => setAll({ place: { date: e.target.value } })} />
             </fieldset>
-          </section>
-        )}
+          )}
+        </Section>
+      )}
 
-        {texts.length > 1 && <BulkKeywords disabled={!!work} onChange={changeKeywords} />}
+      {items.length > 0 && hasKey && (
+        <Section title="AI">
+          <label className="field">
+            <span>
+              Notes for the AI <span className="hint">optional, any language</span>
+            </span>
+            <textarea rows={3} placeholder="Baltic Sea near Łeba, September, drone" value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          <fieldset className="segments" disabled={!!work} aria-label="Quality">
+            <label>
+              <input type="radio" checked={quality === "fast"} onChange={() => setQuality("fast")} /> Fast
+            </label>
+            <label>
+              <input type="radio" checked={quality === "precise"} onChange={() => setQuality("precise")} /> Precise
+              <span className="hint">20× the price</span>
+            </label>
+          </fieldset>
+        </Section>
+      )}
 
-        {finished.length > 1 && agencies.length > 0 && (
+      {texts.length > 1 && <BulkKeywords disabled={!!work} onChange={changeKeywords} />}
+
+      {finished.length > 1 && agencies.length > 0 && (
+        <Section title="Uploaded to">
           <fieldset className="uploaded all" disabled={!!work}>
-            <legend>Uploaded to</legend>
             {agenciesOf(agencies).map((agency) => (
               <UploadedTo
                 key={agency.id}
@@ -643,89 +635,158 @@ export function App() {
               />
             ))}
           </fieldset>
-        )}
+        </Section>
+      )}
 
-        {items.length > LONG_LIST && (
-          <nav className="views" aria-label="Show">
-            {VIEWS.filter((name) => parts.get(name)!.length || name === "All").map((name) => (
-              <button
-                key={name}
-                aria-pressed={name === (view?.name ?? "All")}
-                onClick={() => setView(name === "All" ? null : { name, ids: new Set(parts.get(name)) })}
-              >
-                {name} <span className="hint">{parts.get(name)!.length}</span>
-              </button>
-            ))}
-          </nav>
-        )}
+      <Section title="Agencies" action={<button className="link" disabled={!!work} onClick={() => setAgenciesOpen(true)}>Change</button>}>
+        <p className={agencies.length ? "" : "hint"}>{namesOf(agenciesOf(agencies)) || "None chosen"}</p>
+      </Section>
 
-        <section className="list">
-          {items.filter((item) => !view || view.ids.has(item.id)).map((item) => (
-            <Card key={item.id} item={item} shared={shared} saving={saving} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} onUploaded={setUploaded} warning={warnings.get(item.id) ?? ""} />
-          ))}
-        </section>
-      </main>
+      {(items.some((i) => i.short) || fixable.length > 0 || used.some((i) => i.info?.sound)) && (
+        <Section title="Copies">
+          {items.some((i) => i.short) && (
+            <label className="switch">
+              <span>Simple names for copies <span className="hint">up to 30 characters, no accents</span></span>
+              <input type="checkbox" checked={saving.short} disabled={!!work} onChange={(e) => changeSaving({ short: e.target.checked }, (i) => i.short)} />
+            </label>
+          )}
+          {fixable.length > 0 && (
+            <label className="switch">
+              <span>Convert copies to {fixable.join(" and ")} <span className="hint">formats that agencies take</span></span>
+              <input type="checkbox" checked={saving.convert} disabled={!!work} onChange={(e) => changeSaving({ convert: e.target.checked }, (i) => i.info?.fix)} />
+            </label>
+          )}
+          {used.some((i) => i.info?.sound) && (
+            <label className="switch">
+              <span>Save clips without sound <span className="hint">Shutterstock takes sound only if it adds something</span></span>
+              <input type="checkbox" checked={saving.silent} disabled={!!work} onChange={(e) => changeSaving({ silent: e.target.checked }, (i) => i.info?.sound)} />
+            </label>
+          )}
+        </Section>
+      )}
+    </div>
+  );
 
-      {!inHistory && (items.length > 0 || work || message) && (
-        <footer className="bar">
-          <div className="state" aria-live="polite">
-            {work ? (
-              <>
-                <span>
-                  {stateOf(work)}
-                </span>
-                <progress value={work.part ?? (work.total ? work.done : undefined)} max={work.total || undefined} />
-              </>
-            ) : message ? (
-              <>
-                <span className={message.error ? "error" : ""}>{message.text}</span>
-                {show !== undefined && (
-                  <button className="link" onClick={() => showFile(show)}>
-                    Show
+  return (
+    <div className="shell">
+      <aside className="side">
+        <h1><Logo /> <span>Kadrigo</span></h1>
+        <nav aria-label="Main">
+          <NavButton icon="home" label="Home" current={!source && !inHistory} disabled={!!work} onClick={goHome} />
+          {source && <NavButton icon="folder" label={nameOf(source)} title={source} current={!inHistory} onClick={() => setInHistory(false)} />}
+          <NavButton icon="history" label="History" current={inHistory} onClick={() => (flush(), setInHistory(true))} />
+        </nav>
+        <nav aria-label="Settings">
+          <NavButton icon="agency" label="Agencies" disabled={!!work} onClick={() => setAgenciesOpen(true)} />
+          <NavButton icon="key" label={hasKey ? "API key" : "Add API key"} onClick={() => setKeyOpen(true)} />
+          <NavButton icon="guide" label="Guide" onClick={() => setGuideOpen(true)} />
+          <span className="hint version">{version} beta</span>
+        </nav>
+      </aside>
+
+      {inHistory && <History />}
+      {!source && (
+        <main className="landing" hidden={inHistory}>
+          <Home onPick={pickSource} onOpen={openSource} message={message?.error ? message.text : ""} />
+        </main>
+      )}
+      {source && (
+        <main className="work" hidden={inHistory} onKeyDown={onKeys}>
+          <header className="title">
+            <h2 title={source}>{nameOf(source)}</h2>
+            {items.length > 1 && (
+              <nav className="views" aria-label="Show">
+                {VIEWS.filter((name) => parts.get(name)!.length || name === "All").map((name) => (
+                  <button
+                    key={name}
+                    aria-pressed={name === (view?.name ?? "All")}
+                    onClick={() => setView(name === "All" ? null : { name, ids: new Set(parts.get(name)) })}
+                  >
+                    {name} <span className="count">{parts.get(name)!.length}</span>
                   </button>
-                )}
-                {message.upload && agencies.length > 0 && (
-                  <span className="upload">
-                    Upload to{" "}
-                    {agenciesOf(agencies).map((agency) => (
-                      <button key={agency.id} className="link" onClick={() => api.openPage({ upload: agency.id })}>{namesOf([agency])}</button>
-                    ))}
+                ))}
+              </nav>
+            )}
+          </header>
+
+          <section className="tiles" aria-label="Files" ref={grid}>
+            {listed.map((item) => (
+              <Tile key={item.id} item={item} current={tab === "file" && item.id === selected} check={toLookAt.has(item.id)} onSelect={select} onView={setViewed} />
+            ))}
+          </section>
+
+          {(items.length > 0 || work || message) && (
+            <footer className="bar">
+              <div className="state" aria-live="polite">
+                {work ? (
+                  <>
+                    <span>{stateOf(work)}</span>
+                    <progress value={work.part ?? (work.total ? work.done : undefined)} max={work.part !== undefined ? 1 : work.total || undefined} />
+                  </>
+                ) : message ? (
+                  <>
+                    <span className={message.error ? "error" : ""}>{message.text}</span>
+                    {show !== undefined && (
+                      <button className="link" onClick={() => showFile(show)}>
+                        Show
+                      </button>
+                    )}
+                    {message.upload && agencies.length > 0 && (
+                      <span className="upload">
+                        Upload to{" "}
+                        {agenciesOf(agencies).map((agency) => (
+                          <button key={agency.id} className="link" onClick={() => api.openPage({ upload: agency.id })}>{namesOf([agency])}</button>
+                        ))}
+                      </span>
+                    )}
+                    {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>Change the limit</button>}
+                  </>
+                ) : (
+                  <span>
+                    {files(used.length)}
+                    {waiting.length > 0 && hasKey && `, ${roughly(estimate(waiting.map((i) => i.kind), quality))} with AI`}
                   </span>
                 )}
-                {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>Change the limit</button>}
-              </>
-            ) : (
-              <span>
-                {files(used.length)}
-                {waiting.length > 0 && hasKey && `, ${roughly(estimate(waiting.map((i) => i.kind), quality))} with AI`}
-              </span>
-            )}
-            {cost > 0 && <span className="hint">AI: {dollars(cost)}</span>}
-          </div>
-          {work ? (
-            work.total > 0 && <button onClick={stopWork}>Stop</button>
-          ) : (
-            <>
-              {saved && <button onClick={() => api.openFolder(output).catch((e) => setMessage({ text: String(e), error: true }))}>Open folder</button>}
-              {hasKey && !waiting.length && texts.length > 1 && <button onClick={() => setAgainOpen(true)}>Describe all again</button>}
-              {untouched.length > 0 && <button onClick={writeMyself}>Write myself</button>}
-              {waiting.length > 0 && (
-                <button
-                  className={untouched.length ? "primary" : ""}
-                  onClick={() => (hasKey ? describe(ids(waiting)) : setKeyOpen(true))}
-                >
-                  {hasKey ? `Describe ${files(waiting.length)} with AI` : "Use AI"}
-                </button>
+                {cost > 0 && <span className="hint">AI: {dollars(cost)}</span>}
+              </div>
+              {work ? (
+                work.total > 0 && <button onClick={stopWork}>Stop</button>
+              ) : (
+                <>
+                  {saved && <button onClick={() => api.openFolder(output).catch((e) => setMessage({ text: String(e), error: true }))}>Open folder</button>}
+                  {hasKey && !waiting.length && texts.length > 1 && <button onClick={() => setAgainOpen(true)}>Describe all again</button>}
+                  {untouched.length > 0 && <button onClick={writeMyself}>Write myself</button>}
+                  {waiting.length > 0 && (
+                    <button
+                      className={untouched.length ? "primary" : ""}
+                      onClick={() => (hasKey ? describe(ids(waiting)) : setKeyOpen(true))}
+                    >
+                      {hasKey ? `Describe ${files(waiting.length)} with AI` : "Use AI"}
+                    </button>
+                  )}
+                  {unsaved.length > 0 && (
+                    <button className={untouched.length ? "" : "primary"} onClick={() => askSave(ids(unsaved))}>Save {files(unsaved.length)}</button>
+                  )}
+                  {saved && !waiting.length && !unsaved.length && (
+                    <button className="primary" onClick={goHome}>Tag another folder</button>
+                  )}
+                </>
               )}
-              {unsaved.length > 0 && (
-                <button className={untouched.length ? "" : "primary"} onClick={() => askSave(ids(unsaved))}>Save {files(unsaved.length)}</button>
-              )}
-              {saved && !waiting.length && !unsaved.length && (
-                <button className="primary" onClick={goHome}>Tag another folder</button>
-              )}
-            </>
+            </footer>
           )}
-        </footer>
+
+          {items.length > 0 && (
+            <aside className="inspector" aria-label="Details">
+              <div className="tabs" role="tablist">
+                <button role="tab" aria-selected={tab === "file"} onClick={() => (current ? setTab("file") : listed[0] && select(listed[0].id))}>File</button>
+                <button role="tab" aria-selected={tab === "folder"} onClick={() => setTab("folder")}>Whole folder</button>
+              </div>
+              {tab === "file" && current ? (
+                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} onUploaded={setUploaded} warning={warnings.get(current.id) ?? ""} />
+              ) : folderPanel}
+            </aside>
+          )}
+        </main>
       )}
 
       {dragged && <div className="drop">Drop to open this folder</div>}
@@ -779,25 +840,42 @@ export function App() {
           onSkip={() => save(existing.ids.filter((id) => !existing.found.includes(id)))}
         />
       )}
-    </>
+    </div>
   );
 }
 
-function Home(props: { onPick: () => void; onOpen: (path: string) => void }) {
+const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+function NavButton(props: { icon: IconName; label: string; title?: string; current?: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button aria-label={props.label} title={props.title ?? props.label} aria-current={props.current ? "page" : undefined} disabled={props.disabled} onClick={props.onClick}>
+      <Icon name={props.icon} /> <span>{props.label}</span>
+    </button>
+  );
+}
+
+function Home(props: { onPick: () => void; onOpen: (path: string) => void; message: string }) {
   const recent = recentFolders();
   return (
     <section className="home">
       <h2>Tag your stock photos and clips</h2>
       <p>Titles, descriptions and keywords, saved inside copies of your files.</p>
-      <p>
-        <button className="primary big" onClick={props.onPick}>Choose folder</button> <span className="hint">or drag it here</span>
-      </p>
-      <p className="hint">JPG, HEIC, TIFF, MP4, MOV</p>
+      <div className="zone">
+        <Icon name="folder" />
+        <button className="primary big" onClick={props.onPick}>Choose folder</button>
+        <p>or drag it here</p>
+        <p className="hint">JPG, HEIC, TIFF, MP4, MOV</p>
+      </div>
+      {props.message && <p className="error" role="alert">{props.message}</p>}
       {recent.length > 0 && (
         <div className="recent">
           <h3>Recent folders</h3>
           {recent.map((path) => (
-            <button key={path} title={path} onClick={() => props.onOpen(path)}>{path}</button>
+            <button key={path} aria-label={path} title={path} onClick={() => props.onOpen(path)}>
+              <Icon name="folder" />
+              <b>{nameOf(path)}</b>
+              <span>{path}</span>
+            </button>
           ))}
         </div>
       )}
@@ -805,11 +883,23 @@ function Home(props: { onPick: () => void; onOpen: (path: string) => void }) {
   );
 }
 
+function Section(props: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="section">
+      <header>
+        <h3>{props.title}</h3>
+        {props.action}
+      </header>
+      {props.children}
+    </section>
+  );
+}
+
 function Folder(props: { label: string; path: string; onPick: () => void; disabled: boolean; children?: React.ReactNode }) {
   return (
     <div className="folder">
-      <span className="label">{props.label}</span>
-      <span className="path" title={props.path}>{props.path}</span>
+      <span className="hint">{props.label}</span>
+      <span className="path" title={props.path}><bdi>{props.path}</bdi></span>
       <div className="buttons">
         {props.children}
         <button onClick={props.onPick} disabled={props.disabled}>Change</button>
@@ -826,12 +916,13 @@ function BulkKeywords(props: { disabled: boolean; onChange: (change: (text: stri
     setText("");
   };
   return (
-    <fieldset className="bulk" disabled={props.disabled}>
-      <label htmlFor="bulk">Keywords</label>
-      <input id="bulk" placeholder="boat, harbor" value={text} onChange={(e) => setText(e.target.value)} />
-      <button disabled={!words.length} onClick={() => apply((k) => addKeywords(k, words, LIMITS.keywords))}>Add to all</button>
-      <button disabled={!words.length} onClick={() => apply((k) => removeKeywords(k, words))}>Remove from all</button>
-    </fieldset>
+    <Section title="Keywords in all files">
+      <fieldset className="bulk" disabled={props.disabled}>
+        <input aria-label="Keywords" placeholder="boat, harbor" value={text} onChange={(e) => setText(e.target.value)} />
+        <button disabled={!words.length} onClick={() => apply((k) => addKeywords(k, words, LIMITS.keywords))}>Add to all</button>
+        <button disabled={!words.length} onClick={() => apply((k) => removeKeywords(k, words))}>Remove from all</button>
+      </fieldset>
+    </Section>
   );
 }
 

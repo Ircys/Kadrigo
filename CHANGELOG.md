@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0
+
+- New look: files are in a grid, and the texts and tools of the chosen one are in a panel on the right, next to the settings of the whole folder
+- Move between files with the arrow keys, or with Page Up and Page Down while typing
+- The title bar of the window is dark too
+
 ## 0.15.0
 
 - Mark which files you have uploaded to which agency, for the whole folder or for one file. History shows it too

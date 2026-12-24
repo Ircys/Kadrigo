@@ -6,7 +6,7 @@ import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefix
 import { NOWHERE, type License, type Place } from "./license";
 import { details, parseKeywords, shortClock, size } from "./text";
 
-const LABEL: Record<Status, string> = {
+export const LABEL: Record<Status, string> = {
   loading: "Loading…",
   ready: "Not described yet",
   describing: "Describing…",
@@ -18,6 +18,10 @@ const LABEL: Record<Status, string> = {
 
 type Props = {
   item: Item;
+  /** Its place on the shown list, or -1 when the list does not have it. */
+  at: number;
+  of: number;
+  onStep: (by: number) => void;
   hasKey: boolean;
   busy: boolean;
   shared: Shared;
@@ -41,7 +45,7 @@ type Props = {
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, saving, categories, hasKey, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, onUploaded, warning, onCopy }: Props) {
+export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, hasKey, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, onUploaded, warning, onCopy }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -56,18 +60,13 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
   const setPlace = (change: Partial<Place>) => onSet(item.id, { place: { ...NOWHERE, ...item.place, ...change } });
   const edit = (change: Partial<Draft>) => onEdit(item.id, { ...draft!, ...change });
 
-  if (item.out) {
-    return (
-      <article className="card out" id={`file-${item.id}`}>
-        <div className="frame">{item.thumb && <img src={item.thumb} alt="" />}</div>
-        <h3 title={item.name}>{item.name}</h3>
-        <span className="hint">Left out</span>
-        <button disabled={busy} onClick={() => onLeaveOut(item.id, false)}>Put back</button>
-      </article>
-    );
-  }
-  return (
-    <article className="card" id={`file-${item.id}`}>
+  const preview = (
+    <>
+      <div className="steps">
+        <span className="hint">{at >= 0 ? `${at + 1} of ${of}` : ""}</span>
+        <button className="quiet square" disabled={at <= 0} aria-label="Previous file" title="Previous file (Page Up)" onClick={() => onStep(-1)}><Icon name="back" /></button>
+        <button className="quiet square" disabled={at < 0 || at === of - 1} aria-label="Next file" title="Next file (Page Down)" onClick={() => onStep(1)}><Icon name="forward" /></button>
+      </div>
       <div className="frame">
         {item.thumb && (
           <button aria-label={`Enlarge ${item.name}`} onClick={() => onView(item.id)}>
@@ -75,11 +74,28 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
           </button>
         )}
       </div>
+    </>
+  );
+
+  if (item.out) {
+    return (
+      <article className="card out">
+        {preview}
+        <div className="body">
+          <h3 title={item.name}>{item.name}</h3>
+          <p className="hint">Left out. It is neither described nor saved.</p>
+          <button disabled={busy} onClick={() => onLeaveOut(item.id, false)}>Put back</button>
+        </div>
+      </article>
+    );
+  }
+  return (
+    <article className="card">
+      {preview}
       <div className="body">
         <header>
           <h3 title={item.name}>{item.name}</h3>
           <span className={`status ${problem ? "" : status}`}>{problem || LABEL[status]}</span>
-          <button className="quiet square" disabled={busy} aria-label={`Leave out ${item.name}`} title="Leave out. The file stays in its folder." onClick={() => onLeaveOut(item.id, true)}><Icon name="close" /></button>
         </header>
         <p className="hint">
           {item.kind === "photo" ? "Photo" : "Clip"} · {size(item.size)}
@@ -88,37 +104,37 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
         {copy && <p className="hint">Copy: {copy}</p>}
         {item.error && <p className="error" role="alert">{item.error}</p>}
         {item.info && (
-          <fieldset className="license" disabled={locked || busy}>
-            <select
-              aria-label="License"
-              value={editorial ? "editorial" : "commercial"}
-              onChange={(e) => onSet(item.id, { license: e.target.value as License })}
-            >
-              <option value="commercial">Commercial</option>
-              <option value="editorial">Editorial</option>
-            </select>
-            {editorial && (
-              <>
-                <input aria-label="City" placeholder={shared.place.city || "City"} value={item.place?.city ?? ""} onChange={(e) => setPlace({ city: e.target.value })} />
-                <input aria-label="Country" placeholder={shared.place.country || "Country"} value={item.place?.country ?? ""} onChange={(e) => setPlace({ country: e.target.value })} />
-                <input aria-label="Date" type="date" value={place.date} onChange={(e) => setPlace({ date: e.target.value })} />
-              </>
+          <fieldset className="tools" disabled={busy}>
+            {onCopy && (!draft || isBlank(draft)) && (
+              <button title={item.origin} onClick={() => onCopy(item.id)}><Icon name="copy" /> Copy from original</button>
             )}
-            {hasKey && <input className="about" placeholder={`Note for the AI about this ${item.kind === "photo" ? "photo" : "clip"}`} aria-label={`Note for the AI about ${item.name}`} value={item.note ?? ""} onChange={(e) => onNote(item.id, e.target.value)} />}
+            {hasKey && (
+              <button onClick={() => onDescribe(item.id)}>
+                <Icon name="again" /> {!draft || isBlank(draft) ? "Describe with AI" : "Describe again"}
+              </button>
+            )}
+            {hasKey && !editorial && <button onClick={() => onCheck(item.id)}><Icon name="search" /> Check for brands</button>}
+            {item.kind === "video" && <button onClick={() => onTrim(item.id)}><Icon name="trim" /> Trim</button>}
+            <button onClick={() => onRetouch(item.id)}><Icon name="retouch" /> Retouch</button>
+            <button aria-label={`Leave out ${item.name}`} title="The file stays in its folder" onClick={() => onLeaveOut(item.id, true)}><Icon name="leave" /> Leave out</button>
           </fieldset>
         )}
-        {warning && <p className="limit">{warning}</p>}
-        {limits.map((limit) => <p key={limit} className="limit">{limit}</p>)}
-        {brands.length > 0 && (
-          <div className="brands">
-            <p>Check before selling as commercial: {brands.join("; ")}</p>
-            <button className="link" onClick={() => onHideBrands(item.id)}>Hide</button>
-          </div>
-        )}
-        {releaseOf(item, shared) && (
-          <div className="brands">
-            <p>Shows a recognizable person. A commercial file needs a signed model release</p>
-            <button className="link" onClick={() => onHidePerson(item.id)}>Hide</button>
+        {(warning || limits.length > 0 || brands.length > 0 || releaseOf(item, shared)) && (
+          <div className="warnings">
+            {warning && <p className="limit">{warning}</p>}
+            {limits.map((limit) => <p key={limit} className="limit">{limit}</p>)}
+            {brands.length > 0 && (
+              <div className="brands">
+                <p>Check before selling as commercial: {brands.join("; ")}</p>
+                <button className="link" onClick={() => onHideBrands(item.id)}>Hide</button>
+              </div>
+            )}
+            {releaseOf(item, shared) && (
+              <div className="brands">
+                <p>Shows a recognizable person. A commercial file needs a signed model release</p>
+                <button className="link" onClick={() => onHidePerson(item.id)}>Hide</button>
+              </div>
+            )}
           </div>
         )}
         {!editorial && item.check && !brands.length && <p className="hint">No brands found</p>}
@@ -148,6 +164,26 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
             />
           </fieldset>
         )}
+        {item.info && (
+          <fieldset className="license" disabled={locked || busy}>
+            <select
+              aria-label="License"
+              value={editorial ? "editorial" : "commercial"}
+              onChange={(e) => onSet(item.id, { license: e.target.value as License })}
+            >
+              <option value="commercial">Commercial</option>
+              <option value="editorial">Editorial</option>
+            </select>
+            {editorial && (
+              <>
+                <input aria-label="City" placeholder={shared.place.city || "City"} value={item.place?.city ?? ""} onChange={(e) => setPlace({ city: e.target.value })} />
+                <input aria-label="Country" placeholder={shared.place.country || "Country"} value={item.place?.country ?? ""} onChange={(e) => setPlace({ country: e.target.value })} />
+                <input aria-label="Date" type="date" value={place.date} onChange={(e) => setPlace({ date: e.target.value })} />
+              </>
+            )}
+            {hasKey && <input className="about" placeholder={`Note for the AI about this ${item.kind === "photo" ? "photo" : "clip"}`} aria-label={`Note for the AI about ${item.name}`} value={item.note ?? ""} onChange={(e) => onNote(item.id, e.target.value)} />}
+          </fieldset>
+        )}
         {(status === "saved" || !!item.uploaded?.length) && shared.agencies.length > 0 && (
           <fieldset className="uploaded" disabled={busy}>
             <legend>Uploaded to</legend>
@@ -157,21 +193,6 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
               </label>
             ))}
           </fieldset>
-        )}
-        {!busy && item.info && (
-          <div className="tools">
-            {onCopy && (!draft || isBlank(draft)) && (
-              <button title={item.origin} onClick={() => onCopy(item.id)}><Icon name="copy" /> Copy from original</button>
-            )}
-            {hasKey && (
-              <button onClick={() => onDescribe(item.id)}>
-                <Icon name="again" /> {!draft || isBlank(draft) ? "Describe with AI" : "Describe again"}
-              </button>
-            )}
-            {hasKey && !editorial && <button onClick={() => onCheck(item.id)}><Icon name="search" /> Check for brands</button>}
-            {item.kind === "video" && <button onClick={() => onTrim(item.id)}><Icon name="trim" /> Trim</button>}
-            <button onClick={() => onRetouch(item.id)}><Icon name="retouch" /> Retouch</button>
-          </div>
         )}
       </div>
     </article>
