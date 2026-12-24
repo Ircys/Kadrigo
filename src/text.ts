@@ -12,6 +12,9 @@ export function dollars(value: number) {
   return `$${value.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** `about $0.12`, for prices known only roughly. */
+export const roughly = (value: number) => (value < 0.01 ? "less than $0.01" : `about ${dollars(value)}`);
+
 /** 38.04 becomes 0:38.0. */
 export function clock(seconds: number) {
   const tenths = Math.round(seconds * 10);
@@ -39,10 +42,14 @@ const COST: Record<Quality, Record<Kind, number>> = {
 export const estimate = (kinds: Kind[], quality: Quality) =>
   kinds.reduce((sum, kind) => sum + COST[quality][kind], 0);
 
+/** How many pictures the AI gets in a closer look for brands. */
+export const checkPictures = (info: Info, kind: Kind) =>
+  kind === "photo" ? 4 : Math.min(20, Math.max(2, Math.ceil(info.duration / 2) + 1));
+
 /** Dollars for a closer look for brands, from the same picture sizes as `details` in crates/core/src/preview.rs. */
 export function checkPrice(info: Info, kind: Kind, quality: Quality) {
   const [input, output] = quality === "fast" ? [0.1, 0.5] : [2, 10];
-  const count = kind === "photo" ? 4 : Math.min(20, Math.max(2, Math.ceil(info.duration / 2) + 1));
+  const count = checkPictures(info, kind);
   const part = kind === "photo" ? 0.55 : 1;
   const scale = Math.min(1, 1920 / (Math.max(info.width, info.height) * part));
   const patches = (side: number) => Math.ceil((side * part * scale) / 28);

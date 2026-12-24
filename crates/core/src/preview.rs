@@ -144,13 +144,24 @@ fn frame(tools: &Tools, path: &Path, at: f64, side: u32, work: &Path) -> Result<
     render(ffmpeg, "", side, work)
 }
 
-/// The frame shown at the given second, for choosing where to cut.
-pub fn still(tools: &Tools, file: &MediaFile, at: f64, work: &Path) -> Result<Vec<u8>, String> {
-    fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
-    let jpeg = frame(tools, &file.path, at, FRAME_SIDE, work);
-    let _ = fs::remove_dir_all(work);
-    jpeg
+/// A small copy of a clip for the trim window: every format plays there, and with many
+/// key frames it jumps to any moment at once. The frames keep their times.
+pub fn playable(tools: &Tools, file: &MediaFile, copy: &Path) -> Result<(), String> {
+    let partial = copy.with_extension("part.mp4");
+    let mut ffmpeg = command(&tools.ffmpeg);
+    ffmpeg.args(["-v", "error", "-nostdin", "-y", "-skip_loop_filter", "all", "-i"]).arg(&file.path);
+    ffmpeg
+        .args(["-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-c:a", "aac", "-ac", "2", "-b:a", "96k"])
+        .args(["-fps_mode", "passthrough", "-enc_time_base", "demux", "-vf"])
+        .arg(format!("{}:flags=fast_bilinear,format=yuv420p", fit(PLAYABLE_SIDE)))
+        .args(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-g", "10", "-movflags", "+faststart"])
+        .arg(&partial);
+    run(&mut ffmpeg, None, "FFmpeg")
+        .map_err(|_| unreadable())
+        .and_then(|_| fs::rename(&partial, copy).map_err(|e| format!("Working folder: {e}")))
 }
+
+const PLAYABLE_SIDE: u32 = 960;
 
 /// Longer side of the pictures in which the AI looks for brands.
 const DETAIL_SIDE: u32 = 1920;

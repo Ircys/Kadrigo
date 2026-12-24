@@ -182,9 +182,48 @@ fn trimmed_clip_keeps_the_same_picture() {
 
     let second = trim::cut(&tools(), &s.file, source, cuts.starts[0], end).unwrap();
     assert!(second.ends_with("długi klip z wakacji-cut2.mp4"));
-    assert!(trim::cut(&tools(), &s.file, source, 0.5, end).is_err(), "not a key frame");
+    assert!(trim::cut(&tools(), &s.file, source, 9.0, 9.5).is_err(), "after the end");
     assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
     assert_eq!(fs::read_dir(source.join("Trimmed")).unwrap().count(), 2, "a temporary file is left");
+}
+
+#[test]
+fn exact_cut_starts_at_any_frame() {
+    for codec in ["libx264", "libx265"] {
+        let s = Setup::new(
+            "a.mp4",
+            &[
+                "testsrc2=s=640x480:r=25:d=4", "-f", "lavfi", "-i", "sine=d=4", "-pix_fmt", "yuv420p10le", "-c:v", codec, "-g",
+                "50", "-colorspace", "bt709", "-color_trc", "bt709", "-color_primaries", "bt709",
+            ],
+            &[],
+        );
+        let source = s.file.path.parent().unwrap();
+        let frames = trim::cuts(&tools(), &s.file.path).unwrap().frames;
+        assert_eq!((frames.len(), frames[33]), (101, 1.32));
+        let made = source.join(trim::cut(&tools(), &s.file, source, frames[33], frames[83]).unwrap());
+        let again = trim::cuts(&tools(), &made).unwrap().frames;
+        assert!(again.len() == 51 && again[0].abs() < 0.002 && (again[50] - 2.0).abs() < 0.002, "{again:?}");
+
+        // The new clip holds exactly frames 33 to 82, with the same colors.
+        let compare = "[0:v]select='between(n,33,82)',setpts=N[a];[1:v]setpts=N[b];[a][b]psnr";
+        let mut ffmpeg = Command::new("ffmpeg");
+        ffmpeg.arg("-i").arg(&s.file.path).arg("-i").arg(&made).args(["-lavfi", compare, "-f", "null", "-"]);
+        let text = String::from_utf8_lossy(&ffmpeg.output().unwrap().stderr).into_owned();
+        let least: f64 = text.split("min:").nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
+        assert!(least > 40.0, "{codec} {least}");
+        assert_eq!(text.matches("yuv420p10le(tv, bt709").count(), 3, "{text}");
+        assert_eq!(text.matches("Audio: aac").count(), 2);
+    }
+}
+
+#[test]
+fn playable_copy_keeps_the_times() {
+    let s = Setup::new("a.mp4", &["testsrc2=s=1080x1920:r=30:d=2", "-pix_fmt", "yuv420p"], &[]);
+    let copy = s.dir.path().join("copy.mp4");
+    preview::playable(&tools(), &s.file, &copy).unwrap();
+    assert_eq!(trim::cuts(&tools(), &copy).unwrap().frames, trim::cuts(&tools(), &s.file.path).unwrap().frames);
+    assert_eq!(fs::read_dir(s.dir.path()).unwrap().filter(|f| f.as_ref().unwrap().path().is_file()).count(), 1);
 }
 
 #[test]

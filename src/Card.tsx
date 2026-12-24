@@ -1,8 +1,9 @@
 import { memo } from "react";
-import type { Categories, Quality } from "./api";
+import type { Categories } from "./api";
+import { Icon } from "./Icons";
 import { brandsOf, isBlank, licenseOf, LIMITS, placeOf, prefixOf, problemOf, type Draft, type Item, type Shared, type Status } from "./item";
 import { NOWHERE, type License, type Place } from "./license";
-import { checkPrice, details, dollars, parseKeywords, shortClock, size } from "./text";
+import { details, parseKeywords, shortClock, size } from "./text";
 
 const LABEL: Record<Status, string> = {
   loading: "Loading…",
@@ -20,7 +21,6 @@ type Props = {
   busy: boolean;
   shared: Shared;
   short: boolean;
-  quality: Quality;
   categories: Categories;
   onEdit: (id: number, draft: Draft) => void;
   onSet: (id: number, change: Pick<Item, "license" | "place">) => void;
@@ -31,7 +31,7 @@ type Props = {
   onCheck: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, short, quality, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim, onCheck }: Props) {
+export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim, onCheck }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -111,18 +111,14 @@ export const Card = memo(function Card({ item, shared, short, quality, categorie
           </fieldset>
         )}
         {!busy && item.info && (
-          <div className="links">
+          <div className="tools">
             {hasKey && draft && (
-              <button className="link" onClick={() => onDescribe(item.id)}>
-                {isBlank(draft) ? "Describe with AI" : "Describe again with AI"}
+              <button onClick={() => onDescribe(item.id)}>
+                <Icon name="again" /> {isBlank(draft) ? "Describe with AI" : "Describe again"}
               </button>
             )}
-            {hasKey && !editorial && (
-              <button className="link" title="A closer look for small logos and texts" onClick={() => onCheck(item.id)}>
-                Check for brands ({dollars(checkPrice(item.info, item.kind, quality))})
-              </button>
-            )}
-            {item.kind === "video" && <button className="link" onClick={() => onTrim(item.id)}>Trim</button>}
+            {hasKey && !editorial && <button onClick={() => onCheck(item.id)}><Icon name="search" /> Check for brands</button>}
+            {item.kind === "video" && <button onClick={() => onTrim(item.id)}><Icon name="trim" /> Trim</button>}
           </div>
         )}
       </div>

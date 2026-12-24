@@ -169,7 +169,7 @@ async fn frames(app: tauri::AppHandle, id: u64) -> Result<Vec<Shot>, String> {
     .await
 }
 
-/// Where a clip can be cut.
+/// The frames of a clip and the places to cut it.
 #[tauri::command]
 async fn cuts(app: tauri::AppHandle, id: u64) -> Result<Cuts, String> {
     blocking(move || {
@@ -179,12 +179,16 @@ async fn cuts(app: tauri::AppHandle, id: u64) -> Result<Cuts, String> {
     .await
 }
 
+/// A small copy of the clip that plays in the trim window.
 #[tauri::command]
-async fn still(app: tauri::AppHandle, id: u64, at: f64) -> Result<String, String> {
+async fn playable(app: tauri::AppHandle, id: u64) -> Result<tauri::ipc::Response, String> {
     blocking(move || {
         let state = app.state::<App>();
-        let work = state.cache.join(format!("still-{}", state.next_id.fetch_add(1, Ordering::Relaxed)));
-        Ok(jpeg_url(&preview::still(&state.tools, &state.file(id)?, at, &work)?))
+        let copy = state.cache.join(format!("playable-{id}.mp4"));
+        if !copy.exists() {
+            preview::playable(&state.tools, &state.file(id)?, &copy)?;
+        }
+        std::fs::read(&copy).map(tauri::ipc::Response::new).map_err(|e| format!("Working folder: {e}"))
     })
     .await
 }
@@ -375,7 +379,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, make_preview, frames, cuts, still, trim_clip, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
+            scan_folder, make_preview, frames, cuts, playable, trim_clip, describe, check_brands, prepare_save, save_file, remember, write_csv, history, delete_past,
             copy_text, categories, has_key, save_key, delete_key, open_console, open_folder
         ])
         .run(tauri::generate_context!())

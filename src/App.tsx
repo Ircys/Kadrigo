@@ -2,14 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { version } from "../package.json";
 import { api, pool, type AiError, type Categories, type Quality } from "./api";
 import { Card } from "./Card";
+import { CheckDialog } from "./CheckDialog";
 import { Guide } from "./Guide";
 import { History } from "./History";
 import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, restore, toDraft, toEntry, type Draft, type Item } from "./item";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
 import { forgetFolder, recentFolders, rememberFolder } from "./recent";
-import { addKeywords, dollars, estimate, files, parseKeywords, removeKeywords } from "./text";
-import { TrimDialog } from "./TrimDialog";
+import { addKeywords, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
+import { TrimEditor } from "./TrimEditor";
 import { Viewer } from "./Viewer";
 
 type Work = { label: string; done: number; total: number };
@@ -37,6 +38,7 @@ export function App() {
   const [guideOpen, setGuideOpen] = useState(!stored("guide"));
   const [inHistory, setInHistory] = useState(false);
   const [viewed, setViewed] = useState<number | null>(null);
+  const [checking, setChecking] = useState<number | null>(null);
   const [trimming, setTrimming] = useState<{ id: number; part?: [number, number] } | null>(null);
   const [againOpen, setAgainOpen] = useState(false);
   const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
@@ -330,9 +332,6 @@ export function App() {
   const describeOne = useRef(describe);
   describeOne.current = describe;
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
-  const checkOneNow = useRef(checkBrands);
-  checkOneNow.current = checkBrands;
-  const checkOne = useCallback((id: number) => void checkOneNow.current(id), []);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
   // Empty fields opened for typing can still go to the AI.
@@ -340,6 +339,7 @@ export function App() {
   const untouched = waiting.filter((i) => !i.draft);
   const unsaved = items.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
   const failed = items.find((i) => i.status === "error");
+  const toCheck = items.find((i) => i.id === checking);
   const toTrim = items.find((i) => i.id === trimming?.id);
   const inView = items.find((i) => i.id === viewed);
   const show = message?.error ? failed?.id : message?.show;
@@ -428,7 +428,7 @@ export function App() {
 
         <section className="list">
           {items.map((item) => (
-            <Card key={item.id} item={item} shared={shared} short={short} quality={quality} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onTrim={openTrim} onCheck={checkOne} />
+            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onTrim={openTrim} onCheck={setChecking} />
           ))}
         </section>
       </main>
@@ -456,7 +456,7 @@ export function App() {
             ) : (
               <span>
                 {files(items.length)}
-                {waiting.length > 0 && hasKey && `, about ${dollars(estimate(waiting.map((i) => i.kind), quality))} with AI`}
+                {waiting.length > 0 && hasKey && `, ${roughly(estimate(waiting.map((i) => i.kind), quality))} with AI`}
               </span>
             )}
             {cost > 0 && <span className="hint">AI: {dollars(cost)}</span>}
@@ -489,7 +489,18 @@ export function App() {
 
       {keyOpen && <KeyDialog hasKey={hasKey} onChange={setHasKey} onClose={() => setKeyOpen(false)} />}
       {guideOpen && <Guide onClose={closeGuide} />}
-      {toTrim && <TrimDialog item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end) => trim(toTrim, start, end)} />}
+      {toCheck && (
+        <CheckDialog
+          name={toCheck.name}
+          clip={toCheck.kind === "video"}
+          pictures={checkPictures(toCheck.info!, toCheck.kind)}
+          price={roughly(checkPrice(toCheck.info!, toCheck.kind, quality))}
+          onClose={() => setChecking(null)}
+          onTrim={() => openTrim(toCheck.id, toCheck.check?.clean ?? undefined)}
+          onCheck={() => checkBrands(toCheck.id)}
+        />
+      )}
+      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end) => trim(toTrim, start, end)} />}
       {inView && <Viewer item={inView} onClose={() => setViewed(null)} />}
       {againOpen && (
         <AgainDialog

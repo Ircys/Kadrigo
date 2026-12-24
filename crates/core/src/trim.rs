@@ -1,7 +1,8 @@
-//! Cuts a part out of a clip without compressing the picture again.
+//! Cuts a part out of a clip.
 //!
-//! A compressed clip can only start at a key frame, so the start moves in steps, usually
-//! of one to three seconds. In return, the picture stays exactly as the camera saved it.
+//! A compressed clip can only start at a key frame, and they come every one to three seconds.
+//! Between those places the picture stays exactly as the camera saved it. Everywhere else
+//! the part is compressed again, with a quality high enough not to see the difference.
 
 use crate::scan::{MediaFile, short_name};
 use crate::tools::{Tools, command, run};
@@ -12,9 +13,12 @@ use std::path::{Path, PathBuf};
 /// Trimmed clips land here, inside the folder with originals.
 pub const FOLDER: &str = "Trimmed";
 
-/// Where the clip can be cut, in seconds.
+/// Times in a clip, in seconds.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Cuts {
+    /// When each frame appears, and at the end of the list when the last one disappears.
+    pub frames: Vec<f64>,
+    /// Places to cut without compressing again.
     pub starts: Vec<f64>,
     pub ends: Vec<f64>,
 }
@@ -39,6 +43,7 @@ pub fn cuts(tools: &Tools, path: &Path) -> Result<Cuts, String> {
     let packets = read(tools, path)?;
     let seconds = |time: i64| time as f64 * packets.unit;
     Ok(Cuts {
+        frames: packets.frames().into_iter().map(seconds).collect(),
         starts: packets.starts().into_iter().map(|i| seconds(packets.list[i].shown)).collect(),
         ends: packets.ends().into_iter().map(|(_, end)| seconds(end)).collect(),
     })
@@ -48,10 +53,14 @@ pub fn cuts(tools: &Tools, path: &Path) -> Result<Cuts, String> {
 pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, start: f64, end: f64) -> Result<PathBuf, String> {
     let packets = read(tools, &file.path)?;
     let near = |time: i64, wanted: f64| (time as f64 * packets.unit - wanted).abs() < 0.001;
-    let bad = || "The clip cannot be cut here. Pick another start or end.".to_string();
-    let first = packets.starts().into_iter().find(|&i| near(packets.list[i].shown, start)).ok_or_else(bad)?;
-    let (count, _) = packets.ends().into_iter().find(|&(_, time)| near(time, end)).ok_or_else(bad)?;
-    let part = packets.list.get(first..count).filter(|part| !part.is_empty()).ok_or_else(bad)?;
+    let first = packets.starts().into_iter().find(|&i| near(packets.list[i].shown, start));
+    let last = packets.ends().into_iter().find(|&(_, time)| near(time, end));
+    let same = first.zip(last).and_then(|(first, (count, _))| packets.list.get(first..count));
+    let inside = |p: &&Packet| (start - 0.001..end - 0.001).contains(&(p.shown as f64 * packets.unit));
+    let count = same.map_or_else(|| packets.list.iter().filter(inside).count(), <[Packet]>::len);
+    if count == 0 {
+        return Err("The clip cannot be cut here. Pick another start or end.".into());
+    }
 
     let folder = source.join(FOLDER);
     fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Trimmed folder: {e}"))?;
@@ -63,15 +72,23 @@ pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, start: f64, end: f64)
     let partial = folder.join(format!(".saving-{name}"));
 
     let mut ffmpeg = command(&tools.ffmpeg);
-    // A microsecond more, because rounding down would jump to the key frame before.
-    ffmpeg.args(["-v", "error", "-nostdin", "-y", "-ss", &format!("{:.6}", start + 0.000_001), "-i"]).arg(&file.path);
-    ffmpeg
-        .args(["-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-map_metadata", "0", "-movflags", "+faststart"])
-        .args(["-frames:v", &part.len().to_string(), "-t", &format!("{:.6}", end - start)])
-        .arg(&partial);
+    // Just after a key frame, because rounding down would jump to the one before.
+    // Just before any other frame, because an earlier time would be dropped with it.
+    let from = if same.is_some() { start + 0.000_001 } else { (start - 0.0005).max(0.0) };
+    ffmpeg.args(["-v", "error", "-nostdin", "-y", "-ss", &format!("{from:.6}"), "-i"]).arg(&file.path);
+    ffmpeg.args(["-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-map_metadata", "0", "-movflags", "+faststart"]);
+    if same.is_none() {
+        ffmpeg.args(["-copypriorss", "0", "-fps_mode", "passthrough", "-enc_time_base", "demux"]);
+        ffmpeg.args(encoder(tools, &file.path)?);
+    }
+    ffmpeg.args(["-frames:v", &count.to_string(), "-t", &format!("{:.6}", end - start)]).arg(&partial);
     let result = run(&mut ffmpeg, None, "FFmpeg").and_then(|_| {
         let saved = read(tools, &partial)?.list;
-        if !saved.iter().map(|p| &p.data).eq(part.iter().map(|p| &p.data)) {
+        let good = match same {
+            Some(part) => saved.iter().map(|p| &p.data).eq(part.iter().map(|p| &p.data)),
+            None => saved.len() == count,
+        };
+        if !good {
             return Err("The check after trimming failed: the picture differs from the original.".into());
         }
         fs::rename(&partial, folder.join(&name)).map_err(|e| format!("Could not save the trimmed clip: {e}"))
@@ -80,6 +97,17 @@ pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, start: f64, end: f64)
         let _ = fs::remove_file(&partial);
     }
     result.map(|()| Path::new(FOLDER).join(name))
+}
+
+/// The same kind of compression as in the original, so that agencies and editors treat both alike.
+fn encoder(tools: &Tools, path: &Path) -> Result<&'static [&'static str], String> {
+    let codec = tools.exiftool(&["-s3".into(), "-CompressorID".into(), path.to_string_lossy().into_owned()])?;
+    Ok(match codec.trim() {
+        "hvc1" | "hev1" | "dvh1" | "dvhe" => {
+            &["-c:v", "libx265", "-preset", "veryfast", "-crf", "12", "-tag:v", "hvc1", "-x265-params", "log-level=error"]
+        }
+        _ => &["-c:v", "libx264", "-preset", "fast", "-crf", "13"],
+    })
 }
 
 fn read(tools: &Tools, path: &Path) -> Result<Packets, String> {
@@ -109,6 +137,14 @@ fn parse(text: &str) -> Option<Packets> {
 }
 
 impl Packets {
+    fn frames(&self) -> Vec<i64> {
+        let mut times: Vec<i64> = self.list.iter().map(|p| p.shown).collect();
+        times.extend(self.list.iter().map(|p| p.shown + p.lasts).max());
+        times.sort_unstable();
+        times.dedup();
+        times
+    }
+
     /// The earliest time shown from each packet on.
     fn earliest_after(&self) -> Vec<i64> {
         let mut earliest = vec![i64::MAX; self.list.len() + 1];
@@ -149,6 +185,7 @@ mod tests {
         let text = "#tb 0: 1/10\n0, -1, 0, 1, 9, 0xa\n0, 0, 2, 1, 5, 0xb, F=0x0\n0, 1, 1, 1, 3, 0xc, F=0x0\n\
                     0, 2, 3, 1, 9, 0xd\n0, 3, 5, 1, 9, 0xe\n0, 4, 4, 1, 3, 0xf, F=0x0\n";
         let packets = parse(text).unwrap();
+        assert_eq!(packets.frames(), [0, 1, 2, 3, 4, 5, 6]);
         assert_eq!(packets.starts(), [0, 3]);
         assert_eq!(packets.ends(), [(1, 1), (3, 3), (4, 4), (6, 6)]);
     }
