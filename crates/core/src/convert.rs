@@ -20,7 +20,7 @@ pub struct Fix {
     /// No agency takes the original format, so there is no choice.
     pub must: bool,
     /// Frames per second, when the clip is only a little off.
-    #[serde(skip)]
+    #[serde(default)]
     rate: Option<(u32, u32)>,
 }
 
