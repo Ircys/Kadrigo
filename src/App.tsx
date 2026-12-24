@@ -70,7 +70,7 @@ export function App() {
     }
   }, [shared]);
   useEffect(() => {
-    pending.current = items.filter((i) => i.info && ((i.draft && !isBlank(i.draft)) || i.check !== undefined) && i.status !== "saving");
+    pending.current = items.filter((i) => i.info && ((i.draft && !isBlank(i.draft)) || i.check !== undefined || i.origin) && i.status !== "saving");
     const timer = setTimeout(flush, EDIT_PAUSE);
     return () => clearTimeout(timer);
   }, [items, flush]);
@@ -218,7 +218,7 @@ export function App() {
     await run("Trimming", [item.id], 1, async (id) => {
       try {
         const { past: _, ...part } = await api.trim(id, start, end, output);
-        added = { ...part, status: "loading", license: item.license, place: item.place };
+        added = { ...part, status: "loading", license: item.license, place: item.place, origin: item.name };
         setItems((all) => all.flatMap((i) => (i.id === id ? [i, added!] : [i])));
         update(part.id, { ...(await api.preview(part.id)), status: "ready" });
       } catch (e) {
@@ -331,6 +331,13 @@ export function App() {
   }
   const describeOne = useRef(describe);
   describeOne.current = describe;
+  const copyTexts = useCallback((id: number) => {
+    setItems((all) => {
+      const from = all.find((i) => i.name === all.find((item) => item.id === id)?.origin)?.draft;
+      return from ? all.map((i) => (i.id === id ? { ...i, draft: { ...from }, status: "described" } : i)) : all;
+    });
+    setMessage({ text: "Copied. Check that the text still fits this part.", show: id });
+  }, []);
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
@@ -343,6 +350,7 @@ export function App() {
   const toTrim = items.find((i) => i.id === trimming?.id);
   const inView = items.find((i) => i.id === viewed);
   const show = message?.error ? failed?.id : message?.show;
+  const described = new Set(items.filter((i) => i.draft && !isBlank(i.draft)).map((i) => i.name));
   const texts = items.filter((i) => i.info && i.draft && !isBlank(i.draft));
   const saved = items.some((i) => i.status === "saved");
   const ids = (list: Item[]) => list.map((i) => i.id);
@@ -428,7 +436,7 @@ export function App() {
 
         <section className="list">
           {items.map((item) => (
-            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onTrim={openTrim} onCheck={setChecking} />
+            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onCheck={setChecking} />
           ))}
         </section>
       </main>

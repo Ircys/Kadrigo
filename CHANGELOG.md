@@ -1,7 +1,10 @@
 # Changelog
 
-## 0.4.2
+## Unreleased
 
+- Copy from original: a trimmed clip can take over the title, description, keywords and categories of the clip it was cut out of
+- A note on the card when a file does not meet the technical requirements of Adobe Stock or Shutterstock, such as size, length, frame rate or color profile
+- Describe with AI on every card, not only on those with texts
 - Fixed: the suggested clean part could still contain a brand that was only hard to read there
 - Seasons no longer appear among the keywords when nothing else mentions them
 

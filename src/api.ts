@@ -5,13 +5,13 @@ import type { License } from "./license";
 export type Kind = "photo" | "video";
 export type Quality = "fast" | "precise";
 export type Meta = { title: string; description: string; keywords: string[] };
-export type Info = { width: number; height: number; duration: number; fps: number; date: string | null };
+export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; profile: string };
 /** `adobe` is a category number, counted from 1. `shutterstock` holds up to two names. */
 export type Picked = { adobe: number | null; shutterstock: string[] };
 /** The outcome of a closer look for brands. `clean` is the longest part of a clip without them, in seconds. */
 export type Check = { clean: [number, number] | null };
-/** `brands` lists logos and texts that the AI noticed. */
-export type Entry = Meta & Picked & { brands: string[]; check: Check | null; dateline: string; license: License; city: string; country: string; date: string };
+/** `brands` lists logos and texts that the AI noticed. `origin` is the name of the clip this one was cut out of. */
+export type Entry = Meta & Picked & { brands: string[]; check: Check | null; origin: string; dateline: string; license: License; city: string; country: string; date: string };
 export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null };
 export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; past?: PastEntry | null };
 /** Seconds where a clip can start and end. */

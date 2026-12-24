@@ -20,6 +20,10 @@ pub struct Info {
     pub fps: f64,
     /// The day it was taken, YYYY-MM-DD, if the file knows it.
     pub date: Option<String>,
+    /// Four letters naming the compression of a clip, such as `avc1` or `hvc1`.
+    pub codec: String,
+    /// Color profile of a photo, empty when there is none.
+    pub profile: String,
 }
 
 #[derive(Clone, Debug)]
@@ -55,19 +59,22 @@ pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, Str
 }
 
 fn read_info(tools: &Tools, path: &Path) -> Result<(Info, u64), String> {
-    let args = ["-j", "-n", "-ImageWidth", "-ImageHeight", "-Duration", "-VideoFrameRate", "-Orientation"];
+    let args = ["-j", "-n", "-ImageWidth", "-ImageHeight", "-Duration", "-VideoFrameRate", "-Orientation", "-CompressorID", "-ICC_Profile:ProfileDescription"];
     let mut args: Vec<String> = args.map(String::from).to_vec();
     args.extend(DATES.map(|tag| format!("-{tag}")));
     args.push(path.to_string_lossy().into_owned());
     let json = tools.exiftool(&args).map_err(|_| unreadable())?;
     let parsed: serde_json::Value = serde_json::from_str(&json).map_err(|_| unreadable())?;
     let tag = |name: &str| parsed[0][name].as_f64().unwrap_or(0.0);
+    let text = |name: &str| parsed[0][name].as_str().unwrap_or_default().trim().to_string();
     let info = Info {
         width: tag("ImageWidth") as u64,
         height: tag("ImageHeight") as u64,
         duration: tag("Duration"),
         fps: tag("VideoFrameRate"),
         date: DATES.iter().find_map(|name| day(parsed[0][*name].as_str()?)),
+        codec: text("CompressorID"),
+        profile: text("ProfileDescription"),
     };
     Ok((info, tag("Orientation") as u64))
 }

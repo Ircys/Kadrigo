@@ -20,6 +20,8 @@ export type Item = Omit<ScanItem, "past"> & {
   brands?: string[];
   /** Set after a closer look for brands. */
   check?: Check | null;
+  /** Name of the file this one was made from. */
+  origin?: string;
 };
 export type Shared = { license: License; place: Place };
 
@@ -42,16 +44,17 @@ export function toEntry(item: Item, shared: Shared): Entry {
   const draft = item.draft ?? BLANK;
   const license = licenseOf(item, shared);
   const place = license === "editorial" ? placeOf(item, shared) : NOWHERE;
-  return { ...draft, keywords: parseKeywords(draft.keywords), license, brands: item.brands ?? [], check: item.check ?? null, dateline: prefixOf(item, shared), ...place };
+  return { ...draft, keywords: parseKeywords(draft.keywords), license, brands: item.brands ?? [], check: item.check ?? null, origin: item.origin ?? "", dateline: prefixOf(item, shared), ...place };
 }
 
 /** Puts the texts from an earlier session back. */
-export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place" | "brands" | "check"> {
+export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "place" | "brands" | "check" | "origin"> {
   const draft = toDraft(past);
   return {
     draft: isBlank(draft) ? undefined : draft,
     brands: past.brands,
     check: past.check,
+    origin: past.origin,
     license: past.license,
     place: { city: past.city, country: past.country, date: past.date },
   };
