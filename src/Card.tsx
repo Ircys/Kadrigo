@@ -31,11 +31,14 @@ type Props = {
   onTrim: (id: number, part?: [number, number]) => void;
   onRetouch: (id: number) => void;
   onCheck: (id: number) => void;
+  onLeaveOut: (id: number, out: boolean) => void;
+  /** About other files on the list that agencies could take for the same one. */
+  warning: string;
   /** Only when the file was made from another one that has texts. */
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim, onRetouch, onCheck, onCopy }: Props) {
+export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, warning, onCopy }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -48,6 +51,16 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
   const setPlace = (change: Partial<Place>) => onSet(item.id, { place: { ...NOWHERE, ...item.place, ...change } });
   const edit = (change: Partial<Draft>) => onEdit(item.id, { ...draft!, ...change });
 
+  if (item.out) {
+    return (
+      <article className="card out" id={`file-${item.id}`}>
+        <div className="frame">{item.thumb && <img src={item.thumb} alt="" />}</div>
+        <h3 title={item.name}>{item.name}</h3>
+        <span className="hint">Left out</span>
+        <button disabled={busy} onClick={() => onLeaveOut(item.id, false)}>Put back</button>
+      </article>
+    );
+  }
   return (
     <article className="card" id={`file-${item.id}`}>
       <div className="frame">
@@ -61,6 +74,7 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
         <header>
           <h3 title={item.name}>{item.name}</h3>
           <span className={`status ${problem ? "" : status}`}>{problem || LABEL[status]}</span>
+          <button className="quiet square" disabled={busy} aria-label={`Leave out ${item.name}`} title="Leave out. The file stays in its folder." onClick={() => onLeaveOut(item.id, true)}><Icon name="close" /></button>
         </header>
         <p className="hint">
           {item.kind === "photo" ? "Photo" : "Clip"} · {size(item.size)}
@@ -87,6 +101,7 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
             )}
           </fieldset>
         )}
+        {warning && <p className="limit">{warning}</p>}
         {limits.map((limit) => <p key={limit} className="limit">{limit}</p>)}
         {brands.length > 0 && (
           <div className="brands">

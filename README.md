@@ -24,7 +24,8 @@ click **Save**. Copies land in a new folder next to the original one, along with
 Shutterstock. The originals stay as they were.
 
 The app also tells you when a file does not meet the technical rules of Adobe Stock or Shutterstock, for example when a
-photo is under 4 MP or a clip is longer than 60 seconds.
+photo is under 4 MP or a clip is longer than 60 seconds. It warns you about shots that look almost the same too, since
+agencies often refuse those. The cross on a card leaves a file out.
 
 Shooting editorial? Set the city, country and date once and they go in front of every description, for example
 `KRAKOW, POLAND – DECEMBER 23, 2026:`.

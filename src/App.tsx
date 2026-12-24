@@ -6,11 +6,12 @@ import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
 import { Guide } from "./Guide";
 import { History } from "./History";
-import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, restore, toDraft, toEntry, type Draft, type Item } from "./item";
+import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, repeats, restore, toDraft, toEntry, type Draft, type Item } from "./item";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
-import { forgetFolder, recentFolders, rememberFolder } from "./recent";
+import { forgetFolder, leftOut, recentFolders, rememberFolder, rememberLeftOut } from "./recent";
 import { RetouchEditor } from "./RetouchEditor";
+import { alike, lookOf } from "./similar";
 import { addKeywords, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
 import { TrimEditor } from "./TrimEditor";
 import { Viewer } from "./Viewer";
@@ -33,6 +34,8 @@ export function App() {
   const [place, setPlace] = useState<Place>(NOWHERE);
   const shared = useMemo(() => ({ license, place }), [license, place]);
   const [items, setItems] = useState<Item[]>([]);
+  const itemsNow = useRef(items);
+  itemsNow.current = items;
   const [work, setWork] = useState<Work | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number } | null>(null);
   const [cost, setCost] = useState(0);
@@ -43,6 +46,9 @@ export function App() {
   const [checking, setChecking] = useState<number | null>(null);
   const [retouching, setRetouching] = useState<number | null>(null);
   const [trimming, setTrimming] = useState<{ id: number; part?: [number, number] } | null>(null);
+  /** For each file, the others that look almost the same. */
+  const [alikes, setAlikes] = useState<Record<number, number[]>>({});
+  const looks = useRef(new Map<number, Float32Array>());
   const [againOpen, setAgainOpen] = useState(false);
   const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
   const stop = useRef(false);
@@ -57,6 +63,14 @@ export function App() {
   const update = useCallback((id: number, change: Partial<Item>) => {
     setItems((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)));
   }, []);
+
+  async function compare(id: number, thumb: string) {
+    const look = await lookOf(thumb).catch(() => null);
+    if (!look) return;
+    const same = [...looks.current].filter(([, other]) => alike(look, other)).map(([other]) => other);
+    looks.current.set(id, look);
+    if (same.length) setAlikes((all) => ({ ...all, ...Object.fromEntries(same.map((other) => [other, [...(all[other] ?? []), id]])), [id]: same }));
+  }
 
   /** Every change of text goes to the history shortly after typing stops, so nothing is lost on the way out. */
   const known = useRef(new Map<number, string>());
@@ -98,6 +112,8 @@ export function App() {
   async function load(from: string, to: string) {
     flush();
     known.current.clear();
+    looks.current.clear();
+    setAlikes({});
     setItems([]);
     setMessage(null);
     setWork({ label: "Looking for files", done: 0, total: 0 });
@@ -105,7 +121,8 @@ export function App() {
       const found = await api.scan(from, to);
       rememberFolder(from);
       const past = new Map(found.map((item) => [item.id, item.past]));
-      setItems(found.map((item) => ({ ...item, status: "loading" })));
+      const out = leftOut(from);
+      setItems(found.map((item) => ({ ...item, status: "loading", out: out.includes(item.name) })));
       if (found.length === 0) {
         setWork(null);
         setMessage({ text: "No JPG, TIFF, MP4 or MOV files in this folder.", error: true });
@@ -114,6 +131,7 @@ export function App() {
       await run("Preparing previews", found.map((f) => f.id), 2, async (id) => {
         try {
           const seen = await api.preview(id);
+          await compare(id, seen.thumb);
           const before = past.get(id);
           if (!before) return update(id, { ...seen, status: "ready" });
           const item: Partial<Item> = { ...seen, ...restore(before), status: before.saved ? "saved" : "described" };
@@ -224,7 +242,9 @@ export function App() {
         const { past: _, ...made } = await make();
         added = { ...made, status: "loading", license: from.license, place: from.place, origin: from.name };
         setItems((all) => all.flatMap((i) => (i.id === from.id ? [i, added!] : [i])));
-        update(made.id, { ...(await api.preview(made.id)), status: "ready" });
+        const seen = await api.preview(made.id);
+        await compare(made.id, seen.thumb);
+        update(made.id, { ...seen, status: "ready" });
       } catch (e) {
         failed = String(e);
         if (added) update(added.id, { status: "error", error: failed });
@@ -256,7 +276,7 @@ export function App() {
 
   function writeMyself() {
     setMessage(null);
-    setItems((all) => all.map((item) => (item.info && !item.draft ? { ...item, draft: BLANK, status: "ready", error: undefined } : item)));
+    setItems((all) => all.map((item) => (item.info && !item.draft && !item.out ? { ...item, draft: BLANK, status: "ready", error: undefined } : item)));
   }
 
   async function askSave(ids: number[]) {
@@ -324,7 +344,7 @@ export function App() {
   function changeKeywords(change: (text: string) => string) {
     let changed = 0;
     const next = items.map((item) => {
-      if (!item.draft || isBlank(item.draft)) return item;
+      if (!item.draft || isBlank(item.draft) || item.out) return item;
       const keywords = change(item.draft.keywords);
       if (keywords === parseKeywords(item.draft.keywords).join(", ")) return item;
       changed += 1;
@@ -342,13 +362,22 @@ export function App() {
     });
     setMessage({ text: "Copied. Check that the text still fits.", show: id });
   }, []);
+  const leaveOut = useCallback(
+    (id: number, out: boolean) => {
+      const next = itemsNow.current.map((i) => (i.id === id ? { ...i, out } : i));
+      setItems(next);
+      rememberLeftOut(source, next.filter((i) => i.out).map((i) => i.name));
+    },
+    [source],
+  );
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
   // Empty fields opened for typing can still go to the AI.
-  const waiting = items.filter((i) => i.info && (!i.draft || isBlank(i.draft)));
+  const used = items.filter((i) => !i.out);
+  const waiting = used.filter((i) => i.info && (!i.draft || isBlank(i.draft)));
   const untouched = waiting.filter((i) => !i.draft);
-  const unsaved = items.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
+  const unsaved = used.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
   const failed = items.find((i) => i.status === "error");
   const toCheck = items.find((i) => i.id === checking);
   const toRetouch = items.find((i) => i.id === retouching);
@@ -356,7 +385,7 @@ export function App() {
   const inView = items.find((i) => i.id === viewed);
   const show = message?.error ? failed?.id : message?.show;
   const described = new Set(items.filter((i) => i.draft && !isBlank(i.draft)).map((i) => i.name));
-  const texts = items.filter((i) => i.info && i.draft && !isBlank(i.draft));
+  const texts = used.filter((i) => i.info && i.draft && !isBlank(i.draft));
   const saved = items.some((i) => i.status === "saved");
   const ids = (list: Item[]) => list.map((i) => i.id);
 
@@ -441,7 +470,7 @@ export function App() {
 
         <section className="list">
           {items.map((item) => (
-            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} />
+            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={item.out ? "" : repeats(item, used, alikes[item.id] ?? [])} />
           ))}
         </section>
       </main>
@@ -468,7 +497,7 @@ export function App() {
               </>
             ) : (
               <span>
-                {files(items.length)}
+                {files(used.length)}
                 {waiting.length > 0 && hasKey && `, ${roughly(estimate(waiting.map((i) => i.kind), quality))} with AI`}
               </span>
             )}

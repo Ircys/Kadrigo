@@ -22,6 +22,8 @@ export type Item = Omit<ScanItem, "past"> & {
   check?: Check | null;
   /** Name of the file this one was made from. */
   origin?: string;
+  /** Left out by the user: it is neither described nor saved. */
+  out?: boolean;
 };
 export type Shared = { license: License; place: Place };
 
@@ -58,6 +60,16 @@ export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "plac
     license: past.license,
     place: { city: past.city, country: past.country, date: past.date },
   };
+}
+
+/** A warning when agencies could refuse the file because of another one on the list, or an empty text. */
+export function repeats(item: Item, others: Item[], alike: number[]) {
+  const near = others.filter((o) => o.id !== item.id && (alike.includes(o.id) || o.origin === item.name || item.origin === o.name));
+  if (near.length === 1) return `Almost the same as ${near[0].name}. Agencies may refuse one of them.`;
+  if (near.length) return `Almost the same as ${near[0].name} and ${near.length - 1} more. Agencies may refuse them.`;
+  const title = item.draft?.title.trim().toLowerCase();
+  const twin = title && others.find((o) => o.id !== item.id && o.draft?.title.trim().toLowerCase() === title);
+  return twin ? `The same title as ${twin.name}. Adobe Stock may refuse files with identical texts.` : "";
 }
 
 export const missing = (draft: Draft) => [
