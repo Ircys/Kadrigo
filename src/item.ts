@@ -64,11 +64,13 @@ export function restore(past: PastEntry): Pick<Item, "draft" | "license" | "plac
 
 /** A warning when agencies could refuse the file because of another one on the list, or an empty text. */
 export function repeats(item: Item, others: Item[], alike: number[]) {
-  const near = others.filter((o) => o.id !== item.id && (alike.includes(o.id) || o.origin === item.name || item.origin === o.name));
+  // A photo and a clip of the same thing do not compete.
+  others = others.filter((o) => o.id !== item.id && o.kind === item.kind);
+  const near = others.filter((o) => (alike.includes(o.id) || o.origin === item.name || item.origin === o.name));
   if (near.length === 1) return `Almost the same as ${near[0].name}. Agencies may refuse one of them.`;
   if (near.length) return `Almost the same as ${near[0].name} and ${near.length - 1} more. Agencies may refuse them.`;
   const title = item.draft?.title.trim().toLowerCase();
-  const twin = title && others.find((o) => o.id !== item.id && o.draft?.title.trim().toLowerCase() === title);
+  const twin = title && others.find((o) => o.draft?.title.trim().toLowerCase() === title);
   return twin ? `The same title as ${twin.name}. Adobe Stock may refuse files with identical texts.` : "";
 }
 
