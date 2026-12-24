@@ -1,0 +1,55 @@
+name: AI check
+
+# Asks the real AI about real files from Pexels. Costs money, so it only runs by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      quality:
+        type: choice
+        options: [fast, precise]
+      task:
+        type: choice
+        options: [describe, brands]
+      files:
+        description: Pexels numbers separated by spaces, empty for all
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libimage-exiftool-perl
+      - uses: actions/cache@v4
+        with:
+          path: samples
+          key: samples-1
+      - name: Download the files
+        run: |
+          mkdir -p samples && cd samples
+          get() { [ -s "$1" ] || curl -fsSL --retry 3 -o "$1" "$2"; }
+          for clip in 11694820-uhd_3840_2160_30fps 14590988-uhd_2160_3840_60fps 16828234-uhd_2160_3840_60fps \
+                      18253473-uhd_3840_2160_30fps 4501953-uhd_3840_2160_30fps 4586446-uhd_3840_2160_25fps \
+                      7206549-uhd_2160_3840_25fps; do
+            get "$clip.mp4" "https://videos.pexels.com/video-files/${clip%%-*}/$clip.mp4" || echo "::warning::No $clip"
+          done
+          for photo in 12421204 534164 35658798 32619334; do
+            get "$photo.jpg" "https://images.pexels.com/photos/$photo/pexels-photo-$photo.jpeg" || echo "::warning::No $photo"
+          done
+          ls -l
+      - run: cargo build --release -p kadrigo-core --example evaluate
+      - name: Ask the AI
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          QUALITY: ${{ inputs.quality }}
+          TASK: ${{ inputs.task }}
+          FILES: ${{ inputs.files }}
+        run: |
+          list=()
+          for number in ${FILES:-""}; do list+=(samples/"$number"*); done
+          [ ${#list[@]} -gt 0 ] || list=(samples/*)
+          target/release/examples/evaluate "$QUALITY" "$TASK" "${list[@]}"
