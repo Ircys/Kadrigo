@@ -911,3 +911,15 @@ fn clips_in_other_files_can_be_trimmed() {
     assert_eq!(rel, Path::new("Trimmed/ekran-cut1.mp4"));
     assert_eq!(trim::cuts(&tools(), &source.join(rel)).unwrap().frames.len(), 51);
 }
+
+#[test]
+fn a_recording_with_longer_sound_and_a_single_frame_are_fine() {
+    let picture = ["testsrc2=s=640x480:r=25:d=3", "-f", "lavfi", "-i", "sine=d=6", "-c:v", "libvpx", "-deadline", "realtime"];
+    let s = Setup::new("ekran.webm", &picture, &[]);
+    let info = preview::make(&tools(), &s.file, &s.dir.path().join("work")).unwrap().info;
+    assert!((info.duration - 3.0).abs() < 0.1 && !info.damaged, "{info:?}");
+    convert::plain_clip(&tools(), &s.file, &s.dir.path().join("plain.mp4"), &s.dir.path().join("work")).unwrap();
+
+    let s = Setup::new("klatka.mov", &["testsrc2=s=640x480:r=25", "-frames:v", "1", "-c:v", "prores_ks"], &[]);
+    assert_eq!(preview::make(&tools(), &s.file, &s.dir.path().join("work")).unwrap().frames.len(), 1);
+}
