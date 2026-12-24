@@ -5,7 +5,7 @@ import type { License } from "./license";
 export type Kind = "photo" | "video";
 export type Quality = "fast" | "precise";
 export type Meta = { title: string; description: string; keywords: string[] };
-export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; sound?: boolean; profile: string; texts?: Meta | null; fix?: Fix | null };
+export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; sound?: boolean; blurred?: boolean; profile: string; texts?: Meta | null; fix?: Fix | null };
 /** What agencies need the copy converted to. `must`: they never take the original format. */
 export type Fix = { label: string; must: boolean };
 /** `adobe` is a category number, counted from 1. `shutterstock` holds up to two names. */

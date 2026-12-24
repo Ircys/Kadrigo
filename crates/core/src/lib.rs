@@ -8,6 +8,7 @@ pub mod ai;
 pub mod brands;
 pub mod convert;
 pub mod fill;
+pub mod focus;
 pub mod fragments;
 pub mod history;
 pub mod meta;

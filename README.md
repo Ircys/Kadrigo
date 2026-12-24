@@ -25,8 +25,8 @@ Shutterstock. The originals stay as they were. If a file already has texts insid
 with those.
 
 The app also tells you when a file does not meet the technical rules of Adobe Stock or Shutterstock, for example when a
-photo is under 4 MP or a clip is longer than 60 seconds. It warns you about shots that look almost the same too, since
-agencies often refuse those. The cross on a card leaves a file out.
+photo is under 4 MP or a clip is longer than 60 seconds. It points out files that look out of focus, and shots that look
+almost the same, since agencies often refuse those. The cross on a card leaves a file out.
 
 Copies come out in formats that agencies take. HEIC photos from an iPhone, TIFF files and photos in Adobe RGB or Display P3
 become JPG in sRGB. H.265 clips become H.264, HDR ones get ordinary brightness, and a clip at 29.9 or 24.95 frames per

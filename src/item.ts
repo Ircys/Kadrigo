@@ -124,8 +124,10 @@ export const copyOf = (item: Item, { short, convert }: Saving) => {
   const name = (fix && item.jpg) || (short && item.short);
   return [name, fix].filter(Boolean).join(" · ");
 };
-export const limitsOf = (item: Item, convert: boolean) =>
-  item.info ? agencyLimits(item.info, item.kind, item.size, item.name, !!fixOf(item, convert)) : [];
+export const limitsOf = (item: Item, convert: boolean) => [
+  ...(item.info?.blurred ? ["Looks out of focus. Agencies refuse such files"] : []),
+  ...(item.info ? agencyLimits(item.info, item.kind, item.size, item.name, !!fixOf(item, convert)) : []),
+];
 
 /** Parts of a long list that can be shown on their own. */
 export const VIEWS = ["All", "Not described", "To check", "Ready to save", "Saved", "Left out"] as const;

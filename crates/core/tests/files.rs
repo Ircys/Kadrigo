@@ -190,6 +190,23 @@ fn previews_are_small_rotated_and_private() {
 }
 
 #[test]
+fn files_out_of_focus_are_noticed() {
+    let dir = tempfile::tempdir().unwrap();
+    let blurred = |name: &str, filter: &str| {
+        let input = format!("testsrc2=s=1280x720:r=25:d=2,{filter}");
+        let quality: &[&str] = if name.ends_with(".mp4") { &["-c:v", "libx264", "-pix_fmt", "yuv420p"] } else { &["-frames:v", "1"] };
+        sh("ffmpeg", &[&["-v", "error", "-y", "-f", "lavfi", "-i", &input], quality].concat(), &dir.path().join(name));
+        let file = MediaFile::open(dir.path(), name.into()).unwrap();
+        preview::make(&tools(), &file, &dir.path().join("work")).unwrap().info.blurred
+    };
+    assert!(!blurred("sharp.jpg", "null"));
+    assert!(blurred("soft.jpg", "gblur=4"));
+    assert!(blurred("soft.mp4", "gblur=4"));
+    // The focus is found in the second half of the clip.
+    assert!(!blurred("found.mp4", "gblur=4:enable='lt(t,1)'"));
+}
+
+#[test]
 fn never_writes_over_the_original() {
     let s = Setup::new("a.jpg", &["testsrc2=s=320x240", "-frames:v", "1", "-update", "1"], &["-Artist=x"]);
     let source = s.file.path.parent().unwrap();

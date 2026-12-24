@@ -2,6 +2,7 @@
 
 use crate::convert::{self, Fix, Signal};
 use crate::fill::Picture;
+use crate::focus;
 use crate::fragments;
 use crate::meta::Metadata;
 use crate::scan::{Kind, MediaFile, is_heic};
@@ -37,6 +38,8 @@ pub struct Info {
     pub profile: String,
     /// Colors for a printing press.
     pub cmyk: bool,
+    /// Nothing in the picture is sharp.
+    pub blurred: bool,
     /// What agencies need the file converted to.
     pub fix: Option<Fix>,
     /// Texts written into the file earlier, for example in Lightroom.
@@ -72,7 +75,8 @@ pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, Str
         Kind::Video => video(tools, &file.path, info.duration, work),
     };
     let _ = fs::remove_dir_all(work);
-    let (frames, thumb) = result?;
+    let (frames, thumb, blurred) = result?;
+    info.blurred = blurred;
     Ok(Preview { info, frames, thumb })
 }
 
@@ -111,6 +115,7 @@ fn read_info(tools: &Tools, path: &Path) -> Result<(Info, u64), String> {
         sound: !parsed[0]["AudioFormat"].is_null(),
         profile: Some(text("ProfileDescription")).filter(|name| !name.is_empty()).unwrap_or(marked.into()),
         cmyk: text("ColorSpaceData") == "CMYK",
+        blurred: false,
         fix: None,
         // Cameras and drones leave a title or a description of their own, but never keywords.
         texts: Some(texts.cleaned()).filter(|texts| !texts.keywords.is_empty()),
@@ -166,7 +171,8 @@ fn rotation(orientation: u64) -> &'static str {
     }
 }
 
-type Images = (Vec<Frame>, Vec<u8>);
+/// Frames, a thumbnail, and whether all frames are out of focus.
+type Images = (Vec<Frame>, Vec<u8>, bool);
 
 fn open_photo(tools: &Tools, path: &Path) -> Command {
     let mut ffmpeg = command(&tools.ffmpeg);
@@ -201,13 +207,20 @@ pub(crate) fn whole(tools: &Tools, file: &MediaFile, format: &str, work: &Path) 
     Ok(ffmpeg)
 }
 
-/// Reads the first lines of a picture from `whole`: `P6`, the width and height, and the brightest value.
+fn is_blurred(work: &Path) -> Option<bool> {
+    let file = fs::read(work.join("gray.pgm")).ok()?;
+    let mut gray = file.as_slice();
+    let (width, _) = ppm_size(&mut gray)?;
+    focus::is_blurred(gray, width)
+}
+
+/// Reads the first lines of a picture from FFmpeg: `P6` or `P5`, the width and height, and the brightest value.
 pub(crate) fn ppm_size(picture: &mut impl BufRead) -> Option<(usize, usize)> {
     let mut line = || {
         let mut text = String::new();
         picture.read_line(&mut text).ok().map(|_| text)
     };
-    line().filter(|kind| kind.trim() == "P6")?;
+    line().filter(|kind| ["P5", "P6"].contains(&kind.trim()))?;
     let size = line()?;
     line()?;
     let (width, height) = size.trim().split_once(' ')?;
@@ -237,29 +250,43 @@ pub(crate) fn profile(tools: &Tools, path: &Path) -> Result<Option<ColorProfile>
 }
 
 fn photo(tools: &Tools, path: &Path, orientation: u64, work: &Path) -> Result<Images, String> {
-    let jpeg = render(open_photo(tools, &unpacked(tools, path, work)?), rotation(orientation), PHOTO_SIDE, work)?;
+    let jpeg = render(open_photo(tools, &unpacked(tools, path, work)?), rotation(orientation), PHOTO_SIDE, work, true)?;
     let thumb = thumbnail(tools, &jpeg, work)?;
-    Ok((vec![Frame { at: 0.0, jpeg }], thumb))
+    Ok((vec![Frame { at: 0.0, jpeg }], thumb, is_blurred(work) == Some(true)))
 }
 
 fn video(tools: &Tools, path: &Path, duration: f64, work: &Path) -> Result<Images, String> {
     let count = if duration > 1.0 { FRAMES } else { 1 };
     let hdr = convert::bright(tools, path);
     let mut frames = Vec::new();
+    let mut blurred = None;
     for i in 0..count {
         // Middles of equal parts, which avoids the very start and end of the clip.
         let at = duration * (f64::from(i) + 0.5) / f64::from(count);
-        if let Ok(jpeg) = frame(tools, path, hdr, at, FRAME_SIDE, work) {
+        // One sharp frame is enough, so the next ones are not measured.
+        let measured = blurred != Some(false);
+        if let Ok(jpeg) = frame(tools, path, hdr, at, FRAME_SIDE, work, measured) {
             frames.push(Frame { at, jpeg });
+            if measured {
+                blurred = is_blurred(work).or(blurred);
+            }
         }
     }
     let middle = frames.get(frames.len() / 2).ok_or_else(unreadable)?;
     let thumb = thumbnail(tools, &middle.jpeg, work)?;
-    Ok((frames, thumb))
+    Ok((frames, thumb, blurred == Some(true)))
 }
 
 /// One frame of a clip as a JPEG, with the longer side of up to `side` pixels.
-fn frame(tools: &Tools, path: &Path, hdr: Option<Signal>, at: f64, side: u32, work: &Path) -> Result<Vec<u8>, String> {
+fn frame(
+    tools: &Tools,
+    path: &Path,
+    hdr: Option<Signal>,
+    at: f64,
+    side: u32,
+    work: &Path,
+    measured: bool,
+) -> Result<Vec<u8>, String> {
     let mut ffmpeg = command(&tools.ffmpeg);
     // -ss before -i jumps straight there without decoding everything.
     ffmpeg.args(["-v", "error", "-y", "-ss", &format!("{at:.3}"), "-i"]).arg(absolute(path)?);
@@ -267,7 +294,7 @@ fn frame(tools: &Tools, path: &Path, hdr: Option<Signal>, at: f64, side: u32, wo
         Some(signal) => format!("{},", convert::darken(&mut ffmpeg, signal, work)?),
         None => String::new(),
     };
-    render(ffmpeg, &colors, side, work)
+    render(ffmpeg, &colors, side, work, measured)
 }
 
 /// A small copy of a clip for the trim window: every format plays there, and with many
@@ -322,11 +349,11 @@ pub fn details(tools: &Tools, file: &MediaFile, work: &Path) -> Result<(f64, Vec
         if file.kind == Kind::Photo {
             let (x, y) = (index % 2, index / 2);
             let part = format!("{}crop=iw*0.55:ih*0.55:iw*0.45*{x}:ih*0.45*{y},", rotation(orientation));
-            return Ok(Frame { at: 0.0, jpeg: render(open_photo(tools, &source), &part, DETAIL_SIDE, &work)? });
+            return Ok(Frame { at: 0.0, jpeg: render(open_photo(tools, &source), &part, DETAIL_SIDE, &work, false)? });
         }
         // From the very first frame almost to the very last one.
         let at = (duration - 0.2).max(0.0) * f64::from(index) / f64::from(count - 1);
-        Ok(Frame { at, jpeg: frame(tools, &file.path, hdr, at, DETAIL_SIDE, &work)? })
+        Ok(Frame { at, jpeg: frame(tools, &file.path, hdr, at, DETAIL_SIDE, &work, false)? })
     };
     let count = if file.kind == Kind::Photo { 4 } else { ((duration / 2.0).ceil() as u32 + 1).clamp(2, DETAIL_FRAMES) };
     // Four at a time: jumping around a 4K clip is slow, but every FFmpeg needs a lot of memory.
@@ -348,7 +375,7 @@ fn thumbnail(tools: &Tools, jpeg: &[u8], work: &Path) -> Result<Vec<u8>, String>
     fs::write(&input, jpeg).map_err(|e| format!("Working folder: {e}"))?;
     let mut ffmpeg = command(&tools.ffmpeg);
     ffmpeg.args(["-v", "error", "-y", "-i"]).arg(&input);
-    render(ffmpeg, "", THUMB_SIDE, work)
+    render(ffmpeg, "", THUMB_SIDE, work, false)
 }
 
 /// `before` holds filters to run before scaling, each followed by a comma.
@@ -356,8 +383,10 @@ fn absolute(path: &Path) -> Result<PathBuf, String> {
     std::path::absolute(path).map_err(|_| unreadable())
 }
 
-fn render(mut ffmpeg: Command, before: &str, side: u32, work: &Path) -> Result<Vec<u8>, String> {
-    let out = absolute(work)?.join("out.jpg");
+/// `measured`: a larger gray picture for `is_blurred` comes along.
+fn render(mut ffmpeg: Command, before: &str, side: u32, work: &Path, measured: bool) -> Result<Vec<u8>, String> {
+    let work = absolute(work)?;
+    let out = work.join("out.jpg");
     let _ = fs::remove_file(&out);
     // map_metadata -1: no GPS or camera data reaches the AI.
     ffmpeg
@@ -365,6 +394,10 @@ fn render(mut ffmpeg: Command, before: &str, side: u32, work: &Path) -> Result<V
         .arg(format!("{before}{},format=yuvj420p", fit(side)))
         .args(["-q:v", "4", "-update", "1"])
         .arg(&out);
+    if measured {
+        ffmpeg.args(["-map", "0:v:0", "-frames:v", "1", "-vf"]).arg(format!("{before}{}:flags=area,format=gray", fit(focus::SIDE)));
+        ffmpeg.args(["-c:v", "pgm", "-update", "1"]).arg(work.join("gray.pgm"));
+    }
     run(&mut ffmpeg, None, "FFmpeg").map_err(|_| unreadable())?;
     let bytes = fs::read(&out).map_err(|_| unreadable())?;
     if bytes.is_empty() { Err(unreadable()) } else { Ok(bytes) }
