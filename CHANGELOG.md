@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 - Fixed: removing text from a plain surface could leave a line or a copy of something nearby
 - Fixed: clips cut without compression in another program showed hidden frames on the trim timeline
