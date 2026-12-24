@@ -86,6 +86,19 @@ jobs:
             "$GITHUB_WORKSPACE/pipeline/pipeline.exe" "$(cygpath -w "$tools")" "$(cygpath -w "$PWD/Próba")" "$(cygpath -w "$PWD/Gotowe")" | tee result.txt
             grep -q "5 files, 0 failed" result.txt
           done
+      - name: Read-only files in folders with a path over 260 characters
+        shell: bash
+        run: |
+          app="$LOCALAPPDATA/Programs/Kadrigo"
+          cd "$LOCALAPPDATA/Temp"
+          # Off by default in Windows, but not on this machine.
+          reg add 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem' //v LongPathsEnabled //t REG_DWORD //d 0 //f
+          deep="Głęboko/$(printf 'folder o bardzo długiej nazwie %s/' 1 2 3 4 5 6 7 8)"
+          mkdir -p "$deep"
+          cp "Próba/Zażółć gęślą.jpg" "Próba/telefon.mov" "Próba/kawałki.mp4" "$deep"
+          chmod a-w "$deep"/*
+          "$GITHUB_WORKSPACE/pipeline/pipeline.exe" "$(cygpath -w "$app")" "$(cygpath -w "$PWD/Głęboko")" "$(cygpath -w "$PWD/Gotowe z głębi")" | tee result.txt
+          grep -q "3 files, 0 failed" result.txt
       - name: Windows shows the title, tags and description of clips
         shell: pwsh
         run: |
