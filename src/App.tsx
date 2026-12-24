@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { version } from "../package.json";
-import { api, pool, type AiError, type Categories, type Quality, type Saving, type ScanItem } from "./api";
+import { api, pool, type AiError, type Categories, type Kind, type Quality, type Saving, type ScanItem } from "./api";
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
@@ -21,6 +21,8 @@ import { Viewer } from "./Viewer";
 type Work = { label: string; done: number; total: number };
 
 const EDIT_PAUSE = 400;
+/** How many files the AI describes at the same time. */
+const AT_ONCE = 4;
 /** Shorter lists do not need buttons that show a part of them. */
 const LONG_LIST = 8;
 
@@ -245,8 +247,16 @@ export function App() {
     const risky: number[] = [];
     let fatal = "";
     const byId = new Map(items.map((item) => [item.id, item]));
-    await run("Describing", ids, 4, async (id) => {
-      const price = estimate([byId.get(id)!.kind], quality);
+    // In a bigger batch the API keeps the instructions after the first photo and the first clip, so the rest cost less.
+    const many = ids.length > AT_ONCE;
+    const first: Partial<Record<Kind, Promise<unknown>>> = {};
+    await run("Describing", ids, AT_ONCE, async (id) => {
+      const { kind } = byId.get(id)!;
+      if (many && first[kind]) {
+        await first[kind];
+        if (stop.current) return;
+      }
+      const price = estimate([kind], quality);
       if (!fits(underway + price)) {
         limited = true;
         stop.current = true;
@@ -255,12 +265,15 @@ export function App() {
       underway += price;
       update(id, { status: "describing", error: undefined });
       try {
-        const result = await api.describe(
+        const answer = api.describe(
           id,
           quality,
           note,
           licenseOf(byId.get(id)!, shared) === "editorial" ? { dateline: prefixOf(byId.get(id)!, shared) } : null,
+          many,
         );
+        first[kind] ??= answer.catch(() => {});
+        const result = await answer;
         pay(result.cost);
         done += 1;
         // A closer look is worth more than what the AI noticed in passing.

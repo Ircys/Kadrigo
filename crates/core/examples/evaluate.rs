@@ -18,7 +18,7 @@ async fn main() {
     let mut failed = 0;
     for path in files.iter().map(PathBuf::from) {
         println!("\n== {}", path.display());
-        match one(&client, quality, task, &path).await {
+        match one(&client, quality, task, &path, files.len() > 4).await {
             Ok(cost) => total += cost,
             Err(error) => {
                 println!("FAILED: {error}");
@@ -30,7 +30,7 @@ async fn main() {
     std::process::exit(i32::from(failed > 0));
 }
 
-async fn one(client: &anthropic::Client, quality: Quality, task: &str, path: &Path) -> Result<f64, String> {
+async fn one(client: &anthropic::Client, quality: Quality, task: &str, path: &Path, many: bool) -> Result<f64, String> {
     let tools = Tools::locate(Path::new(""));
     let work = std::env::temp_dir().join("kadrigo-evaluate");
     let folder = path.parent().ok_or("No folder")?;
@@ -43,7 +43,7 @@ async fn one(client: &anthropic::Client, quality: Quality, task: &str, path: &Pa
         return Ok(got.cost);
     }
     let preview = preview::make(&tools, &file, &work)?;
-    let got = ai::describe(client, quality, &file, &preview, "", None).await.map_err(|e| e.message)?;
+    let got = ai::describe(client, quality, &file, &preview, "", None, many).await.map_err(|e| e.message)?;
     println!("title ({}): {}", got.meta.title.chars().count(), got.meta.title);
     println!("description ({}): {}", got.meta.description.chars().count(), got.meta.description);
     println!("keywords ({}): {}", got.meta.keywords.len(), got.meta.keywords.join(", "));

@@ -452,12 +452,13 @@ async fn describe(
     quality: Quality,
     note: String,
     editorial: Option<Editorial>,
+    many: bool,
 ) -> Result<Described, AiError> {
     let local = |message: String| AiError { message, fatal: false };
     let file = state.file(id).map_err(local)?;
     let key = key::load().ok_or(AiError { message: "Add an API key first.".into(), fatal: true })?;
     let preview = state.cached_preview(id).map_err(local)?;
-    ai::describe(&ai::client(&key)?, quality, &file, &preview, &note, editorial.as_ref()).await
+    ai::describe(&ai::client(&key)?, quality, &file, &preview, &note, editorial.as_ref(), many).await
 }
 
 /// A closer look for brands, only when the user asks for it.

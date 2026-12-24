@@ -5,8 +5,8 @@ use crate::meta::{MAX_DESCRIPTION, Metadata};
 use crate::preview::Preview;
 use crate::scan::{Kind, MediaFile};
 use anthropic::types::messages::{
-    Base64ImageSourceMediaType, ContentBlockParam, EffortLevel, ImageBlockParam, MessageCreateParams, MessageParam,
-    OutputConfig, StopReason, Usage,
+    Base64ImageSourceMediaType, CacheControl, ContentBlockParam, EffortLevel, ImageBlockParam, MessageCreateParams, MessageParam,
+    OutputConfig, StopReason, TextBlockParam, Usage,
 };
 use anthropic::{ApiErrorKind, CallError, Client};
 use serde::{Deserialize, Serialize};
@@ -26,17 +26,23 @@ impl Quality {
         }
     }
 
-    /// Dollars per million input and output tokens, prices from December 2026.
-    fn price(self) -> (f64, f64) {
+    /// Dollars per million tokens, prices from December 2026: input, output, and input that the API
+    /// puts aside for the next requests or already has from an earlier one.
+    fn price(self) -> [f64; 4] {
         match self {
-            Quality::Fast => (0.10, 0.50),
-            Quality::Precise => (2.0, 10.0),
+            Quality::Fast => [0.10, 0.50, 0.125, 0.01],
+            Quality::Precise => [2.0, 10.0, 2.50, 0.10],
         }
     }
 
     pub(crate) fn cost(self, usage: &Usage) -> f64 {
-        let (input, output) = self.price();
-        (usage.input_tokens as f64 * input + usage.output_tokens as f64 * output) / 1e6
+        let [input, output, stored, known] = self.price();
+        let tokens = |count: Option<i64>| count.unwrap_or(0) as f64;
+        (usage.input_tokens as f64 * input
+            + usage.output_tokens as f64 * output
+            + tokens(usage.cache_creation_input_tokens) * stored
+            + tokens(usage.cache_read_input_tokens) * known)
+            / 1e6
     }
 }
 
@@ -154,6 +160,8 @@ pub async fn check_key(client: &Client) -> Result<(), AiError> {
     client.messages().create(params).await.map(|_| ()).map_err(explain)
 }
 
+/// `many`: more files follow at once, so the API keeps the instructions for a few minutes. That makes the first
+/// file slightly more expensive and every next one much cheaper.
 pub async fn describe(
     client: &Client,
     quality: Quality,
@@ -161,8 +169,9 @@ pub async fn describe(
     preview: &Preview,
     note: &str,
     editorial: Option<&Editorial>,
+    many: bool,
 ) -> Result<Described, AiError> {
-    let reply = client.messages().parse::<Answer>(request(quality, file, preview, note, editorial)).await.map_err(explain)?;
+    let reply = client.messages().parse::<Answer>(request(quality, file, preview, note, editorial, many)).await.map_err(explain)?;
     let mut cost = quality.cost(&reply.message.usage);
 
     let one = |message: &str| AiError { message: message.into(), fatal: false };
@@ -222,6 +231,7 @@ fn request(
     preview: &Preview,
     note: &str,
     editorial: Option<&Editorial>,
+    many: bool,
 ) -> MessageCreateParams {
     let mut content: Vec<ContentBlockParam> = Vec::new();
     for frame in &preview.frames {
@@ -246,13 +256,18 @@ fn request(
     }
     content.push(ContentBlockParam::text(text));
 
+    // The part that is the same for every photo or every clip. The place and date can differ, so they come after it.
+    let mut base = TextBlockParam::new(format!(
+        "{BASE}\nAdobe Stock: {}.\nShutterstock: {}.",
+        agency::ADOBE.join("; "),
+        agency::shutterstock(file.kind).join("; ")
+    ));
+    if many {
+        base = base.cache_control(CacheControl::ephemeral());
+    }
+    let license = TextBlockParam::new(editorial.map_or(COMMERCIAL.to_string(), editorial_rules));
     MessageCreateParams::new(quality.model(), [MessageParam::user(content)], 8000)
-        .system(format!(
-            "{BASE}\nAdobe Stock: {}.\nShutterstock: {}.\n\n{}",
-            agency::ADOBE.join("; "),
-            agency::shutterstock(file.kind).join("; "),
-            editorial.map_or(COMMERCIAL.to_string(), editorial_rules)
-        ))
+        .system([base, license])
         .output_config(OutputConfig::new().effort(EffortLevel::Low))
 }
 
@@ -329,7 +344,7 @@ mod tests {
                 "brands":[" SEKONIC logo on the meter ",""],"person":true}"#,
         ));
         let (file, preview) = clip();
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, "Bałtyk", None).await.unwrap();
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, "Bałtyk", None, false).await.unwrap();
         assert_eq!(got.meta.title, "Calm sea at sunset");
         assert_eq!(got.meta.keywords, ["sea", "sunset"]);
         assert_eq!((got.adobe, got.shutterstock), (Some(11), vec!["Nature".to_string()]));
@@ -340,19 +355,20 @@ mod tests {
     #[test]
     fn request_has_images_note_and_effort() {
         let (file, preview) = clip();
-        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, "Bałtyk", None)).unwrap();
+        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, "Bałtyk", None, true)).unwrap();
         assert_eq!(body["model"], "claude-haiku-5-5");
         assert_eq!(body["output_config"]["effort"], "low");
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.iter().filter(|b| b["type"] == "image").count(), 2);
         assert!(content.last().unwrap()["text"].as_str().unwrap().contains("Bałtyk"));
+        assert!(body["system"][0]["cache_control"].is_object() && body["system"][1]["cache_control"].is_null());
     }
 
     #[tokio::test]
     async fn editorial_leaves_room_for_place_and_date() {
         let editorial = Editorial { dateline: "KRAKOW, POLAND – DECEMBER 23, 2026: ".into() };
         let (file, preview) = clip();
-        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, "", Some(&editorial))).unwrap();
+        let body = serde_json::to_value(request(Quality::Fast, &file, &preview, "", Some(&editorial), false)).unwrap();
         let system = body["system"].to_string();
         assert!(system.contains("KRAKOW, POLAND – DECEMBER 23, 2026.") && !system.contains("commercial use"), "{system}");
 
@@ -361,7 +377,7 @@ mod tests {
         api.push_message(Message::mock(format!(
             r#"{{"title":"Market","description":"{long}","keywords":["market"],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}}"#
         )));
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", Some(&editorial)).await.unwrap();
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", Some(&editorial), false).await.unwrap();
         let whole = format!("{}{}", editorial.dateline, got.meta.description);
         assert!(whole.chars().count() <= MAX_DESCRIPTION && whole.ends_with('.'), "{whole}");
     }
@@ -376,13 +392,13 @@ mod tests {
         let (file, preview) = clip();
         api.push_message(Message::mock(answer.clone()));
         api.push_message(Message::mock(r#"{"description":"An old man with a gray beard sits by the river."}"#));
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", None).await.unwrap();
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", None, false).await.unwrap();
         assert_eq!(got.meta.description, "An old man with a gray beard sits by the river.");
 
         // Still too long: the user gets the whole text rather than a broken one.
         api.push_message(Message::mock(answer));
         api.push_message(Message::mock(format!(r#"{{"description":"{long}"}}"#)));
-        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", None).await.unwrap();
+        let got = describe(&api.client(), Quality::Fast, &file, &preview, "", None, false).await.unwrap();
         assert_eq!(got.meta.description, long);
     }
 
@@ -408,7 +424,7 @@ mod tests {
         let api = MockHttpClient::new();
         api.push_message(Message::mock(r#"{"title":"","description":"x","keywords":[],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}"#));
         let (file, preview) = clip();
-        let error = describe(&api.client(), Quality::Fast, &file, &preview, "", None).await.unwrap_err();
+        let error = describe(&api.client(), Quality::Fast, &file, &preview, "", None, false).await.unwrap_err();
         assert!(!error.fatal);
     }
 

@@ -61,8 +61,8 @@ export const api = {
     save: (id: number, output: string) => invoke<ScanItem>("clip_save", { id, output }),
     close: (id: number) => invoke<void>("clip_close", { id }),
   },
-  describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null) =>
-    invoke<{ meta: Meta; brands: string[]; person: boolean; cost: number } & Picked>("describe", { id, quality, note, editorial }),
+  describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null, many: boolean) =>
+    invoke<{ meta: Meta; brands: string[]; person: boolean; cost: number } & Picked>("describe", { id, quality, note, editorial, many }),
   checkBrands: (id: number, quality: Quality) => invoke<{ brands: string[]; check: Check; cost: number }>("check_brands", { id, quality }),
   prepareSave: (ids: number[], output: string, saving: Saving) => invoke<number[]>("prepare_save", { ids, output, saving }),
   save: (id: number, output: string, saving: Saving, entry: Entry) => invoke<Entry>("save_file", { id, output, saving, entry }),
