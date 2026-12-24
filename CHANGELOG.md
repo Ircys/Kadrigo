@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1
+
+- A new trim window with a player, a timeline and handles you can drag. Clips can start and end at any frame
+- Trimming between key frames compresses the part again at high quality. A checkbox keeps the original compression instead
+- Icons for the actions on each card
+- Check for brands asks first: what it costs, who charges for it and whether to trim the clip before
+- Fewer false alarms in Check for brands, such as blank signs in the distance
+- The AI no longer guesses mountain ranges, or summer from green grass
+
 ## 0.4.0
 
 - Check for brands: a closer look for small logos and texts, with the price shown up front. For clips, it says when each one is visible and suggests the longest part without any

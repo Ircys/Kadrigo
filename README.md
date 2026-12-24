@@ -35,11 +35,11 @@ metadata.
 
 Agencies reject commercial files with visible trademarks, so the AI points out the brands and texts it notices while
 describing. When you want a closer look, click **Check for brands**. It goes through up to 20 large frames of a clip, or a
-photo in four parts, and the price is on the button.
+photo in four parts. The app tells you the price before it starts.
 
-If only a part of a clip is clean, the app tells you which one, and **Trim** opens with that part already set. Trimming
-keeps the original quality, because the video isn't compressed again. For the same reason the start can only move to
-certain frames, usually every few seconds or less.
+If only a part of a clip is clean, the app tells you which one, and **Trim** opens with that part already set. You can
+start and end at any frame. The part is then compressed again at high quality, or, if you prefer, it keeps the original
+compression and the start moves to the nearest key frame.
 
 ![Trimming a clip](docs/trim.png)
 
