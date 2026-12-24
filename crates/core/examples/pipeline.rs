@@ -1,5 +1,5 @@
 //! The whole path without the window and without AI, to check the bundled tools:
-//! `pipeline <tools folder> <source folder> <output folder>`
+//! `pipeline <tools folder> <source folder> <output folder> [quick]`, where quick leaves out trimming and retouching
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -12,14 +12,15 @@ use kadrigo_core::{ai, convert, preview, tools::Tools, trim, write};
 
 fn main() {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let [resources, source, output] = args.as_slice() else {
-        panic!("pipeline <tools> <source> <output>");
+    let [resources, source, output, rest @ ..] = args.as_slice() else {
+        panic!("pipeline <tools> <source> <output> [quick]");
     };
+    let quick = !rest.is_empty();
     let tools = Tools::locate(resources);
     tools.check().expect("tools");
     let files = scan::scan(source, Some(output)).expect("scan");
     write::check_output(source, output, files.iter().map(|f| f.size).sum()).expect("output folder");
-    let work = std::env::temp_dir().join("kadrigo-pipeline");
+    let work = std::env::temp_dir().join(format!("kadrigo-pipeline-{}", std::process::id()));
     let mut failed = 0;
     for file in &files {
         let start = Instant::now();
@@ -29,7 +30,7 @@ fn main() {
             let (must, may) = (p.info.fix.clone().filter(|fix| fix.must), p.info.fix.clone().filter(|fix| !fix.must));
             write::write(&tools, &file.clone().converted(must), output, &ai::sample(file).meta)?;
             if may.is_some() {
-                let folder = std::env::temp_dir().join("kadrigo-converted");
+                let folder = std::env::temp_dir().join(format!("kadrigo-converted-{}", std::process::id()));
                 let saved = write::write(&tools, &file.clone().converted(may), &folder, &ai::sample(file).meta)?;
                 let saved = MediaFile::open(&folder, saved.strip_prefix(&folder).map_err(|e| e.to_string())?.into())?;
                 if let Some(fix) = preview::make(&tools, &saved, &work)?.info.fix {
@@ -43,7 +44,7 @@ fn main() {
                 plain.rel.set_extension("mp4");
                 convert::plain_clip(&tools, file, &plain.path, &work.join("plain"))?;
             }
-            let edited = edit(&tools, &plain, &std::env::temp_dir().join("kadrigo-edits"))?;
+            let edited = if quick { 0 } else { edit(&tools, &plain, &std::env::temp_dir().join("kadrigo-edits"))? };
             Ok(format!(
                 "{}x{} {:.1}s {:.0}fps, {} frames, {} kB of {} kB{}, preview {seen:.1}s, save {:.1}s, edit {:.1}s to {} kB",
                 p.info.width, p.info.height, p.info.duration, p.info.fps, p.frames.len(), bytes / 1000,
