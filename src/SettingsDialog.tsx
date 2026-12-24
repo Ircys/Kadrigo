@@ -1,0 +1,85 @@
+import { useEffect, useRef } from "react";
+import type { Saving } from "./api";
+import { limit, spent } from "./spending";
+import { dollars } from "./text";
+
+type Props = {
+  version: string;
+  hasKey: boolean;
+  agencies: string;
+  busy: boolean;
+  saving: Saving;
+  onShort: (on: boolean) => void;
+  onConvert: (on: boolean) => void;
+  onSilent: (on: boolean) => void;
+  onKey: () => void;
+  onAgencies: () => void;
+  onClose: () => void;
+};
+
+/** Settings of the whole app. Those of one folder are in the panel next to its files. */
+export function SettingsDialog(props: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  const { hasKey, agencies, busy, saving } = props;
+  const instead = (open: () => void) => () => {
+    props.onClose();
+    open();
+  };
+  const most = limit();
+
+  return (
+    <dialog ref={dialog} className="settings" onClose={props.onClose}>
+      <h2>Settings</h2>
+      <div>
+        <label className="setting">
+          <span>
+            Language
+            <span className="hint">More European languages are planned</span>
+          </span>
+          <select defaultValue="en">
+            <option value="en">English</option>
+          </select>
+        </label>
+        <div className="setting">
+          <span>
+            AI
+            <span className="hint">
+              {hasKey ? `Claude, ${dollars(spent())} spent this month, ${most === null ? "no limit" : `limit $${most}`}` : "No API key yet"}
+            </span>
+          </span>
+          <button onClick={instead(props.onKey)}>{hasKey ? "Key and limit" : "Add API key"}</button>
+        </div>
+        <div className="setting">
+          <span>
+            Agencies
+            <span className="hint">{agencies || "None chosen"}</span>
+          </span>
+          <button disabled={busy} onClick={instead(props.onAgencies)}>Change</button>
+        </div>
+      </div>
+      <h3>Copies</h3>
+      <div>
+        <Switch name="Simple names" hint="Up to 30 characters, no accents" on={saving.short} disabled={busy} onChange={props.onShort} />
+        <Switch name="Convert to JPG in sRGB and H.264" hint="Only files that agencies do not take as they are" on={saving.convert} disabled={busy} onChange={props.onConvert} />
+        <Switch name="Clips without sound" hint="Shutterstock takes sound only if it adds something" on={saving.silent} disabled={busy} onChange={props.onSilent} />
+      </div>
+      <p className="hint">Kadrigo {props.version} beta. Texts are kept on this computer while you work, also before you save the copies.</p>
+      <div className="actions">
+        <button autoFocus className="primary" onClick={props.onClose}>Done</button>
+      </div>
+    </dialog>
+  );
+}
+
+function Switch(props: { name: string; hint: string; on: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="setting switch">
+      <span>
+        {props.name}
+        <span className="hint">{props.hint}</span>
+      </span>
+      <input type="checkbox" checked={props.on} disabled={props.disabled} onChange={(e) => props.onChange(e.target.checked)} />
+    </label>
+  );
+}

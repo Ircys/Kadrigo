@@ -84,6 +84,16 @@ pub struct Original<'a> {
     pub thumb: &'a [u8],
 }
 
+/// A folder that the user has opened, with the settings and notes that belong to all of it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Folder {
+    pub path: String,
+    /// JSON that only the window reads.
+    pub data: String,
+    /// False after the user takes it off the list. The rest stays in case the folder comes back.
+    pub shown: bool,
+}
+
 pub struct History(Mutex<Connection>);
 
 const SCHEMA: &str = "
@@ -113,12 +123,13 @@ CREATE INDEX IF NOT EXISTS entries_updated ON entries (updated DESC);
 ";
 
 /// Each step takes the file one version up. Version 1 is `SCHEMA`.
-const UPGRADES: [&str; 5] = [
+const UPGRADES: [&str; 6] = [
     "ALTER TABLE entries ADD COLUMN brands TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE entries ADD COLUMN checked TEXT",
     "ALTER TABLE entries ADD COLUMN origin TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE entries ADD COLUMN person INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE entries ADD COLUMN uploaded TEXT NOT NULL DEFAULT '[]'",
+    "CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, data TEXT NOT NULL, shown INTEGER NOT NULL)",
 ];
 
 const COLUMNS: &str = "id, name, title, description, keywords, dateline, license, city, country, date, adobe, \
@@ -247,6 +258,27 @@ impl History {
         deleted.map(|_| ()).map_err(|e| format!("Could not update the history: {e}"))
     }
 
+    /// Newest first.
+    pub fn folders(&self) -> Result<Vec<Folder>, String> {
+        let list = || {
+            let db = self.db();
+            let mut query = db.prepare("SELECT path, data, shown FROM folders ORDER BY id DESC")?;
+            let rows = query.query_map([], |row| Ok(Folder { path: row.get(0)?, data: row.get(1)?, shown: row.get(2)? }))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        };
+        list().map_err(|e| format!("Could not read the history: {e}"))
+    }
+
+    /// Adds a folder or changes it, without moving it on the list.
+    pub fn keep_folder(&self, folder: &Folder) -> Result<(), String> {
+        let kept = self.db().execute(
+            "INSERT INTO folders (path, data, shown) VALUES (?1, ?2, ?3)
+             ON CONFLICT (path) DO UPDATE SET data = excluded.data, shown = excluded.shown",
+            params![folder.path, folder.data, folder.shown],
+        );
+        kept.map(|_| ()).map_err(|e| format!("Could not update the history: {e}"))
+    }
+
     /// Entries whose finished copy is still in `output`, sorted by name. `saved` holds the copy even if the texts changed later.
     pub fn saved_in(&self, output: &Path) -> Result<Vec<Entry>, String> {
         let list = || {
@@ -371,6 +403,20 @@ mod tests {
         history.set_uploaded(source, 10, &[Agency::Pond5, Agency::Rf123]).unwrap();
         history.record(&original(source, "a.jpg"), &entry("Second"), None).unwrap();
         assert_eq!(history.find(source, 10).unwrap().uploaded, [Agency::Pond5, Agency::Rf123]);
+    }
+
+    #[test]
+    fn folders_keep_their_place_and_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("history.db");
+        let folder = |path: &str, data: &str, shown| Folder { path: path.into(), data: data.into(), shown };
+        let history = History::open(&file);
+        history.keep_folder(&folder("D:\\Łeba", "{}", true)).unwrap();
+        history.keep_folder(&folder("D:\\Tatry", "{}", true)).unwrap();
+        history.keep_folder(&folder("D:\\Łeba", r#"{"note":"drone"}"#, false)).unwrap();
+        drop(history);
+        let found = History::open(&file).folders().unwrap();
+        assert_eq!(found, [folder("D:\\Tatry", "{}", true), folder("D:\\Łeba", r#"{"note":"drone"}"#, false)]);
     }
 
     #[test]

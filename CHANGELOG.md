@@ -5,6 +5,10 @@
 - New look: files are in a grid, and the texts and tools of the chosen one are in a panel on the right, next to the settings of the whole folder
 - Move between files with the arrow keys, or with Page Up and Page Down while typing
 - The title bar of the window is dark too
+- Folders stay in the side bar until you remove them, each with the number of files that are not saved yet
+- Notes for the AI, the license, the place and the choice of files left out come back with the folder, also after a power cut
+- Settings, with the options for copies, the key and the language. For now there is only English
+- Fixed: during a long run of the AI new texts could wait for its end before they were kept
 
 ## 0.15.0
 

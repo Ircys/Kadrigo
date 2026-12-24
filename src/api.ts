@@ -95,6 +95,8 @@ export const api = {
   history: (search: string, limit: number, offset: number) =>
     invoke<(PastEntry & { thumb: string })[]>("history", { search, limit, offset }),
   deletePast: (id: number) => invoke<void>("delete_past", { id }),
+  folders: () => invoke<{ path: string; data: string; shown: boolean }[]>("folders"),
+  keepFolder: (path: string, data: string, shown: boolean) => invoke<void>("keep_folder", { folder: { path, data, shown } }),
   copy: (text: string) => invoke<void>("copy_text", { text }),
   categories: () => invoke<Categories>("categories"),
   hasKey: () => invoke<boolean>("has_key"),

@@ -41,7 +41,10 @@ release.
 Shooting editorial? Set the city, country and date once and they go in front of every description, for example
 `KRAKOW, POLAND – DECEMBER 23, 2026:`.
 
-Everything you describe is kept in History, where you can search it and copy it by hand if an upload form ignores the
+Folders stay in the side bar until you remove them. Your texts and notes are kept as you work, so closing the app or a power
+cut does not take them away, even before you save the copies.
+
+Everything you describe is also kept in History, where you can search it and copy it by hand if an upload form ignores the
 metadata.
 
 ![History of described files](docs/history.png)
