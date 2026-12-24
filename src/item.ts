@@ -103,6 +103,16 @@ export const missing = (draft: Draft) => [
   ...(draft.description.trim() ? [] : ["description"]),
   ...(parseKeywords(draft.keywords).length ? [] : ["keywords"]),
 ];
+/** Shutterstock refuses shorter texts. Empty ones are reported as missing. */
+const LEAST = { words: 5, keywords: 7 };
+export function tooFew(draft: Draft) {
+  const words = draft.description.split(/\s+/).filter(Boolean).length;
+  const keywords = parseKeywords(draft.keywords).length;
+  return {
+    description: words > 0 && words < LEAST.words ? `Shutterstock wants at least ${LEAST.words} words` : "",
+    keywords: keywords > 0 && keywords < LEAST.keywords ? `Shutterstock wants at least ${LEAST.keywords}` : "",
+  };
+}
 export const isBlank = (draft: Draft) => missing(draft).length === 3;
 /** Brands matter only in commercial files. */
 export const brandsOf = (item: Item, shared: Shared) =>
@@ -143,10 +153,11 @@ export function viewsOf(item: Item, shared: Shared, convert: boolean, warning?: 
   const described = !!item.draft && !isBlank(item.draft);
   const problem = described && problemOf(item, shared);
   const limits = limitsOf(item, convert);
+  const few = described && Object.values(tooFew(item.draft!)).some(Boolean);
   return [
     "All",
     ...(described || !item.info ? [] : ["Not described" as const]),
-    ...(item.error || problem || warning || limits.length || brandsOf(item, shared).length || releaseOf(item, shared) ? ["To check" as const] : []),
+    ...(item.error || problem || few || warning || limits.length || brandsOf(item, shared).length || releaseOf(item, shared) ? ["To check" as const] : []),
     ...(described && !problem && item.status !== "saved" ? ["Ready to save" as const] : []),
     ...(item.status === "saved" ? ["Saved" as const] : []),
   ];

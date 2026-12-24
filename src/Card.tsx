@@ -1,7 +1,7 @@
 import { memo } from "react";
 import type { Categories, Saving } from "./api";
 import { Icon } from "./Icons";
-import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefixOf, problemOf, releaseOf, type Draft, type Item, type Shared, type Status } from "./item";
+import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefixOf, problemOf, releaseOf, tooFew, type Draft, type Item, type Shared, type Status } from "./item";
 import { NOWHERE, type License, type Place } from "./license";
 import { details, parseKeywords, shortClock, size } from "./text";
 
@@ -46,6 +46,7 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
   const brands = brandsOf(item, shared);
   const clean = brands.length > 0 && item.check?.clean;
   const limits = limitsOf(item, saving.convert);
+  const few = draft && tooFew(draft);
   const copy = copyOf(item, saving);
   const prefix = prefixOf(item, shared);
   const place = placeOf(item, shared);
@@ -128,11 +129,11 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
             <Field label="Title" used={draft.title.length} max={LIMITS.title}>
               <input value={draft.title} onChange={(e) => edit({ title: e.target.value })} />
             </Field>
-            <Field label="Description" used={prefix.length + draft.description.length} max={LIMITS.description}>
+            <Field label="Description" used={prefix.length + draft.description.length} max={LIMITS.description} few={few?.description}>
               {prefix && <span className="prefix">{prefix}</span>}
               <textarea value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
             </Field>
-            <Field label="Keywords" used={parseKeywords(draft.keywords).length} max={LIMITS.keywords}>
+            <Field label="Keywords" used={parseKeywords(draft.keywords).length} max={LIMITS.keywords} few={few?.keywords}>
               <textarea value={draft.keywords} onChange={(e) => edit({ keywords: e.target.value })} />
             </Field>
             <CategoryPicker draft={draft} adobe={categories.adobe} shutterstock={categories[item.kind]} onEdit={edit} />
@@ -158,13 +159,14 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
   );
 });
 
-function Field(props: { label: string; used: number; max: number; children: React.ReactNode }) {
+function Field(props: { label: string; used: number; max: number; few?: string; children: React.ReactNode }) {
   const over = props.used > props.max;
   return (
     <label className="field">
       <span>
         {props.label}
         <span className={over ? "over" : "hint"}>
+          {props.few && <span className="limit">{props.few} · </span>}
           {props.used} / {props.max}
           {over && ", too long"}
         </span>
