@@ -16,7 +16,7 @@ use kadrigo_core::scan::{self, Kind, MediaFile};
 use kadrigo_core::tools::Tools;
 use kadrigo_core::trim::{self, Cuts};
 use kadrigo_core::write;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -58,8 +58,18 @@ struct Item {
     size: u64,
     /// Name of the copy when the original name is too long for Adobe Stock.
     short: Option<String>,
+    /// Name of the copy of a photo that becomes a JPEG.
+    jpg: Option<String>,
     /// Texts from an earlier session. `saved` only if the copy is still in the output folder.
     past: Option<Entry>,
+}
+
+/// Options for all copies in the folder.
+#[derive(Clone, Copy, Deserialize)]
+struct Saving {
+    short: bool,
+    silent: bool,
+    convert: bool,
 }
 
 #[derive(Serialize)]
@@ -74,6 +84,14 @@ impl App {
         batch.files.get(&id).cloned().ok_or_else(|| "This file is no longer on the list.".into())
     }
 
+    /// The file with everything that the user wants from its copy.
+    fn file_to_save(&self, id: u64, wanted: Saving) -> Result<MediaFile, String> {
+        let file = self.file(id)?;
+        let fix = self.batch.lock().unwrap().infos.get(&id).and_then(|(info, _)| info.fix.clone());
+        let fix = fix.filter(|fix| wanted.convert || fix.must);
+        Ok(file.with_short_name(wanted.short).converted(fix).without_sound(wanted.silent))
+    }
+
     /// Numbers a file and finds its texts in the history.
     fn item(&self, file: &MediaFile, output: &Path) -> (u64, Item) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
@@ -82,9 +100,9 @@ impl App {
             entry.saved = entry.saved.filter(|saved| saved.parent() == copy.parent() && saved.is_file());
             entry
         });
-        let short = file.short.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
+        let last = |path: &Option<PathBuf>| path.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
         let name = file.rel.to_string_lossy().into_owned();
-        (id, Item { id, name, short, kind: file.kind, size: file.size, past })
+        (id, Item { id, name, short: last(&file.short), jpg: last(&file.jpg), kind: file.kind, size: file.size, past })
     }
 
     /// Puts a file made by the app on the list.
@@ -445,12 +463,14 @@ async fn check_brands(app: tauri::AppHandle, id: u64, quality: Quality) -> Resul
 
 /// Checks the output folder and returns the files that are already in it.
 #[tauri::command]
-async fn prepare_save(app: tauri::AppHandle, ids: Vec<u64>, output: PathBuf, short: bool) -> Result<Vec<u64>, String> {
+async fn prepare_save(app: tauri::AppHandle, ids: Vec<u64>, output: PathBuf, saving: Saving) -> Result<Vec<u64>, String> {
     blocking(move || {
         let state = app.state::<App>();
-        let files = ids.iter().map(|&id| Ok((id, state.file(id)?.with_short_name(short)))).collect::<Result<Vec<_>, String>>()?;
+        let files = ids.iter().map(|&id| Ok((id, state.file_to_save(id, saving)?))).collect::<Result<Vec<_>, String>>()?;
         let source = state.batch.lock().unwrap().source.clone();
-        write::check_output(&source, &output, files.iter().map(|(_, f)| f.size).sum())?;
+        // H.264 needs more space than H.265, and a JPEG more than a HEIC.
+        let size = |file: &MediaFile| if file.fix.is_some() { file.size * 4 } else { file.size };
+        write::check_output(&source, &output, files.iter().map(|(_, f)| size(f)).sum())?;
         Ok(files.iter().filter(|(_, f)| output.join(&f.copy).exists()).map(|(id, _)| *id).collect())
     })
     .await
@@ -458,7 +478,7 @@ async fn prepare_save(app: tauri::AppHandle, ids: Vec<u64>, output: PathBuf, sho
 
 /// Writes the finished copy. The entry comes back tidied up, the way it is in the file.
 #[tauri::command]
-async fn save_file(app: tauri::AppHandle, id: u64, output: PathBuf, short: bool, silent: bool, entry: Entry) -> Result<Entry, String> {
+async fn save_file(app: tauri::AppHandle, id: u64, output: PathBuf, saving: Saving, entry: Entry) -> Result<Entry, String> {
     blocking(move || {
         let state = app.state::<App>();
         if entry.meta.description.trim().is_empty() {
@@ -468,7 +488,7 @@ async fn save_file(app: tauri::AppHandle, id: u64, output: PathBuf, short: bool,
         if let Some(problem) = meta.problem() {
             return Err(format!("Not saved: {problem}."));
         }
-        let file = state.file(id)?.with_short_name(short).without_sound(silent);
+        let file = state.file_to_save(id, saving)?;
         let copy = write::write(&state.tools, &file, &output, &meta)?;
         let description = meta.description.strip_prefix(&entry.dateline).unwrap_or(&meta.description).to_string();
         let entry = Entry { meta: Metadata { description, ..meta }, ..entry };

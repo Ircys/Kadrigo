@@ -5,7 +5,9 @@ import type { License } from "./license";
 export type Kind = "photo" | "video";
 export type Quality = "fast" | "precise";
 export type Meta = { title: string; description: string; keywords: string[] };
-export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; sound?: boolean; profile: string; texts?: Meta | null };
+export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; sound?: boolean; profile: string; texts?: Meta | null; fix?: Fix | null };
+/** What agencies need the copy converted to. `must`: they never take the original format. */
+export type Fix = { label: string; must: boolean };
 /** `adobe` is a category number, counted from 1. `shutterstock` holds up to two names. */
 export type Picked = { adobe: number | null; shutterstock: string[] };
 /** The outcome of a closer look for brands. `clean` is the longest part of a clip without them, in seconds. */
@@ -13,7 +15,9 @@ export type Check = { clean: [number, number] | null };
 /** `brands` lists logos and texts that the AI noticed. `origin` is the name of the clip this one was cut out of. */
 export type Entry = Meta & Picked & { brands: string[]; check: Check | null; origin: string; dateline: string; license: License; city: string; country: string; date: string };
 export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null };
-export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; past?: PastEntry | null };
+export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; jpg: string | null; past?: PastEntry | null };
+/** Options for all copies in the folder. */
+export type Saving = { short: boolean; silent: boolean; convert: boolean };
 /** Seconds where a clip can start and end. */
 export type Cuts = { frames: number[]; starts: number[]; ends: number[] };
 export type Rect = { x: number; y: number; width: number; height: number };
@@ -58,9 +62,8 @@ export const api = {
   describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null) =>
     invoke<{ meta: Meta; brands: string[]; cost: number } & Picked>("describe", { id, quality, note, editorial }),
   checkBrands: (id: number, quality: Quality) => invoke<{ brands: string[]; check: Check; cost: number }>("check_brands", { id, quality }),
-  prepareSave: (ids: number[], output: string, short: boolean) => invoke<number[]>("prepare_save", { ids, output, short }),
-  save: (id: number, output: string, short: boolean, silent: boolean, entry: Entry) =>
-    invoke<Entry>("save_file", { id, output, short, silent, entry }),
+  prepareSave: (ids: number[], output: string, saving: Saving) => invoke<number[]>("prepare_save", { ids, output, saving }),
+  save: (id: number, output: string, saving: Saving, entry: Entry) => invoke<Entry>("save_file", { id, output, saving, entry }),
   remember: (id: number, entry: Entry) => invoke<void>("remember", { id, entry }),
   writeCsv: (output: string) => invoke<void>("write_csv", { output }),
   history: (search: string, limit: number, offset: number) =>

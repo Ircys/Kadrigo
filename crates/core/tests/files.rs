@@ -444,3 +444,90 @@ fn sound_of(path: &Path) -> Vec<u8> {
     assert!(out.stdout.len() > 30);
     out.stdout
 }
+
+/// Color of one pixel, from a photo or the first frame of a clip.
+fn color(path: &Path, x: u32, y: u32) -> [i32; 3] {
+    let crop = format!("format=rgb24,crop=1:1:{x}:{y}");
+    let mut ffmpeg = Command::new("ffmpeg");
+    ffmpeg.args(["-v", "error", "-i"]).arg(path);
+    let out = ffmpeg.args(["-frames:v", "1", "-vf", &crop, "-f", "rawvideo", "-"]).output().unwrap().stdout;
+    [out[0], out[1], out[2]].map(i32::from)
+}
+
+fn close(found: [i32; 3], wanted: [i32; 3], most: i32) {
+    let near = found.iter().zip(wanted).all(|(a, b)| (a - b).abs() <= most);
+    assert!(near, "{found:?} instead of {wanted:?}");
+}
+
+fn converted(file: &MediaFile, work: &Path, output: &Path) -> (String, PathBuf) {
+    let fix = preview::make(&tools(), file, work).unwrap().info.fix.expect("nothing to convert");
+    let saved = write::write(&tools(), &file.clone().converted(Some(fix.clone())), output, &meta()).unwrap();
+    assert_eq!(write::read(&tools(), &saved).unwrap(), meta());
+    assert_eq!(fs::read_dir(saved.parent().unwrap()).unwrap().count(), 1, "a temporary file is left");
+    (fix.label, saved)
+}
+
+#[test]
+fn photos_are_converted_to_srgb() {
+    // The expected colors come from LittleCMS.
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("Źródło");
+    fs::create_dir(&source).unwrap();
+    let work = dir.path().join("work");
+
+    // A photo from a phone: Display P3, lying on its side.
+    fs::write(source.join("telefon.HEIC"), include_bytes!("data/phone.heic")).unwrap();
+    let phone = scan::scan(&source, None).unwrap().remove(0);
+    let info = preview::make(&tools(), &phone, &work).unwrap().info;
+    assert_eq!((info.width, info.height), (1200, 1800));
+    let (label, saved) = converted(&phone, &work, &dir.path().join("phone"));
+    assert_eq!((label.as_str(), saved.file_name().unwrap().to_str().unwrap()), ("JPG in sRGB", "telefon.jpg"));
+    close(color(&saved, 600, 200), [0, 204, 73], 4);
+    close(color(&saved, 600, 1600), [213, 115, 42], 4);
+    let tags = Command::new("exiftool").args(["-s3", "-n", "-Orientation", "-Make", "-ProfileDescription", "-ImageSize"]).arg(&saved).output();
+    assert_eq!(String::from_utf8_lossy(&tags.unwrap().stdout), "1\nTest\nsRGB IEC61966-2.1\n1200 1800\n");
+
+    // Sixteen bits and a mark that cameras leave when they are set to Adobe RGB.
+    let flat = ["color=c=0xC8783C:s=300x200,format=rgb24", "-frames:v", "1", "-pix_fmt", "rgb48le"];
+    let camera = Setup::new("aparat.tif", &flat, &["-InteropIndex=R03", "-ColorSpace=Uncalibrated"]);
+    let (label, saved) = converted(&camera.file, &work, &camera.output());
+    assert_eq!((label.as_str(), saved.extension().unwrap().to_str().unwrap()), ("JPG in sRGB", "jpg"));
+    close(color(&saved, 100, 100), [224, 121, 53], 3);
+
+    let plain = Setup::new("zwykłe.tif", &flat, &[]);
+    let (label, saved) = converted(&plain.file, &work, &plain.output());
+    assert_eq!(label, "JPG");
+    close(color(&saved, 100, 100), [200, 120, 60], 3);
+
+    let good = Setup::new("dobre.jpg", &["testsrc2=s=640x480", "-frames:v", "1", "-update", "1"], &[]);
+    assert_eq!(preview::make(&tools(), &good.file, &work).unwrap().info.fix, None);
+}
+
+#[test]
+fn clips_are_converted_to_h264() {
+    let hevc = ["-c:v", "libx265", "-tag:v", "hvc1", "-x265-params"];
+    let phone = Setup::new(
+        "telefon.mov",
+        &[&["testsrc2=s=640x480:r=30:d=2", "-f", "lavfi", "-i", "sine=d=2", "-pix_fmt", "yuv420p10le"][..], &hevc, &["log-level=error"]].concat(),
+        &[],
+    );
+    let work = phone.dir.path().join("work");
+    let (label, saved) = converted(&phone.file, &work, &phone.output());
+    let info = preview::make(&tools(), &scan::scan(&phone.output(), None).unwrap()[0], &work).unwrap().info;
+    assert_eq!((label.as_str(), info.codec.as_str(), info.fps, info.sound), ("H.264", "avc1", 30.0, true));
+    assert_eq!(trim::cuts(&tools(), &saved).unwrap().frames, trim::cuts(&tools(), &phone.file.path).unwrap().frames);
+    assert_eq!(sound_of(&saved), sound_of(&phone.file.path));
+
+    // White paper in HDR has 58% of the signal; in an ordinary clip that would be dark gray.
+    let gray = "color=c=gray:s=640x480:r=25:d=1,format=yuv420p10le,geq=lum=571:cb=512:cr=512";
+    let bright = "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc";
+    let hdr = Setup::new("hdr.mp4", &[&[gray][..], &hevc, &[bright]].concat(), &[]);
+    let (_, saved) = converted(&hdr.file, &work, &hdr.output());
+    close(color(&saved, 100, 100), [232, 232, 232], 5);
+
+    let odd = Setup::new("dziwny.mp4", &["testsrc2=s=640x480:r=24.95:d=6", "-pix_fmt", "yuv420p"], &[]);
+    let (label, saved) = converted(&odd.file, &work, &odd.output());
+    assert_eq!(label, "H.264 at 25 fps");
+    let frames = trim::cuts(&tools(), &saved).unwrap().frames;
+    assert!((149..=151).contains(&(frames.len() - 1)), "{}", frames.len());
+}

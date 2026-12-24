@@ -1,5 +1,5 @@
 import { agencyLimits } from "./agencies";
-import type { Check, Entry, Info, Kind, Meta, PastEntry, Picked, ScanItem } from "./api";
+import type { Check, Entry, Info, Kind, Meta, PastEntry, Picked, Saving, ScanItem } from "./api";
 import { dateline, mergePlace, missingPlace, NOWHERE, type License, type Place } from "./license";
 import { parseKeywords } from "./text";
 
@@ -116,14 +116,25 @@ export function problemOf(item: Item, shared: Shared) {
   return long.length ? `Too long: ${long.join(", ")}` : "";
 }
 
+/** What the copy will be converted to, if anything. */
+export const fixOf = ({ info }: Item, convert: boolean) => (info?.fix && (convert || info.fix.must) ? info.fix.label : "");
+/** Name and format of the copy, when they differ from the original. */
+export const copyOf = (item: Item, { short, convert }: Saving) => {
+  const fix = fixOf(item, convert);
+  const name = (fix && item.jpg) || (short && item.short);
+  return [name, fix].filter(Boolean).join(" · ");
+};
+export const limitsOf = (item: Item, convert: boolean) =>
+  item.info ? agencyLimits(item.info, item.kind, item.size, item.name, !!fixOf(item, convert)) : [];
+
 /** Parts of a long list that can be shown on their own. */
 export const VIEWS = ["All", "Not described", "To check", "Ready to save", "Saved", "Left out"] as const;
 export type View = (typeof VIEWS)[number];
-export function viewsOf(item: Item, shared: Shared, warning?: string): View[] {
+export function viewsOf(item: Item, shared: Shared, convert: boolean, warning?: string): View[] {
   if (item.out) return ["All", "Left out"];
   const described = !!item.draft && !isBlank(item.draft);
   const problem = described && problemOf(item, shared);
-  const limits = item.info ? agencyLimits(item.info, item.kind, item.size, item.name) : [];
+  const limits = limitsOf(item, convert);
   return [
     "All",
     ...(described || !item.info ? [] : ["Not described" as const]),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { version } from "../package.json";
-import { api, pool, type AiError, type Categories, type Quality, type ScanItem } from "./api";
+import { api, pool, type AiError, type Categories, type Quality, type Saving, type ScanItem } from "./api";
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
@@ -33,8 +33,11 @@ export function App() {
   const [output, setOutput] = useState("");
   const [note, setNote] = useState("");
   const [quality, setQuality] = useState<Quality>(stored("quality") === "precise" ? "precise" : "fast");
-  const [short, setShort] = useState(stored("short") !== "no");
-  const [silent, setSilent] = useState(stored("silent") === "yes");
+  const [saving, setSaving] = useState<Saving>({
+    short: stored("short") !== "no",
+    silent: stored("silent") === "yes",
+    convert: stored("convert") !== "no",
+  });
   const [license, setLicense] = useState<License>("commercial");
   const [place, setPlace] = useState<Place>(NOWHERE);
   const shared = useMemo(() => ({ license, place }), [license, place]);
@@ -66,8 +69,7 @@ export function App() {
     api.categories().then(setCategories);
   }, []);
   useEffect(() => localStorage.setItem("quality", quality), [quality]);
-  useEffect(() => localStorage.setItem("short", short ? "yes" : "no"), [short]);
-  useEffect(() => localStorage.setItem("silent", silent ? "yes" : "no"), [silent]);
+  useEffect(() => Object.entries(saving).forEach(([name, on]) => localStorage.setItem(name, on ? "yes" : "no")), [saving]);
 
   const update = useCallback((id: number, change: Partial<Item>) => {
     setItems((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)));
@@ -137,7 +139,7 @@ export function App() {
       setItems(found.map((item) => ({ ...item, status: "loading", out: out.includes(item.name) })));
       if (found.length === 0) {
         setWork(null);
-        setMessage({ text: "No JPG, TIFF, MP4 or MOV files in this folder.", error: true });
+        setMessage({ text: "No JPG, HEIC, TIFF, MP4 or MOV files in this folder.", error: true });
         return;
       }
       const written: number[] = [];
@@ -291,15 +293,10 @@ export function App() {
     setMessage(failed ? { text: failed, error: true } : { text: `Saved ${added!.name}.`, show: added!.id });
   }
 
-  function changeShort(on: boolean) {
-    setShort(on);
-    // Copies saved under the other name have to be saved again.
-    setItems((all) => all.map((i) => (i.short && i.status === "saved" ? { ...i, status: "described" } : i)));
-  }
-
-  function changeSilent(on: boolean) {
-    setSilent(on);
-    setItems((all) => all.map((i) => (i.info?.sound && i.status === "saved" ? { ...i, status: "described" } : i)));
+  /** Copies that the option changes have to be saved again. */
+  function changeSaving(change: Partial<Saving>, touches: (item: Item) => unknown) {
+    setSaving((now) => ({ ...now, ...change }));
+    setItems((all) => all.map((i) => (touches(i) && i.status === "saved" ? { ...i, status: "described" } : i)));
   }
 
   async function checkBrands({ id, info, kind }: Item) {
@@ -329,7 +326,7 @@ export function App() {
   async function askSave(ids: number[]) {
     setMessage(null);
     try {
-      const found = await api.prepareSave(ids, output, short);
+      const found = await api.prepareSave(ids, output, saving);
       if (found.length) setExisting({ ids, found });
       else await save(ids);
     } catch (e) {
@@ -344,7 +341,7 @@ export function App() {
       update(id, { status: "saving", error: undefined });
       try {
         const item = byId.get(id)!;
-        const draft = toDraft(await api.save(id, output, short, silent, toEntry(item, shared)));
+        const draft = toDraft(await api.save(id, output, saving, toEntry(item, shared)));
         known.current.set(id, JSON.stringify(toEntry({ ...item, draft }, shared)));
         update(id, { status: "saved", draft });
       } catch (e) {
@@ -359,7 +356,7 @@ export function App() {
       setMessage({ text: String(e), error: true });
       return;
     }
-    const long = short ? 0 : ids.filter((id) => byId.get(id)!.short).length;
+    const long = saving.short ? 0 : ids.filter((id) => byId.get(id)!.short).length;
     if (failed) setMessage({ text: `Could not save ${files(failed)}.`, error: true });
     else if (stopped) setMessage({ text: "Stopped." });
     else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a long or repeated name: agencies may not match ${long === 1 ? "it" : "them"} with the CSV.` });
@@ -426,6 +423,10 @@ export function App() {
 
   // Empty fields opened for typing can still go to the AI.
   const used = useMemo(() => items.filter((i) => !i.out), [items]);
+  const fixable = [
+    ...(used.some((i) => i.kind === "photo" && i.info?.fix && !i.info.fix.must) ? ["JPG in sRGB"] : []),
+    ...(used.some((i) => i.kind === "video" && i.info?.fix) ? ["H.264"] : []),
+  ];
   const warnings = useMemo(() => repeats(used, alikes), [used, alikes]);
   const waiting = used.filter((i) => i.info && (!i.draft || isBlank(i.draft)));
   const untouched = waiting.filter((i) => !i.draft);
@@ -438,7 +439,7 @@ export function App() {
   const show = message?.error ? failed?.id : message?.show;
   const parts = useMemo(() => {
     const parts = new Map<View, number[]>(VIEWS.map((name) => [name, []]));
-    for (const item of items) for (const name of viewsOf(item, shared, warnings.get(item.id))) parts.get(name)!.push(item.id);
+    for (const item of items) for (const name of viewsOf(item, shared, saving.convert, warnings.get(item.id))) parts.get(name)!.push(item.id);
     return parts;
   }, [items, shared, warnings]);
   const described = new Set(items.filter((i) => i.draft && !isBlank(i.draft)).map((i) => i.name));
@@ -474,13 +475,19 @@ export function App() {
             <Folder label="Save copies to" path={output} onPick={pickOutput} disabled={!!work} />
             {items.some((i) => i.short) && (
               <label className="check">
-                <input type="checkbox" checked={short} disabled={!!work} onChange={(e) => changeShort(e.target.checked)} />
+                <input type="checkbox" checked={saving.short} disabled={!!work} onChange={(e) => changeSaving({ short: e.target.checked }, (i) => i.short)} />
                 Short and unique names for copies <span className="hint">Adobe Stock limit: 30 characters</span>
+              </label>
+            )}
+            {fixable.length > 0 && (
+              <label className="check">
+                <input type="checkbox" checked={saving.convert} disabled={!!work} onChange={(e) => changeSaving({ convert: e.target.checked }, (i) => i.info?.fix)} />
+                Convert copies to {fixable.join(" and ")} <span className="hint">formats that Adobe Stock takes</span>
               </label>
             )}
             {used.some((i) => i.info?.sound) && (
               <label className="check">
-                <input type="checkbox" checked={silent} disabled={!!work} onChange={(e) => changeSilent(e.target.checked)} />
+                <input type="checkbox" checked={saving.silent} disabled={!!work} onChange={(e) => changeSaving({ silent: e.target.checked }, (i) => i.info?.sound)} />
                 Save clips without sound <span className="hint">Shutterstock takes sound only if it adds something</span>
               </label>
             )}
@@ -552,7 +559,7 @@ export function App() {
 
         <section className="list">
           {items.filter((item) => !view || view.ids.has(item.id)).map((item) => (
-            <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={warnings.get(item.id) ?? ""} />
+            <Card key={item.id} item={item} shared={shared} saving={saving} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={warnings.get(item.id) ?? ""} />
           ))}
         </section>
       </main>
@@ -671,7 +678,7 @@ function Home(props: { onPick: () => void; onOpen: (path: string) => void }) {
       <h2>Tag your stock photos and clips</h2>
       <p>Titles, descriptions and keywords, saved inside copies of your files.</p>
       <button className="primary big" onClick={props.onPick}>Choose folder</button>
-      <p className="hint">JPG, TIFF, MP4, MOV</p>
+      <p className="hint">JPG, HEIC, TIFF, MP4, MOV</p>
       {recent.length > 0 && (
         <div className="recent">
           <h3>Recent folders</h3>

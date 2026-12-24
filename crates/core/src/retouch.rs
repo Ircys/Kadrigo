@@ -14,7 +14,7 @@ pub const FOLDER: &str = "Retouched";
 /// Longer side of the picture on the screen.
 const VIEW_SIDE: usize = 3200;
 /// Adobe Stock takes photos up to this size.
-const MAX_BYTES: u64 = 45_000_000;
+pub(crate) const MAX_BYTES: u64 = 45_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -143,8 +143,8 @@ impl Session {
         let picture = cropped.as_ref().unwrap_or(&self.picture);
         let result = fs::write(&raw, &picture.data)
             .map_err(|e| format!("Could not save the photo: {e}"))
-            .and_then(|()| encode(tools, picture, &raw, &partial))
-            .and_then(|()| copy_tags(tools, &file.path, &partial, picture))
+            .and_then(|()| encode(tools, (picture.width, picture.height), &raw, &partial))
+            .and_then(|()| copy_tags(tools, &file.path, &partial, (picture.width, picture.height), None))
             .and_then(|()| rename(&partial, &folder.join(&name)).map_err(|e| format!("Could not save the photo: {e}")));
         let _ = fs::remove_file(&raw);
         if result.is_err() {
@@ -191,11 +191,11 @@ impl Area {
 }
 
 /// The best JPEG quality that fits the size limit.
-fn encode(tools: &Tools, picture: &Picture, raw: &Path, target: &Path) -> Result<(), String> {
+pub(crate) fn encode(tools: &Tools, (width, height): (usize, usize), raw: &Path, target: &Path) -> Result<(), String> {
     for quality in 1..=5 {
         let mut ffmpeg = command(&tools.ffmpeg);
         ffmpeg.args(["-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s"]);
-        ffmpeg.arg(format!("{}x{}", picture.width, picture.height)).arg("-i").arg(raw);
+        ffmpeg.arg(format!("{width}x{height}")).arg("-i").arg(raw);
         ffmpeg.args(["-vf", "scale=flags=accurate_rnd+full_chroma_int:out_range=full,format=yuvj444p", "-c:v", "mjpeg"]);
         ffmpeg.args(["-flags:v", "+bitexact", "-fflags", "+bitexact", "-huffman", "optimal", "-qmin", "1", "-q:v", &quality.to_string()]);
         ffmpeg.args(["-f", "image2", "-update", "1", "-frames:v", "1"]).arg(target);
@@ -208,15 +208,30 @@ fn encode(tools: &Tools, picture: &Picture, raw: &Path, target: &Path) -> Result
 }
 
 /// Date, camera, place and color profile come from the original. Its small built-in previews do not,
-/// because they still show what was removed.
-fn copy_tags(tools: &Tools, original: &Path, target: &Path, picture: &Picture) -> Result<(), String> {
+/// because they still show what was removed. `srgb` is a file with another color profile.
+pub(crate) fn copy_tags(
+    tools: &Tools,
+    original: &Path,
+    target: &Path,
+    (width, height): (usize, usize),
+    srgb: Option<&Path>,
+) -> Result<(), String> {
     let path = |p: &Path| p.to_string_lossy().into_owned();
     let mut args = ["-overwrite_original", "-m", "-tagsfromfile"].map(String::from).to_vec();
     args.push(path(original));
-    args.extend(["-all:all", "-icc_profile", "--IFD1:all", "--MPF:all", "--Preview:all", "--PhotoshopThumbnail"].map(String::from));
+    args.extend(["-all:all", "--IFD1:all", "--MPF:all", "--Preview:all", "--PhotoshopThumbnail"].map(String::from));
     args.extend(["--ThumbnailImage", "--PreviewImage", "--JpgFromRaw", "--XMP-xmp:Thumbnails", "--Orientation"].map(String::from));
-    args.push(format!("-ExifIFD:ExifImageWidth={}", picture.width));
-    args.push(format!("-ExifIFD:ExifImageHeight={}", picture.height));
+    match srgb {
+        Some(profile) => {
+            args.push("--ExifIFD:ColorSpace".into());
+            args.push("--InteropIFD:all".into());
+            args.push(format!("-icc_profile<={}", path(profile)));
+            args.push("-ExifIFD:ColorSpace#=1".into());
+        }
+        None => args.push("-icc_profile".into()),
+    }
+    args.push(format!("-ExifIFD:ExifImageWidth={width}"));
+    args.push(format!("-ExifIFD:ExifImageHeight={height}"));
     args.push("-IFD0:Orientation#=1".into());
     args.push(path(target));
     tools.exiftool(&args).map(|_| ())

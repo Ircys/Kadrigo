@@ -19,7 +19,7 @@ The app isn't signed yet, so Windows may warn you about it. Click "More info", t
 
 ## How it works
 
-Choose a folder with JPG, TIFF, MP4 or MOV files, then click **Describe** or **Write myself**. When the texts look right,
+Choose a folder with JPG, HEIC, TIFF, MP4 or MOV files, then click **Describe** or **Write myself**. When the texts look right,
 click **Save**. Copies land in a new folder next to the original one, along with CSV files for Adobe Stock and
 Shutterstock. The originals stay as they were. If a file already has texts inside, from Lightroom for example, you start
 with those.
@@ -27,6 +27,10 @@ with those.
 The app also tells you when a file does not meet the technical rules of Adobe Stock or Shutterstock, for example when a
 photo is under 4 MP or a clip is longer than 60 seconds. It warns you about shots that look almost the same too, since
 agencies often refuse those. The cross on a card leaves a file out.
+
+Copies come out in formats that agencies take. HEIC photos from an iPhone, TIFF files and photos in Adobe RGB or Display P3
+become JPG in sRGB. H.265 clips become H.264, HDR ones get ordinary brightness, and a clip at 29.9 or 24.95 frames per
+second gets a round number. You can turn this off.
 
 Clips can be saved without sound. Shutterstock refuses commercial clips with unnecessary sound, and voices need a model
 release.

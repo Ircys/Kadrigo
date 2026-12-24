@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 const PAGES = [
   {
     title: "Pick a folder",
-    text: ["Choose the folder with your photos (JPG, TIFF) and clips (MP4, MOV). Subfolders are included."],
+    text: ["Choose the folder with your photos (JPG, HEIC, TIFF) and clips (MP4, MOV). Subfolders are included."],
   },
   {
     title: "Describe your files",
@@ -33,6 +33,7 @@ const PAGES = [
     title: "Save",
     text: [
       "Tagged copies go to a new folder next to the old one, with “- tagged” in its name. The originals are not touched.",
+      "Photos and clips in formats that agencies refuse are converted on the way, for example HEIC to JPG. The card shows what the copy will be.",
       "The same folder gets adobe-stock.csv and shutterstock.csv. Agencies read the texts from the files, and you can also upload the CSV if a field comes up empty.",
       "History keeps every text you made, with a Copy button.",
     ],

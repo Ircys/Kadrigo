@@ -1,5 +1,6 @@
 //! Writes metadata into a copy of the file and checks the result.
 
+use crate::convert;
 use crate::fragments;
 use crate::meta::Metadata;
 use crate::scan::{Kind, MediaFile};
@@ -87,12 +88,24 @@ fn same_file(a: &Path, b: &Path) -> bool {
 fn write_partial(tools: &Tools, file: &MediaFile, partial: &Path, meta: &Metadata) -> Result<(), String> {
     let silent = file.silent && file.kind == Kind::Video && has_sound(tools, &file.path)?;
     let repacked = silent || (file.kind == Kind::Video && fragments::has_fragments(&file.path));
-    if repacked {
+    if let Some(fix) = &file.fix {
+        let work = partial.with_extension("work");
+        fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
+        let converted = convert::convert(tools, file, fix, partial, &work);
+        let _ = fs::remove_dir_all(&work);
+        converted?;
+    } else if repacked {
         fragments::repack(tools, &file.path, partial, silent)?;
     } else {
         fs::copy(&file.path, partial).map_err(|e| format!("Could not copy the file: {e}"))?;
         make_writable(partial)?;
     }
+
+    // A converted picture is compared with itself: writing the texts must not change it.
+    let compared = if file.fix.is_some() { partial } else { file.path.as_path() };
+    let repacked = repacked && file.fix.is_none();
+    let hash = |path| if repacked { fragments::stream_hash(tools, path, silent) } else { image_hash(tools, path) };
+    let before = hash(compared)?;
 
     let mut args = write_args(file.kind, meta);
     args.push(partial.to_string_lossy().into_owned());
@@ -102,8 +115,7 @@ fn write_partial(tools: &Tools, file: &MediaFile, partial: &Path, meta: &Metadat
     if saved != *meta {
         return Err("The check after saving failed: the metadata in the file differs from what you entered.".into());
     }
-    let hash = |path| if repacked { fragments::stream_hash(tools, path, silent) } else { image_hash(tools, path) };
-    if hash(&file.path)? != hash(partial)? {
+    if before != hash(partial)? {
         return Err("The check after saving failed: the picture in the copy differs from the original.".into());
     }
     Ok(())

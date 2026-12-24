@@ -1,14 +1,20 @@
 //! Lightweight previews: a photo scaled down to 1024 px, a clip turned into frames.
 
+use crate::convert::{self, Fix};
 use crate::fill::Picture;
 use crate::fragments;
 use crate::meta::Metadata;
-use crate::scan::{Kind, MediaFile};
+use crate::scan::{Kind, MediaFile, is_heic};
 use crate::tools::{Tools, command, run};
 use crate::write::rename;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use moxcms::ColorProfile;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::fs;
+use std::io::BufRead;
 use std::path::Path;
+use std::process::Command;
 
 const PHOTO_SIDE: u32 = 1024;
 const FRAME_SIDE: u32 = 768;
@@ -29,6 +35,10 @@ pub struct Info {
     pub sound: bool,
     /// Color profile of a photo, empty when there is none.
     pub profile: String,
+    /// Colors for a printing press.
+    pub cmyk: bool,
+    /// What agencies need the file converted to.
+    pub fix: Option<Fix>,
     /// Texts written into the file earlier, for example in Lightroom.
     pub texts: Option<Metadata>,
 }
@@ -56,6 +66,7 @@ pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, Str
         info.fps = fps;
     }
     fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
+    info.fix = convert::needed(file, &info);
     let result = match file.kind {
         Kind::Photo => photo(tools, &file.path, orientation, work),
         Kind::Video => video(tools, &file.path, info.duration, work),
@@ -66,7 +77,7 @@ pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, Str
 }
 
 fn read_info(tools: &Tools, path: &Path) -> Result<(Info, u64), String> {
-    let args = ["-j", "-api", "StructFormat=JSONQ", "-n", "-ImageWidth", "-ImageHeight", "-Duration", "-VideoFrameRate", "-Orientation", "-CompressorID", "-AudioFormat", "-ICC_Profile:ProfileDescription"];
+    let args = ["-j", "-api", "StructFormat=JSONQ", "-n", "-ImageWidth", "-ImageHeight", "-Duration", "-VideoFrameRate", "-Orientation", "-CompressorID", "-AudioFormat", "-ICC_Profile:ProfileDescription", "-ICC_Profile:ColorSpaceData", "-InteropIndex", "-Rotation"];
     let mut args: Vec<String> = args.map(String::from).to_vec();
     args.extend([&DATES[..], &TITLES, &DESCRIPTIONS, &KEYWORDS].concat().iter().map(|tag| format!("-{tag}")));
     args.push(path.to_string_lossy().into_owned());
@@ -80,19 +91,31 @@ fn read_info(tools: &Tools, path: &Path) -> Result<(Info, u64), String> {
         description: first(&DESCRIPTIONS),
         keywords: KEYWORDS.iter().map(|name| words(&parsed[0][*name])).find(|list| !list.is_empty()).unwrap_or_default(),
     };
+    let (mut width, mut height, mut orientation) = (tag("ImageWidth") as u64, tag("ImageHeight") as u64, tag("Orientation") as u64);
+    if is_heic(path) {
+        // FFmpeg turns these photos on its own, in quarters of a circle.
+        orientation = 1;
+        if tag("Rotation") as u64 % 2 == 1 {
+            (width, height) = (height, width);
+        }
+    }
+    // Cameras set to Adobe RGB leave only this mark.
+    let marked = if text("InteropIndex") == "R03" { "Adobe RGB" } else { "" };
     let info = Info {
-        width: tag("ImageWidth") as u64,
-        height: tag("ImageHeight") as u64,
+        width,
+        height,
         duration: tag("Duration"),
         fps: tag("VideoFrameRate"),
         date: DATES.iter().find_map(|name| day(parsed[0][*name].as_str()?)),
         codec: text("CompressorID"),
         sound: !parsed[0]["AudioFormat"].is_null(),
-        profile: text("ProfileDescription"),
+        profile: Some(text("ProfileDescription")).filter(|name| !name.is_empty()).unwrap_or(marked.into()),
+        cmyk: text("ColorSpaceData") == "CMYK",
+        fix: None,
         // Cameras and drones leave a title or a description of their own, but never keywords.
         texts: Some(texts.cleaned()).filter(|texts| !texts.keywords.is_empty()),
     };
-    Ok((info, tag("Orientation") as u64))
+    Ok((info, orientation))
 }
 
 /// Local camera time comes first; CreateDate in clips is often in UTC.
@@ -121,7 +144,7 @@ fn day(value: &str) -> Option<String> {
     valid.then(|| format!("{year:04}-{month:02}-{day:02}"))
 }
 
-fn unreadable() -> String {
+pub(crate) fn unreadable() -> String {
     "This file cannot be read. It may be damaged.".into()
 }
 
@@ -145,15 +168,76 @@ fn rotation(orientation: u64) -> &'static str {
 
 type Images = (Vec<Frame>, Vec<u8>);
 
-fn open_photo(tools: &Tools, path: &Path) -> std::process::Command {
+fn open_photo(tools: &Tools, path: &Path) -> Command {
     let mut ffmpeg = command(&tools.ffmpeg);
     // pattern_type none: a % in the photo's name is not a frame number.
     ffmpeg.args(["-v", "error", "-y", "-noautorotate", "-f", "image2", "-pattern_type", "none", "-i"]).arg(path);
     ffmpeg
 }
 
+/// A HEIC photo consists of many small pictures. FFmpeg puts them together only when it is not asked
+/// for anything else, so everything else is done with the result.
+fn unpacked<'a>(tools: &Tools, path: &'a Path, work: &Path) -> Result<Cow<'a, Path>, String> {
+    if !is_heic(path) {
+        return Ok(path.into());
+    }
+    let whole = work.join("whole.ppm");
+    let mut ffmpeg = command(&tools.ffmpeg);
+    ffmpeg.args(["-v", "error", "-nostdin", "-y", "-i"]).arg(path).args(["-frames:v", "1", "-update", "1"]);
+    ffmpeg.args(["-sws_flags", EXACT, "-pix_fmt", "rgb48be"]).arg(&whole);
+    run(&mut ffmpeg, None, "FFmpeg").map_err(|_| unreadable())?;
+    Ok(whole.into())
+}
+
+const EXACT: &str = "accurate_rnd+full_chroma_int+full_chroma_inp+bicubic";
+
+/// A command that prints the whole photo in full size, turned the right way up.
+pub(crate) fn whole(tools: &Tools, file: &MediaFile, format: &str, work: &Path) -> Result<Command, String> {
+    let (_, orientation) = read_info(tools, &file.path)?;
+    let mut ffmpeg = open_photo(tools, &unpacked(tools, &file.path, work)?);
+    ffmpeg.args(["-map", "0:v:0", "-frames:v", "1", "-vf"]);
+    ffmpeg.arg(format!("{}scale=flags={EXACT},format={format}", rotation(orientation)));
+    ffmpeg.args(["-f", "image2pipe", "-c:v", "ppm", "-"]);
+    Ok(ffmpeg)
+}
+
+/// Reads the first lines of a picture from `whole`: `P6`, the width and height, and the brightest value.
+pub(crate) fn ppm_size(picture: &mut impl BufRead) -> Option<(usize, usize)> {
+    let mut line = || {
+        let mut text = String::new();
+        picture.read_line(&mut text).ok().map(|_| text)
+    };
+    line().filter(|kind| kind.trim() == "P6")?;
+    let size = line()?;
+    line()?;
+    let (width, height) = size.trim().split_once(' ')?;
+    Some((width.parse().ok()?, height.parse().ok()?)).filter(|(width, height)| width * height > 0)
+}
+
+/// Color profile of a photo. `None` means ordinary sRGB.
+pub(crate) fn profile(tools: &Tools, path: &Path) -> Result<Option<ColorProfile>, String> {
+    let args = ["-j", "-b", "-n", "-ICC_Profile", "-InteropIndex", "-ColorPrimaries", "-TransferCharacteristics"];
+    let mut args: Vec<String> = args.map(String::from).to_vec();
+    args.push(path.to_string_lossy().into_owned());
+    let parsed: serde_json::Value = serde_json::from_str(&tools.exiftool(&args)?).map_err(|_| unreadable())?;
+    let tags = &parsed[0];
+    if let Some(data) = tags["ICC_Profile"].as_str() {
+        let bytes = STANDARD.decode(data.trim_start_matches("base64:")).unwrap_or_default();
+        let found = ColorProfile::new_from_slice(&bytes);
+        return found.map(Some).map_err(|_| "The color profile of this photo cannot be read. Save it in sRGB in a photo editor.".into());
+    }
+    if is_heic(path) && [16, 18].map(Some).contains(&tags["TransferCharacteristics"].as_u64()) {
+        return Err("HDR photos cannot be converted. Save it as a JPG in a photo editor.".into());
+    }
+    Ok(match (tags["InteropIndex"].as_str(), tags["ColorPrimaries"].as_u64()) {
+        (Some("R03"), _) => Some(ColorProfile::new_adobe_rgb()),
+        (_, Some(12)) if is_heic(path) => Some(ColorProfile::new_display_p3()),
+        _ => None,
+    })
+}
+
 fn photo(tools: &Tools, path: &Path, orientation: u64, work: &Path) -> Result<Images, String> {
-    let jpeg = render(open_photo(tools, path), rotation(orientation), PHOTO_SIDE, work)?;
+    let jpeg = render(open_photo(tools, &unpacked(tools, path, work)?), rotation(orientation), PHOTO_SIDE, work)?;
     let thumb = thumbnail(tools, &jpeg, work)?;
     Ok((vec![Frame { at: 0.0, jpeg }], thumb))
 }
@@ -204,19 +288,10 @@ pub(crate) const PLAYABLE: &[&str] = &["-c:v", "libx264", "-preset", "ultrafast"
 
 /// All pixels of a photo, turned the right way up.
 pub fn pixels(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Picture, String> {
-    let (info, orientation) = read_info(tools, &file.path)?;
-    let out = work.join("pixels.raw");
-    let mut ffmpeg = open_photo(tools, &file.path);
-    ffmpeg.args(["-map", "0:v:0", "-frames:v", "1", "-vf"]);
-    ffmpeg.arg(format!("{}scale=flags=accurate_rnd+full_chroma_int+full_chroma_inp+bicubic,format=rgb24", rotation(orientation)));
-    ffmpeg.args(["-f", "rawvideo"]).arg(&out);
-    run(&mut ffmpeg, None, "FFmpeg").map_err(|_| unreadable())?;
-    let data = fs::read(&out).map_err(|_| unreadable())?;
-    let (mut width, mut height) = (info.width as usize, info.height as usize);
-    if orientation >= 5 {
-        (width, height) = (height, width);
-    }
-    if data.is_empty() || data.len() != width * height * 3 { Err(unreadable()) } else { Ok(Picture { width, height, data }) }
+    let output = whole(tools, file, "rgb24", work)?.output().map_err(|e| format!("Could not start FFmpeg: {e}"))?;
+    let mut rest = output.stdout.as_slice();
+    let (width, height) = ppm_size(&mut rest).ok_or_else(unreadable)?;
+    if rest.len() == width * height * 3 { Ok(Picture { width, height, data: rest.to_vec() }) } else { Err(unreadable()) }
 }
 
 /// Longer side of the pictures in which the AI looks for brands.
@@ -233,13 +308,15 @@ pub fn details(tools: &Tools, file: &MediaFile, work: &Path) -> Result<(f64, Vec
     } else {
         info.duration
     };
+    fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
+    let source = unpacked(tools, &file.path, work)?;
     let one = |index: u32, count: u32| -> Result<Frame, String> {
         let work = work.join(index.to_string());
         fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
         if file.kind == Kind::Photo {
             let (x, y) = (index % 2, index / 2);
             let part = format!("{}crop=iw*0.55:ih*0.55:iw*0.45*{x}:ih*0.45*{y},", rotation(orientation));
-            return Ok(Frame { at: 0.0, jpeg: render(open_photo(tools, &file.path), &part, DETAIL_SIDE, &work)? });
+            return Ok(Frame { at: 0.0, jpeg: render(open_photo(tools, &source), &part, DETAIL_SIDE, &work)? });
         }
         // From the very first frame almost to the very last one.
         let at = (duration - 0.2).max(0.0) * f64::from(index) / f64::from(count - 1);

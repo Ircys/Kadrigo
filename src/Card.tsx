@@ -1,8 +1,7 @@
 import { memo } from "react";
-import { agencyLimits } from "./agencies";
-import type { Categories } from "./api";
+import type { Categories, Saving } from "./api";
 import { Icon } from "./Icons";
-import { brandsOf, isBlank, licenseOf, LIMITS, placeOf, prefixOf, problemOf, type Draft, type Item, type Shared, type Status } from "./item";
+import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefixOf, problemOf, type Draft, type Item, type Shared, type Status } from "./item";
 import { NOWHERE, type License, type Place } from "./license";
 import { details, parseKeywords, shortClock, size } from "./text";
 
@@ -21,7 +20,7 @@ type Props = {
   hasKey: boolean;
   busy: boolean;
   shared: Shared;
-  short: boolean;
+  saving: Saving;
   categories: Categories;
   onEdit: (id: number, draft: Draft) => void;
   onSet: (id: number, change: Pick<Item, "license" | "place">) => void;
@@ -38,14 +37,15 @@ type Props = {
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, shared, short, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, warning, onCopy }: Props) {
+export const Card = memo(function Card({ item, shared, saving, categories, hasKey, busy, onEdit, onSet, onHideBrands, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, warning, onCopy }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
   const editorial = licenseOf(item, shared) === "editorial";
   const brands = brandsOf(item, shared);
   const clean = brands.length > 0 && item.check?.clean;
-  const limits = item.info ? agencyLimits(item.info, item.kind, item.size, item.name) : [];
+  const limits = limitsOf(item, saving.convert);
+  const copy = copyOf(item, saving);
   const prefix = prefixOf(item, shared);
   const place = placeOf(item, shared);
   const setPlace = (change: Partial<Place>) => onSet(item.id, { place: { ...NOWHERE, ...item.place, ...change } });
@@ -80,7 +80,7 @@ export const Card = memo(function Card({ item, shared, short, categories, hasKey
           {item.kind === "photo" ? "Photo" : "Clip"} · {size(item.size)}
           {item.info && ` · ${details(item.info, item.kind)}`}
         </p>
-        {short && item.short && <p className="hint">Copy: {item.short}</p>}
+        {copy && <p className="hint">Copy: {copy}</p>}
         {item.error && <p className="error" role="alert">{item.error}</p>}
         {item.info && (
           <fieldset className="license" disabled={locked || busy}>

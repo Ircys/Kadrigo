@@ -1,5 +1,6 @@
 //! Finds photos and clips in a folder.
 
+use crate::convert::Fix;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ pub enum Kind {
     Video,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct MediaFile {
     /// Path relative to the source folder.
     pub rel: PathBuf,
@@ -21,11 +22,15 @@ pub struct MediaFile {
     /// Another name for the copy, only if its own is too long for the CSV of Adobe Stock or already taken by
     /// a file from another subfolder.
     pub short: Option<PathBuf>,
+    /// The copy of a photo of another type once it is a JPEG.
+    pub jpg: Option<PathBuf>,
     pub path: PathBuf,
     pub kind: Kind,
     pub size: u64,
     /// The finished copy of a clip goes without its sound.
     pub silent: bool,
+    /// What the finished copy is converted to.
+    pub fix: Option<Fix>,
 }
 
 impl MediaFile {
@@ -34,7 +39,8 @@ impl MediaFile {
         let path = source.join(&rel);
         let kind = kind_of(&path).ok_or("This type of file is not supported.")?;
         let size = path.metadata().map_err(|e| format!("Could not open the file: {e}"))?.len();
-        Ok(Self { copy: rel.clone(), rel, short: None, path, kind, size, silent: false })
+        let jpg = (kind == Kind::Photo && !is_jpeg(&rel)).then(|| rel.with_extension("jpg"));
+        Ok(Self { copy: rel.clone(), rel, short: None, jpg, path, kind, size, silent: false, fix: None })
     }
 
     pub fn with_short_name(mut self, wanted: bool) -> Self {
@@ -47,6 +53,14 @@ impl MediaFile {
     pub fn without_sound(self, wanted: bool) -> Self {
         Self { silent: wanted, ..self }
     }
+
+    /// Comes after `with_short_name`: a converted photo has a name of its own.
+    pub fn converted(mut self, fix: Option<Fix>) -> Self {
+        if fix.is_some() && let Some(jpg) = self.jpg.clone() {
+            self.copy = jpg;
+        }
+        Self { fix, ..self }
+    }
 }
 
 /// Adobe Stock matches CSV rows by names of up to 30 characters.
@@ -55,15 +69,24 @@ const ADOBE_NAME: usize = 30;
 pub fn kind_of(path: &Path) -> Option<Kind> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
-        "jpg" | "jpeg" | "tif" | "tiff" => Some(Kind::Photo),
+        "jpg" | "jpeg" | "tif" | "tiff" | "heic" | "heif" => Some(Kind::Photo),
         "mp4" | "mov" => Some(Kind::Video),
         _ => None,
     }
 }
 
+fn is_jpeg(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
+}
+
+/// Photos of iPhones and some other phones. Agencies do not take them.
+pub fn is_heic(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"))
+}
+
 /// Photos and clips that the app does not open.
 const OTHER: &[&str] = &[
-    "heic", "heif", "png", "webp", "avif", "gif", "bmp", "psd", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2", //
+    "hif", "png", "webp", "avif", "gif", "bmp", "psd", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2", //
     "avi", "mkv", "webm", "m4v", "mts", "m2ts", "mpg", "mpeg", "wmv", "3gp", "braw", "r3d", "insv",
 ];
 
@@ -103,30 +126,44 @@ pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String
             rel: rel.to_path_buf(),
             copy: rel.to_path_buf(),
             short: None,
+            jpg: None,
             path: entry.path().to_path_buf(),
             kind,
             size: entry.metadata().map(|m| m.len()).unwrap_or(0),
             silent: false,
+            fix: None,
         });
     }
-    shorten_names(&mut files);
+    name_copies(&mut files);
     Ok(files)
 }
 
-/// Agencies see only the file name, so a short name is unique in the whole batch, not just in its subfolder.
-fn shorten_names(files: &mut [MediaFile]) {
+/// Agencies see only the file name, so other names of copies are unique in the whole batch, not just in a subfolder.
+fn name_copies(files: &mut [MediaFile]) {
     let name = |file: &MediaFile| file.rel.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let mut taken = HashSet::new();
     // The first file with a good name keeps it, whatever the others are called.
-    let good: Vec<bool> = (files.iter().map(name))
-        .map(|name| name.chars().count() <= ADOBE_NAME && taken.insert(name.to_lowercase()))
+    let good: Vec<bool> = files
+        .iter()
+        .map(|file| {
+            let name = name(file);
+            !is_heic(&file.rel) && name.chars().count() <= ADOBE_NAME && taken.insert(name.to_lowercase())
+        })
         .collect();
-    for (file, _) in files.iter_mut().zip(good).filter(|(_, good)| !good) {
+    let mut free = |name: &str| {
+        (1..)
+            .map(|number| if number == 1 { short_name(name, "") } else { short_name(name, &format!("-{number}")) })
+            .find(|short| taken.insert(short.to_lowercase()))
+    };
+    for (file, good) in files.iter_mut().zip(good) {
         let full = name(file);
-        let short = (1..)
-            .map(|number| if number == 1 { short_name(&full, "") } else { short_name(&full, &format!("-{number}")) })
-            .find(|short| taken.insert(short.to_lowercase()));
-        file.short = short.map(|short| file.rel.with_file_name(short));
+        if !good && !is_heic(&file.rel) {
+            file.short = free(&full).map(|short| file.rel.with_file_name(short));
+        }
+        if file.kind == Kind::Photo && !is_jpeg(&file.rel) {
+            let full = Path::new(&full).with_extension("jpg");
+            file.jpg = free(&full.to_string_lossy()).map(|jpg| file.rel.with_file_name(jpg));
+        }
     }
 }
 
@@ -176,7 +213,7 @@ mod tests {
         let root = dir.path();
         fs::create_dir_all(root.join("Łąka")).unwrap();
         fs::create_dir_all(root.join("done")).unwrap();
-        for f in ["a.JPG", "Łąka/b.mov", "done/a.jpg", "._a.jpg", "notes.txt", "c.HEIC", "Łąka/d.heic", "Łąka/e.avi", "done/f.png"] {
+        for f in ["a.JPG", "Łąka/b.mov", "done/a.jpg", "._a.jpg", "notes.txt", "c.PNG", "Łąka/d.png", "Łąka/e.avi", "done/f.png"] {
             fs::write(root.join(f), b"x").unwrap();
         }
         let found = scan(root, Some(&root.join("done"))).unwrap();
@@ -184,7 +221,7 @@ mod tests {
         assert_eq!(rel, [Path::new("a.JPG"), Path::new("Łąka/b.mov")]);
         assert_eq!(found[1].kind, Kind::Video);
         let others: Vec<_> = others(root, Some(&root.join("done"))).into_iter().collect();
-        assert_eq!(others, [("AVI".to_string(), 1), ("HEIC".to_string(), 2)]);
+        assert_eq!(others, [("AVI".to_string(), 1), ("PNG".to_string(), 2)]);
     }
 
     #[test]
@@ -228,5 +265,23 @@ mod tests {
         assert_eq!(short("day 2/DJI_0001.MP4"), Some("day 2/DJI_0001-3.MP4".into()));
         assert_eq!(short("day 3/dji_0001.mp4"), Some("day 3/dji_0001-4.mp4".into()));
         assert_eq!(short("day 3/DJI_0001.JPG"), None);
+    }
+
+    #[test]
+    fn photos_that_become_jpeg_do_not_take_the_name_of_another_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for f in ["IMG_1.HEIC", "IMG_1.JPG", "IMG_2.heic", "scan.jpg", "scan.tif", "a TIFF photo with a very long name.tif"] {
+            fs::write(root.join(f), b"x").unwrap();
+        }
+        let files: HashMap<_, _> = scan(root, None).unwrap().into_iter().map(|f| (f.rel.clone(), f)).collect();
+        let jpg = |rel: &str| files[Path::new(rel)].jpg.clone();
+        assert_eq!(jpg("IMG_1.JPG"), None);
+        assert_eq!(jpg("IMG_1.HEIC"), Some("IMG_1-2.jpg".into()));
+        assert_eq!(jpg("IMG_2.heic"), Some("IMG_2.jpg".into()));
+        assert_eq!(jpg("scan.tif"), Some("scan-2.jpg".into()));
+        assert_eq!(jpg("a TIFF photo with a very long name.tif"), Some("a TIFF photo with a very.jpg".into()));
+        assert_eq!(files[Path::new("a TIFF photo with a very long name.tif")].short, Some("a TIFF photo with a very.tif".into()));
+        assert_eq!(files[Path::new("scan.tif")].short, None);
     }
 }
