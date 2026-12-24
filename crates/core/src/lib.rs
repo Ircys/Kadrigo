@@ -6,6 +6,7 @@
 pub mod agency;
 pub mod ai;
 pub mod brands;
+pub mod fill;
 pub mod fragments;
 pub mod history;
 pub mod meta;
