@@ -1,4 +1,4 @@
-import { agencyLimits } from "./agencies";
+import { agenciesOf, agencyLimits, namesOf, type AgencyId } from "./agencies";
 import type { Check, Entry, Info, Kind, Meta, PastEntry, Picked, Saving, ScanItem } from "./api";
 import { dateline, mergePlace, missingPlace, NOWHERE, type License, type Place } from "./license";
 import { parseKeywords } from "./text";
@@ -30,7 +30,7 @@ export type Item = Omit<ScanItem, "past"> & {
   /** Left out by the user: it is neither described nor saved. */
   out?: boolean;
 };
-export type Shared = { license: License; place: Place };
+export type Shared = { license: License; place: Place; agencies: AgencyId[] };
 
 export const BLANK: Draft = { title: "", description: "", keywords: "", adobe: null, shutterstock: [] };
 export const toDraft = ({ title, description, keywords, adobe, shutterstock }: Meta & Picked): Draft => ({
@@ -95,7 +95,7 @@ export function repeats(items: Item[], alikes: Record<number, number[]>) {
     const twin = titled(kind, title(item)).find((other) => other !== item);
     if (near.length === 1) warnings.set(id, `Almost the same as ${near[0].name}. Agencies may refuse one of them.`);
     else if (near.length) warnings.set(id, `Almost the same as ${near[0].name} and ${near.length - 1} more. Agencies may refuse them.`);
-    else if (twin) warnings.set(id, `The same title as ${twin.name}. Adobe Stock may refuse files with identical texts.`);
+    else if (twin) warnings.set(id, `The same title as ${twin.name}. Agencies may refuse files with identical texts.`);
   }
   return warnings;
 }
@@ -105,14 +105,17 @@ export const missing = (draft: Draft) => [
   ...(draft.description.trim() ? [] : ["description"]),
   ...(parseKeywords(draft.keywords).length ? [] : ["keywords"]),
 ];
-/** Shutterstock refuses shorter texts. Empty ones are reported as missing. */
-const LEAST = { words: 5, keywords: 7 };
-export function tooFew(draft: Draft) {
+/** Shutterstock refuses shorter descriptions. */
+const LEAST_WORDS = 5;
+/** Texts that some of the chosen agencies refuse as too short. Empty ones are reported as missing. */
+export function tooFew(draft: Draft, ids: AgencyId[]) {
   const words = draft.description.split(/\s+/).filter(Boolean).length;
   const keywords = parseKeywords(draft.keywords).length;
+  const strict = agenciesOf(ids).filter((agency) => keywords < agency.keywords[0]);
+  const least = Math.max(...strict.map((agency) => agency.keywords[0]));
   return {
-    description: words > 0 && words < LEAST.words ? `Shutterstock wants at least ${LEAST.words} words` : "",
-    keywords: keywords > 0 && keywords < LEAST.keywords ? `Shutterstock wants at least ${LEAST.keywords}` : "",
+    description: words > 0 && words < LEAST_WORDS && ids.includes("shutterstock") ? `Shutterstock wants at least ${LEAST_WORDS} words` : "",
+    keywords: keywords > 0 && strict.length ? `${namesOf(strict)} ${strict.length > 1 ? "want" : "wants"} at least ${least}` : "",
   };
 }
 export const isBlank = (draft: Draft) => missing(draft).length === 3;
@@ -141,10 +144,10 @@ export const copyOf = (item: Item, { short, convert }: Saving) => {
   const name = (fix && item.jpg) || (short && item.short);
   return [name, fix].filter(Boolean).join(" · ");
 };
-export const limitsOf = (item: Item, convert: boolean) => [
+export const limitsOf = (item: Item, shared: Shared, convert: boolean) => [
   ...(item.info?.damaged ? [`Looks damaged. A part of the ${item.kind === "photo" ? "photo" : "clip"} cannot be read`] : []),
   ...(item.info?.blurred ? ["Looks out of focus. Agencies refuse such files"] : []),
-  ...(item.info ? agencyLimits(item.info, item.kind, item.size, item.name, !!fixOf(item, convert)) : []),
+  ...(item.info ? agencyLimits(shared.agencies, item.info, item.kind, item.size, item.name, !!fixOf(item, convert)) : []),
 ];
 
 /** Parts of a long list that can be shown on their own. */
@@ -154,8 +157,8 @@ export function viewsOf(item: Item, shared: Shared, convert: boolean, warning?: 
   if (item.out) return ["All", "Left out"];
   const described = !!item.draft && !isBlank(item.draft);
   const problem = described && problemOf(item, shared);
-  const limits = limitsOf(item, convert);
-  const few = described && Object.values(tooFew(item.draft!)).some(Boolean);
+  const limits = limitsOf(item, shared, convert);
+  const few = described && Object.values(tooFew(item.draft!, shared.agencies)).some(Boolean);
   return [
     "All",
     ...(described || !item.info ? [] : ["Not described" as const]),

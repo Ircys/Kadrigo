@@ -1,3 +1,4 @@
+import type { AgencyId } from "./agencies";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -89,7 +90,7 @@ export const api = {
   prepareSave: (ids: number[], output: string, saving: Saving) => invoke<number[]>("prepare_save", { ids, output, saving }),
   save: (id: number, output: string, saving: Saving, entry: Entry) => invoke<Entry>("save_file", { id, output, saving, entry }),
   remember: (id: number, entry: Entry) => invoke<void>("remember", { id, entry }),
-  writeCsv: (output: string) => invoke<void>("write_csv", { output }),
+  writeCsv: (output: string, agencies: AgencyId[]) => invoke<void>("write_csv", { output, agencies }),
   history: (search: string, limit: number, offset: number) =>
     invoke<(PastEntry & { thumb: string })[]>("history", { search, limit, offset }),
   deletePast: (id: number) => invoke<void>("delete_past", { id }),
@@ -98,7 +99,7 @@ export const api = {
   hasKey: () => invoke<boolean>("has_key"),
   saveKey: (key: string) => invoke<void>("save_key", { key }),
   deleteKey: () => invoke<void>("delete_key"),
-  openPage: (page: "keys" | "adobe" | "shutterstock") => invoke<void>("open_page", { page }),
+  openPage: (page: "keys" | { upload: AgencyId } | { rules: AgencyId }) => invoke<void>("open_page", { page }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   onDrag: (act: (drag: DragDropEvent) => void) => getCurrentWebview().onDragDropEvent((event) => act(event.payload)),
   /** `allow` decides if the window can close now. */

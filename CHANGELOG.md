@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Agencies: choose the ones you sell on out of ten, see what each of them wants, and get warnings for those only
+- CSV files for Pond5, iStock, Depositphotos, 123RF, Vecteezy and Magnific (Freepik), next to Adobe Stock and Shutterstock
 - Names of copies come without accents and special characters, because some agencies drop them and then the CSV does not match
 
 ## 0.13.0

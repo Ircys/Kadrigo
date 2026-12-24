@@ -20,15 +20,15 @@ The app isn't signed yet, so Windows may warn you about it. Click "More info", t
 ## How it works
 
 Choose a folder with JPG, HEIC, TIFF, MP4 or MOV files, then click **Describe** or **Write myself**. When the texts look right,
-click **Save**. Copies land in a new folder next to the original one, along with CSV files for Adobe Stock and
-Shutterstock. The originals stay as they were. If a file already has texts inside, from Lightroom for example, you start
+click **Save**. Copies land in a new folder next to the original one, along with CSV files for your
+agencies. The originals stay as they were. If a file already has texts inside, from Lightroom for example, you start
 with those.
 
 The AI does not guess places, so tell it where you were: once for the whole folder, or on the card of a single file. Any
 language will do.
 
-The app also tells you when a file does not meet the technical rules of Adobe Stock or Shutterstock, for example when a
-photo is under 4 MP or a clip is longer than 60 seconds. It points out files that look out of focus, and shots that look
+The app also tells you when a file does not meet the technical rules of your agencies, for example when a photo is under
+4 MP or a clip is longer than 60 seconds. It points out files that look out of focus, and shots that look
 almost the same, since agencies often refuse those. The cross on a card leaves a file out.
 
 Copies come out in formats that agencies take. HEIC photos from an iPhone, TIFF files and photos in Adobe RGB or Display P3
@@ -45,6 +45,27 @@ Everything you describe is kept in History, where you can search it and copy it 
 metadata.
 
 ![History of described files](docs/history.png)
+
+## Agencies
+
+Click **Agencies** and tick the ones you sell on. The same window shows what each of them wants.
+
+| Agency | Checks files | CSV |
+| --- | --- | --- |
+| Adobe Stock | photos, clips | official format |
+| Shutterstock | photos, clips | official format |
+| Pond5 | photos, clips | official format |
+| Magnific (Freepik) | photos, clips | official format |
+| iStock (Getty Images) | no, the rules need an account | unconfirmed |
+| Depositphotos | photos, clips | unconfirmed |
+| 123RF | photos, clips | unconfirmed |
+| Vecteezy | photos, clips | unconfirmed |
+| Dreamstime | photos | none, texts go inside the files |
+| Alamy | photos | none, texts go inside the files |
+
+Unconfirmed means that the agency does not describe the format openly, so it comes from descriptions by other contributors. Try
+those with one file first. None of the CSV files has been through a real upload yet. If one fails, please
+[open an issue](../../issues/new/choose).
 
 ## Brands in the picture
 
@@ -130,4 +151,4 @@ Kadrigo is designed and tested by [Ircys](https://github.com/Ircys), with code w
 [GPL-3.0](LICENSE). Kadrigo comes with [FFmpeg and ExifTool](installer/THIRD-PARTY-LICENSES.txt), and the installed app
 lists the licenses of all its libraries in `THIRD-PARTY-LICENSES.txt`. The photos in the screenshots are public domain,
 from [scikit-image](https://scikit-image.org), and the clip and the light meter come from
-[Pexels](https://www.pexels.com). This project has no ties to Adobe, Shutterstock or Anthropic.
+[Pexels](https://www.pexels.com). This project has no ties to Anthropic or to any of the agencies.

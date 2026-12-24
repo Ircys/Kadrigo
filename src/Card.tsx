@@ -46,8 +46,8 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
   const editorial = licenseOf(item, shared) === "editorial";
   const brands = brandsOf(item, shared);
   const clean = brands.length > 0 && item.check?.clean;
-  const limits = limitsOf(item, saving.convert);
-  const few = draft && tooFew(draft);
+  const limits = limitsOf(item, shared, saving.convert);
+  const few = draft && tooFew(draft, shared.agencies);
   const copy = copyOf(item, saving);
   const prefix = prefixOf(item, shared);
   const place = placeOf(item, shared);
@@ -138,7 +138,12 @@ export const Card = memo(function Card({ item, shared, saving, categories, hasKe
             <Field label="Keywords" used={parseKeywords(draft.keywords).length} max={LIMITS.keywords} few={few?.keywords}>
               <textarea value={draft.keywords} onChange={(e) => edit({ keywords: e.target.value })} />
             </Field>
-            <CategoryPicker draft={draft} adobe={categories.adobe} shutterstock={categories[item.kind]} onEdit={edit} />
+            <CategoryPicker
+              draft={draft}
+              adobe={shared.agencies.includes("adobe") ? categories.adobe : []}
+              shutterstock={shared.agencies.includes("shutterstock") ? categories[item.kind] : []}
+              onEdit={edit}
+            />
           </fieldset>
         )}
         {!busy && item.info && (
@@ -178,32 +183,40 @@ function Field(props: { label: string; used: number; max: number; few?: string; 
   );
 }
 
+/** Empty lists belong to agencies that were not chosen. */
 type PickerProps = { draft: Draft; adobe: string[]; shutterstock: string[]; onEdit: (change: Partial<Draft>) => void };
 
 function CategoryPicker({ draft, adobe, shutterstock, onEdit }: PickerProps) {
   const [first = "", second = ""] = draft.shutterstock;
   const pick = (names: string[]) => onEdit({ shutterstock: [...new Set(names.filter(Boolean))] });
   const options = shutterstock.map((name) => <option key={name}>{name}</option>);
+  if (!adobe.length && !shutterstock.length) return null;
   return (
     <div className="categories">
-      <label>
-        <span>Adobe Stock category</span>
-        <select value={draft.adobe ?? ""} onChange={(e) => onEdit({ adobe: Number(e.target.value) || null })}>
-          <option value="">None</option>
-          {adobe.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
-        </select>
-      </label>
-      <label>
-        <span>Shutterstock categories</span>
-        <select value={first} onChange={(e) => pick([e.target.value, second])}>
-          <option value="">None</option>
-          {options}
-        </select>
-      </label>
-      <select aria-label="Second Shutterstock category" value={second} disabled={!first} onChange={(e) => pick([first, e.target.value])}>
-        <option value="">None</option>
-        {options}
-      </select>
+      {adobe.length > 0 && (
+        <label>
+          <span>Adobe Stock category</span>
+          <select value={draft.adobe ?? ""} onChange={(e) => onEdit({ adobe: Number(e.target.value) || null })}>
+            <option value="">None</option>
+            {adobe.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+          </select>
+        </label>
+      )}
+      {shutterstock.length > 0 && (
+        <>
+          <label>
+            <span>Shutterstock categories</span>
+            <select value={first} onChange={(e) => pick([e.target.value, second])}>
+              <option value="">None</option>
+              {options}
+            </select>
+          </label>
+          <select aria-label="Second Shutterstock category" value={second} disabled={!first} onChange={(e) => pick([first, e.target.value])}>
+            <option value="">None</option>
+            {options}
+          </select>
+        </>
+      )}
     </div>
   );
 }

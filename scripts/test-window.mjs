@@ -2,6 +2,7 @@
 // The app has to run with --remote-debugging-port=9222, see .github/workflows/windows.yml.
 // node scripts/test-window.mjs <folder with test files> <folder for screenshots>
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 
 const [folder, pictures] = process.argv.slice(2);
@@ -198,9 +199,17 @@ try {
   await text("The dust is gone.");
   await button("Save as new clip").click();
   await text(/^Saved Retouched.phone dusty-edit1\.mp4/);
+  await button("Agencies").click();
+  await page.getByLabel("Pond5", { exact: true }).check();
+  await page.getByLabel("Adobe Stock", { exact: true }).uncheck();
+  await shot("agencies");
+  await button("Done").click();
   await fill("phone.heic", "Green and orange", "Two flat colors.", "green, orange");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");
+  const csv = readdirSync(`${phone} - tagged`).filter((name) => name.endsWith(".csv"));
+  assert.deepEqual(csv.sort(), ["pond5.csv", "shutterstock.csv"]);
+  assert.match(readFileSync(`${phone} - tagged/pond5.csv`, "utf8"), /phone\.jpg,Green and orange,Two flat colors\.,"green, orange",,,no/);
   await open(`${phone} - tagged`);
   await text("1 file already had texts inside.");
   assert.match(await says("phone.jpg"), /1200 × 1800/);

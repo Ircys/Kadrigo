@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 
 const PAGES = [
   {
+    title: "Choose your agencies",
+    text: ["Click Agencies and tick the ones you sell on. The app then checks your files against their rules and prepares their CSV files. The same window shows what each agency wants."],
+  },
+  {
     title: "Pick a folder",
     text: ["Choose the folder with your photos (JPG, HEIC, TIFF) and clips (MP4, MOV). Subfolders are included."],
   },
@@ -23,7 +27,7 @@ const PAGES = [
   {
     title: "Check the text",
     text: [
-      "Fix anything you like. The counters show the agency limits: 70 characters for a title, 200 for a description, 49 keywords.",
+      "Fix anything you like. The counters show limits that fit every agency: 70 characters for a title, 200 for a description, 49 keywords.",
       "Put the most important keywords first. Adobe Stock gives the first 10 the most weight.",
       "To add or remove a word in the whole folder, use the Keywords bar above the list.",
       "Trim cuts out a part of a clip, steadies or straightens it, slows down one shot at 48 fps or more, or saves a frame as a photo. Retouch removes or blurs a logo, cleans dust spots, and crops or straightens a photo. Both save a new file, and the original stays.",
@@ -35,7 +39,7 @@ const PAGES = [
     text: [
       "Tagged copies go to a new folder next to the old one, with “- tagged” in its name. The originals are not touched.",
       "Photos and clips in formats that agencies refuse are converted on the way, for example HEIC to JPG. The card shows what the copy will be.",
-      "The same folder gets adobe-stock.csv and shutterstock.csv. Agencies read the texts from the files, and you can also upload the CSV if a field comes up empty.",
+      "The same folder gets a CSV file for each chosen agency that takes one. Agencies read the texts from the files, and you can also upload the CSV if a field comes up empty.",
       "History keeps every text you made, with a Copy button.",
     ],
   },

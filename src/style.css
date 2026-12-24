@@ -230,3 +230,16 @@ dialog ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
   .ai { grid-template-columns: 1fr; gap: 12px; }
   .card { grid-template-columns: 180px minmax(0, 1fr); }
 }
+
+.agencies { width: min(640px, 92vw); }
+.agencies > ul { list-style: none; margin: 0; padding: 0; max-height: 56vh; overflow-y: auto; }
+.agencies > ul > li { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; align-items: center; padding: 8px 4px; border-top: 1px solid var(--line); position: relative; }
+.agencies details { grid-column: 2; }
+.agencies summary { position: absolute; top: 8px; right: 8px; cursor: pointer; color: var(--dim); }
+.agencies dl, .agencies details ul { margin: 8px 0; }
+.agencies dl > div { display: grid; grid-template-columns: 84px 1fr; gap: 10px; }
+.agencies dt { color: var(--dim); }
+.agencies dd { margin: 0; }
+.agencies details ul { padding-left: 18px; }
+.agencies details p { margin: 0 0 6px; display: flex; gap: 16px; }
+.upload { display: inline-flex; flex-wrap: wrap; gap: 0 10px; }

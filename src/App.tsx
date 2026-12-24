@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { version } from "../package.json";
+import { AgenciesDialog } from "./AgenciesDialog";
+import { agenciesOf, chosenAgencies, namesOf, rememberAgencies, type AgencyId } from "./agencies";
 import { api, pool, type AiError, type Categories, type Changes, type Kind, type Quality, type Saving, type ScanItem } from "./api";
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
@@ -41,7 +43,9 @@ export function App() {
   });
   const [license, setLicense] = useState<License>("commercial");
   const [place, setPlace] = useState<Place>(NOWHERE);
-  const shared = useMemo(() => ({ license, place }), [license, place]);
+  const [agencies, setAgencies] = useState(chosenAgencies);
+  const [agenciesOpen, setAgenciesOpen] = useState(false);
+  const shared = useMemo(() => ({ license, place, agencies }), [license, place, agencies]);
   const [items, setItems] = useState<Item[]>([]);
   const [others, setOthers] = useState<Record<string, number>>({});
   const itemsNow = useRef(items);
@@ -350,6 +354,13 @@ export function App() {
     return addMade(changes.steady ? "Steadying" : changes.degrees ? "Straightening" : "Trimming", from, (onProgress) => api.trim(item.id, start, end, changes, output, onProgress));
   }
 
+  /** The folder with finished files gets the CSV files of the new choice right away. */
+  function changeAgencies(chosen: AgencyId[]) {
+    setAgencies(chosen);
+    rememberAgencies(chosen);
+    if (saved) api.writeCsv(output, chosen).catch((e) => setMessage({ text: String(e), error: true }));
+  }
+
   /** Copies that the option changes have to be saved again. */
   function changeSaving(change: Partial<Saving>, touches: (item: Item) => unknown) {
     setSaving((now) => ({ ...now, ...change }));
@@ -408,7 +419,7 @@ export function App() {
     });
     const stopped = stop.current;
     try {
-      await api.writeCsv(output);
+      await api.writeCsv(output, agencies);
     } catch (e) {
       setMessage({ text: String(e), error: true });
       return;
@@ -416,8 +427,8 @@ export function App() {
     const long = saving.short ? 0 : ids.filter((id) => byId.get(id)!.short).length;
     if (failed) setMessage({ text: `Could not save ${files(failed)}.`, error: true });
     else if (stopped) setMessage({ text: "Stopped." });
-    else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a long or repeated name: agencies may not match ${long === 1 ? "it" : "them"} with the CSV.` });
-    else setMessage({ text: `${files(ids.length)} saved, with CSV files.`, upload: true });
+    else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a long, repeated or accented name: agencies may not match ${long === 1 ? "it" : "them"} with the CSV.` });
+    else setMessage({ text: `${files(ids.length)} saved${agenciesOf(agencies).some((agency) => agency.csv) ? ", with CSV files" : ""}.`, upload: true });
   }
 
   const edit = useCallback((id: number, draft: Draft) => update(id, { draft, status: isBlank(draft) ? "ready" : "described", error: undefined }), [update]);
@@ -514,6 +525,7 @@ export function App() {
         <nav>
           {(source || inHistory) && <button disabled={!!work} onClick={goHome}>Home</button>}
           {!inHistory && <button onClick={() => (flush(), setInHistory(true))}>History</button>}
+          <button disabled={!!work} onClick={() => setAgenciesOpen(true)}>Agencies</button>
           <button onClick={() => setGuideOpen(true)}>Guide</button>
           <button onClick={() => setKeyOpen(true)}>{hasKey ? "API key" : "Add API key"}</button>
         </nav>
@@ -532,16 +544,23 @@ export function App() {
               </p>
             )}
             <Folder label="Save copies to" path={output} onPick={pickOutput} disabled={!!work} />
+            <div className="folder">
+              <span className="label">Agencies</span>
+              <span className="path">{namesOf(agenciesOf(agencies)) || "None chosen"}</span>
+              <div className="buttons">
+                <button disabled={!!work} onClick={() => setAgenciesOpen(true)}>Change</button>
+              </div>
+            </div>
             {items.some((i) => i.short) && (
               <label className="check">
                 <input type="checkbox" checked={saving.short} disabled={!!work} onChange={(e) => changeSaving({ short: e.target.checked }, (i) => i.short)} />
-                Short and unique names for copies <span className="hint">Adobe Stock limit: 30 characters</span>
+                Simple names for copies <span className="hint">up to 30 characters, no accents</span>
               </label>
             )}
             {fixable.length > 0 && (
               <label className="check">
                 <input type="checkbox" checked={saving.convert} disabled={!!work} onChange={(e) => changeSaving({ convert: e.target.checked }, (i) => i.info?.fix)} />
-                Convert copies to {fixable.join(" and ")} <span className="hint">formats that Adobe Stock takes</span>
+                Convert copies to {fixable.join(" and ")} <span className="hint">formats that agencies take</span>
               </label>
             )}
             {used.some((i) => i.info?.sound) && (
@@ -641,10 +660,12 @@ export function App() {
                     Show
                   </button>
                 )}
-                {message.upload && (
-                  <span>
-                    Upload to <button className="link" onClick={() => api.openPage("adobe")}>Adobe Stock</button> or{" "}
-                    <button className="link" onClick={() => api.openPage("shutterstock")}>Shutterstock</button>
+                {message.upload && agencies.length > 0 && (
+                  <span className="upload">
+                    Upload to{" "}
+                    {agenciesOf(agencies).map((agency) => (
+                      <button key={agency.id} className="link" onClick={() => api.openPage({ upload: agency.id })}>{namesOf([agency])}</button>
+                    ))}
                   </span>
                 )}
                 {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>Change the limit</button>}
@@ -685,6 +706,7 @@ export function App() {
 
       {dragged && <div className="drop">Drop to open this folder</div>}
       {keyOpen && <KeyDialog hasKey={hasKey} onChange={setHasKey} onClose={() => setKeyOpen(false)} />}
+      {agenciesOpen && <AgenciesDialog chosen={agencies} onChange={changeAgencies} onClose={() => setAgenciesOpen(false)} />}
       {guideOpen && <Guide onClose={closeGuide} />}
       {toCheck && (
         <CheckDialog

@@ -4,7 +4,7 @@ mod key;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use kadrigo_core::adjust::{self, Adjust};
-use kadrigo_core::agency;
+use kadrigo_core::agency::{self, Agency};
 use kadrigo_core::ai::{self, AiError, Described, Editorial, Notes, Quality};
 use kadrigo_core::brands::{self, Checked};
 use kadrigo_core::dust::Spot;
@@ -613,8 +613,8 @@ async fn remember(app: tauri::AppHandle, id: u64, entry: Entry) -> Result<(), St
 }
 
 #[tauri::command]
-async fn write_csv(app: tauri::AppHandle, output: PathBuf) -> Result<(), String> {
-    blocking(move || agency::write_csv(&output, &app.state::<App>().history.saved_in(&output)?)).await
+async fn write_csv(app: tauri::AppHandle, output: PathBuf, agencies: Vec<Agency>) -> Result<(), String> {
+    blocking(move || agency::write_csv(&output, &app.state::<App>().history.saved_in(&output)?, &agencies)).await
 }
 
 #[derive(Serialize)]
@@ -680,16 +680,40 @@ async fn delete_key() -> Result<(), String> {
 #[serde(rename_all = "lowercase")]
 enum Page {
     Keys,
-    Adobe,
-    Shutterstock,
+    /// Where files are uploaded.
+    Upload(Agency),
+    /// Where the agency describes its rules.
+    Rules(Agency),
 }
 
 #[tauri::command]
 fn open_page(app: tauri::AppHandle, page: Page) -> Result<(), String> {
     let address = match page {
         Page::Keys => "https://platform.claude.com/settings/keys",
-        Page::Adobe => "https://contributor.stock.adobe.com/",
-        Page::Shutterstock => "https://submit.shutterstock.com/",
+        Page::Upload(agency) => match agency {
+            Agency::Adobe => "https://contributor.stock.adobe.com/",
+            Agency::Shutterstock => "https://submit.shutterstock.com/",
+            Agency::IStock => "https://esp.gettyimages.com/",
+            Agency::Pond5 => "https://www.pond5.com/index.php?page=my_uploads",
+            Agency::Depositphotos => "https://depositphotos.com/contributors.html",
+            Agency::Rf123 => "https://www.123rf.com/contributors/",
+            Agency::Dreamstime => "https://www.dreamstime.com/",
+            Agency::Vecteezy => "https://contributors.vecteezy.com/uploads",
+            Agency::Magnific => "https://www.magnific.com/ai/contributors/web-upload-method",
+            Agency::Alamy => "https://www.alamy.com/contributor/",
+        },
+        Page::Rules(agency) => match agency {
+            Agency::Adobe => "https://helpx.adobe.com/stock/contributor/submit-your-content/submit-photos/photo-submission-overview.html",
+            Agency::Shutterstock => "https://submit.shutterstock.com/help/en/articles/10594702-description-and-keyword-best-practices",
+            Agency::IStock => "https://contributors.gettyimages.com/article/9146",
+            Agency::Pond5 => "https://contributor.pond5.com/getting-started/preparing-your-files/",
+            Agency::Depositphotos => "https://depositphotos.com/seller-price.html",
+            Agency::Rf123 => "https://www.123rf.com/submit/photographersfaq.php",
+            Agency::Dreamstime => "https://www.dreamstime.com/faq13-do-my-images-have-to-meet-certain-size-or-format-requirements",
+            Agency::Vecteezy => "https://eezycontributors.zendesk.com/hc/en-us/articles/360032985951-Content-Guidelines",
+            Agency::Magnific => "https://www.magnific.com/ai/contributors/content-submission-requirements",
+            Agency::Alamy => "https://www.alamy.com/help/contributor-uploading",
+        },
     };
     app.opener().open_url(address, None::<&str>).map_err(|e| e.to_string())
 }
