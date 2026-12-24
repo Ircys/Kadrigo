@@ -1,0 +1,45 @@
+name: Real files
+
+# Goes through hundreds of clips from old cameras, phones and programs that FFmpeg collects for its own tests.
+# Some of them are damaged on purpose, so a file that fails does not fail the check. Read the list at the end.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/files.yml
+      - crates/core/examples/pipeline.rs
+      - crates/core/src/convert.rs
+      - crates/core/src/fragments.rs
+      - crates/core/src/preview.rs
+      - crates/core/src/scan.rs
+
+permissions:
+  contents: read
+
+jobs:
+  clips:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/test-tools.sh >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        with:
+          path: clips
+          key: clips-1
+      - name: Download the clips
+        run: |
+          types=(mp4 mov m4v avi mkv webm mts m2ts mpg mpeg wmv 3gp MP4 MOV AVI MTS)
+          [ -d clips ] || rsync -rm --min-size=100k --max-size=60m --include='*/' "${types[@]/#/--include=*.}" --exclude='*' rsync://fate-suite.ffmpeg.org/fate-suite/ clips
+          find clips -type f | sed 's/.*\.//' | sort | uniq -c
+      - run: cargo build --release -p kadrigo-core --example pipeline
+      - name: Preview, convert and save each of them
+        run: |
+          mkdir -p logs
+          go() { timeout 1500 target/release/examples/pipeline . "$1" "made/$(basename "$1")" quick > "logs/$(basename "$1").log" 2>&1 || true; }
+          export -f go
+          find clips -mindepth 1 -maxdepth 1 -type d -print0 | xargs -0 -P 4 -I{} bash -c 'go "$1"' - {}
+          grep -H "^OK" logs/*.log || true
+          echo; echo "== Failed"
+          grep -HEv "^OK|failed$" logs/*.log || true
+          echo; echo "$(cat logs/*.log | grep -c ^OK) fine, $(cat logs/*.log | grep -c ^FAIL) failed"
