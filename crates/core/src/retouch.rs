@@ -283,11 +283,13 @@ impl Area {
 
 /// The best JPEG quality that fits the size limit.
 pub(crate) fn encode(tools: &Tools, (width, height): (usize, usize), raw: &Path, target: &Path) -> Result<(), String> {
+    // FFmpeg cannot write more than about 170 MP with full color detail.
+    let pixels = if width * height > 150_000_000 { "yuvj422p" } else { "yuvj444p" };
     for quality in 1..=5 {
         let mut ffmpeg = command(&tools.ffmpeg);
         ffmpeg.args(["-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s"]);
         ffmpeg.arg(format!("{width}x{height}")).arg("-i").arg(raw);
-        ffmpeg.args(["-vf", "scale=flags=accurate_rnd+full_chroma_int:out_range=full,format=yuvj444p", "-c:v", "mjpeg"]);
+        ffmpeg.args(["-vf", &format!("scale=flags=accurate_rnd+full_chroma_int:out_range=full,format={pixels}"), "-c:v", "mjpeg"]);
         ffmpeg.args(["-flags:v", "+bitexact", "-fflags", "+bitexact", "-huffman", "optimal", "-qmin", "1", "-q:v", &quality.to_string()]);
         ffmpeg.args(["-f", "image2", "-update", "1", "-frames:v", "1"]).arg(target);
         run(&mut ffmpeg, None, "FFmpeg")?;
@@ -326,4 +328,18 @@ pub(crate) fn copy_tags(
     args.push("-IFD0:Orientation#=1".into());
     args.push(path(target));
     tools.exiftool(&args).map(|_| ())
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_photo_from_a_200_mp_phone_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (raw, target) = (dir.path().join("raw"), dir.path().join("a.jpg"));
+        fs::File::create(&raw).unwrap().set_len(16320 * 12240 * 3).unwrap();
+        encode(&Tools::locate(Path::new(".")), (16320, 12240), &raw, &target).unwrap();
+        assert!(fs::metadata(&target).unwrap().len() > 100_000);
+    }
 }
