@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
 
 - Mark which files you have uploaded to which agency, for the whole folder or for one file. History shows it too
 
