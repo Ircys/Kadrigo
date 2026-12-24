@@ -19,7 +19,7 @@ The app isn't signed yet, so Windows may warn you about it. Click "More info", t
 
 ## How it works
 
-Choose a folder with JPG, HEIC, TIFF, MP4 or MOV files, then click **Describe** or **Write myself**. When the texts look right,
+Choose a folder with photos or clips, then click **Describe** or **Write myself**. When the texts look right,
 click **Save**. Copies land in a new folder next to the original one, along with CSV files for your
 agencies. The originals stay as they were. If a file already has texts inside, from Lightroom for example, you start
 with those.
@@ -31,9 +31,14 @@ The app also tells you when a file does not meet the technical rules of your age
 4 MP or a clip is longer than 60 seconds. It points out files that look out of focus, and shots that look
 almost the same, since agencies often refuse those. **Leave out** skips a file.
 
-Copies come out in formats that agencies take. HEIC photos from an iPhone, TIFF files and photos in Adobe RGB or Display P3
-become JPG in sRGB. H.265 clips become H.264, HDR ones get ordinary brightness, and a clip at 29.9 or 24.95 frames per
-second gets a round number. You can turn this off.
+Kadrigo opens these files:
+
+- Photos: JPG, PNG, HEIC, TIFF, WebP, AVIF, BMP
+- Clips: MP4, MOV, M4V, MKV, AVI, WebM, MTS, M2TS, MPG, WMV, 3GP
+
+Copies come out in formats that agencies take. Photos become JPG in sRGB. Only a PNG with an empty background stays a PNG,
+because Adobe Stock and Vecteezy take those. Clips other than MOV become MP4, H.265 becomes H.264, HDR ones get ordinary brightness, and a clip at 29.9 or 24.95 frames per
+second gets a round number. You can turn this off for files that agencies would take as they are.
 
 Clips can be saved without sound. Shutterstock refuses commercial clips with unnecessary sound, and voices need a model
 release.
@@ -169,6 +174,14 @@ set a limit it will not go over.
 - uploading to agencies
 
 Missing something, or found a bug? [Open an issue](../../issues/new/choose).
+
+## Support
+
+Kadrigo is free, with all its features. If it saves you time, you can [support it](https://github.com/sponsors/Ircys). There
+is a **Donate** button in the app too.
+
+**Feedback** in the app helps with bug reports. It lists the version, the types of your files and the last errors, without
+names of files, and you decide whether to send it. The app collects nothing on its own.
 
 ## Building
 

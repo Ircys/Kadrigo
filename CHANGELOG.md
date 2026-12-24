@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.0
+
+- PNG photos. A picture with an empty background stays a PNG, for Adobe Stock and Vecteezy. Any other becomes JPG
+- WebP, AVIF and BMP photos become JPG
+- M4V, MKV, AVI, WebM, MTS, M2TS, MPG, WMV and 3GP clips become MP4 in H.264. They can be trimmed and retouched too
+- **Donate** at the top of the window. Kadrigo stays free with all its features
+- **Feedback** opens a form and prepares the details for a bug report, without names of your files. The app sends nothing on its own
+- Fixed: after opening a folder again, an uneven frame rate such as 24.95 was no longer corrected in the copies
+
 ## 0.17.1
 
 - Fixed: a local model stopped working once the monthly limit for paid AI was reached, although it is free
