@@ -30,6 +30,16 @@ const text = (what) => page.getByText(what).first().waitFor();
 let count = 0;
 const shot = (name) => page.screenshot({ path: `${pictures}/${++count}-${name}.png` });
 const idle = () => page.waitForFunction(() => document.querySelector(".paper") && !document.querySelector(".paper.busy, .note"));
+async function open(folder) {
+  await page.evaluate((folder) => localStorage.setItem("recent", JSON.stringify([folder])), folder);
+  await button("Home").click();
+  await button(folder).click();
+}
+async function fill(name, title, description, keywords) {
+  await card(name).getByLabel("Title").fill(title);
+  await card(name).getByLabel("Description").fill(description);
+  await card(name).getByLabel("Keywords").fill(keywords);
+}
 /** Drags across a part of the picture. Positions go from 0 to 1. */
 async function drag(...points) {
   const box = await page.locator(".paper").boundingBox();
@@ -61,9 +71,7 @@ try {
   await page.reload();
   await button(folder).click();
   await button("Write myself").click();
-  await card("photo.jpg").getByLabel("Title").fill("Red box");
-  await card("photo.jpg").getByLabel("Description").fill("A red box on a gray wall.");
-  await card("photo.jpg").getByLabel("Keywords").fill("box, wall");
+  await fill("photo.jpg", "Red box", "A red box on a gray wall.", "box, wall");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");
   await shot("saved");
@@ -115,20 +123,27 @@ try {
 
   assert.match(await card("clip.mp4").innerText(), /25 fps · sound/);
   await page.getByLabel("Save clips without sound").check();
-  await card("clip.mp4").getByLabel("Title").fill("Ściana");
-  await card("clip.mp4").getByLabel("Description").fill("A red box and a gray wall.");
-  await card("clip.mp4").getByLabel("Keywords").fill("wall, żółty");
+  await fill("clip.mp4", "Ściana", "A red box and a gray wall.", "wall, żółty");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");
-  const tagged = `${folder} - tagged`;
-  await page.evaluate((tagged) => localStorage.setItem("recent", JSON.stringify([tagged])), tagged);
-  await button("Home").click();
-  await button(tagged).click();
+  await open(`${folder} - tagged`);
   await text("2 files already had texts inside.");
   assert.equal(await card("clip.mp4").getByLabel("Title").inputValue(), "Ściana");
   assert.equal(await card("clip.mp4").getByLabel("Keywords").inputValue(), "wall, żółty");
   assert.doesNotMatch(await card("clip.mp4").innerText(), /sound/);
   await shot("saved copies");
+
+  const phone = `${folder} z telefonu`;
+  await open(phone);
+  await text("Copy: phone.jpg · JPG in sRGB");
+  await button("Write myself").click();
+  await fill("phone.heic", "Green and orange", "Two flat colors.", "green, orange");
+  await button("Save 1 file").click();
+  await text("1 file saved, with CSV files");
+  await open(`${phone} - tagged`);
+  await text("1 file already had texts inside.");
+  assert.match(await card("phone.jpg").innerText(), /1200 × 1800/);
+  await shot("photo from a phone");
 
   await button("History").click();
   await page.locator(".past").first().waitFor();

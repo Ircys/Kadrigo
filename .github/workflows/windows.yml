@@ -75,10 +75,12 @@ jobs:
           "$ff" -v error -f lavfi -i testsrc2=s=3840x2160:r=25:d=2 -c:v prores_ks -pix_fmt yuv422p10le "Próba/prores.mov"
           "$ff" -v error -f lavfi -i testsrc2=s=2160x3840:r=60:d=3 -pix_fmt yuv420p -movflags +frag_keyframe+empty_moov "Próba/kawałki.mp4"
           "$ff" -v error -f lavfi -i testsrc2=s=1920x1080:r=24:d=2 -c:v libx265 -pix_fmt yuv420p10le -tag:v hvc1 -x265-params log-level=error "Próba/telefon.mov"
+          "$ff" -v error -f lavfi -i "testsrc2=s=1920x1080:r=30:d=2,format=yuv420p10le" -c:v libx265 -tag:v hvc1 -x265-params log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc "Próba/jasność HDR.mov"
+          cp "$GITHUB_WORKSPACE/crates/core/tests/data/phone.heic" "Próba/zdjęcie z telefonu.HEIC"
           for tools in "$app" "$PWD/Program Żółw"; do
             rm -rf Gotowe
             "$GITHUB_WORKSPACE/pipeline/pipeline.exe" "$(cygpath -w "$tools")" "$(cygpath -w "$PWD/Próba")" "$(cygpath -w "$PWD/Gotowe")" | tee result.txt
-            grep -q "5 files, 0 failed" result.txt
+            grep -q "7 files, 0 failed" result.txt
           done
       - name: Read-only files in folders with a path over 260 characters
         shell: bash
@@ -98,7 +100,7 @@ jobs:
         run: |
           $shell = New-Object -ComObject Shell.Application
           $clips = Get-ChildItem "$env:LOCALAPPDATA\Temp\Gotowe" -Recurse -Include *.mp4, *.mov
-          if ($clips.Count -ne 4) { throw "Clips: $($clips.Count)" }
+          if ($clips.Count -ne 5) { throw "Clips: $($clips.Count)" }
           foreach ($clip in $clips) {
             $item = $shell.Namespace($clip.DirectoryName).ParseName($clip.Name)
             $title = $item.ExtendedProperty('System.Title')
@@ -129,7 +131,8 @@ jobs:
         timeout-minutes: 8
         run: |
           app="$LOCALAPPDATA/Programs/Kadrigo"
-          mkdir -p Okno screenshots
+          mkdir -p Okno "Okno z telefonu" screenshots
+          cp crates/core/tests/data/phone.heic "Okno z telefonu/"
           scene="color=0x608080:s=2800x1700:r=25:d=4,noise=alls=100:all_seed=7,gblur=sigma=3,drawbox=x=1220:y=700:w=280:h=170:c=red:t=fill,drawbox=x=1260:y=730:w=90:h=50:c=white:t=fill"
           "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i "$scene,crop=1920:1080:x='380+60*sin(2*t)':y='220+20*t'" -f lavfi -i sine=d=4 -pix_fmt yuv420p -g 25 Okno/clip.mp4
           "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i "$scene,crop=2560:1440:120:60" -frames:v 1 -update 1 -q:v 2 Okno/photo.jpg

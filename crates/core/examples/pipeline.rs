@@ -25,13 +25,22 @@ fn main() {
         let result = preview::make(&tools, file, &work).and_then(|p| {
             let bytes: usize = p.frames.iter().map(|f| f.jpeg.len()).sum();
             let seen = start.elapsed().as_secs_f32();
-            write::write(&tools, file, output, &ai::sample(file).meta)?;
+            let (must, may) = (p.info.fix.clone().filter(|fix| fix.must), p.info.fix.clone().filter(|fix| !fix.must));
+            write::write(&tools, &file.clone().converted(must), output, &ai::sample(file).meta)?;
+            if may.is_some() {
+                let folder = std::env::temp_dir().join("kadrigo-converted");
+                let saved = write::write(&tools, &file.clone().converted(may), &folder, &ai::sample(file).meta)?;
+                let saved = MediaFile::open(&folder, saved.strip_prefix(&folder).map_err(|e| e.to_string())?.into())?;
+                if let Some(fix) = preview::make(&tools, &saved, &work)?.info.fix {
+                    return Err(format!("Still to be converted to {}", fix.label));
+                }
+            }
             let saved = start.elapsed().as_secs_f32();
             let edited = edit(&tools, file, &std::env::temp_dir().join("kadrigo-edits"))?;
             Ok(format!(
-                "{}x{} {:.1}s {:.0}fps, {} frames, {} kB of {} kB, preview {seen:.1}s, save {:.1}s, edit {:.1}s to {} kB",
+                "{}x{} {:.1}s {:.0}fps, {} frames, {} kB of {} kB{}, preview {seen:.1}s, save {:.1}s, edit {:.1}s to {} kB",
                 p.info.width, p.info.height, p.info.duration, p.info.fps, p.frames.len(), bytes / 1000,
-                file.size / 1000, saved - seen, start.elapsed().as_secs_f32() - saved, edited / 1000
+                file.size / 1000, p.info.fix.map(|fix| format!(", {}", fix.label)).unwrap_or_default(), saved - seen, start.elapsed().as_secs_f32() - saved, edited / 1000
             ))
         });
         match result {
