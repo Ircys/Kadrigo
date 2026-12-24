@@ -29,18 +29,31 @@ Shooting editorial? Set the city, country and date once and they go in front of 
 Everything you describe is kept in History, where you can search it and copy it by hand if an upload form ignores the
 metadata.
 
-In commercial files, the AI also points out the brands and texts it can see. Treat it as a hint: small ones can slip
-through.
-
 ![History of described files](docs/history.png)
+
+## Brands in the picture
+
+Agencies reject commercial files with visible trademarks, so the AI points out the brands and texts it notices while
+describing. When you want a closer look, click **Check for brands**. It goes through up to 20 large frames of a clip, or a
+photo in four parts, and the price is on the button.
+
+If only a part of a clip is clean, the app tells you which one, and **Trim** opens with that part already set. Trimming
+keeps the original quality, because the video isn't compressed again. For the same reason the start can only move to
+certain frames, usually every few seconds or less.
+
+![Trimming a clip](docs/trim.png)
+
+Treat the check as help, not as a guarantee. Something small can still slip through.
 
 ## What leaves your computer
 
 Nothing, if you write the texts yourself. With AI, Anthropic gets a photo scaled down to 1024 px or six frames from a
-clip, with GPS and camera data removed. Your API key is stored in Windows Credential Manager.
+clip, with GPS and camera data removed. **Check for brands** sends more and larger pictures, only for the file you
+click. Your API key is stored in Windows Credential Manager.
 
 You pay Anthropic for the AI directly. Expect around $0.40 per 1,000 photos in Fast mode and about 20 times more in
-Precise, which writes noticeably better.
+Precise, which writes noticeably better. **Check for brands** costs up to about $0.12 per clip in Precise and under $0.01 in
+Fast.
 
 ## Not there yet
 
@@ -68,5 +81,5 @@ Kadrigo is designed and tested by [Ircys](https://github.com/Ircys), with code w
 ## License
 
 [GPL-3.0](LICENSE). Kadrigo comes with [FFmpeg and ExifTool](installer/THIRD-PARTY-LICENSES.txt). The photos in the
-screenshots are public domain, from [scikit-image](https://scikit-image.org). This project has no ties to Adobe,
-Shutterstock or Anthropic.
+screenshots are public domain, from [scikit-image](https://scikit-image.org), and the clip comes from
+[Pexels](https://www.pexels.com). This project has no ties to Adobe, Shutterstock or Anthropic.
