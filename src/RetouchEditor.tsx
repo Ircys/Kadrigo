@@ -1,30 +1,25 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Area, type Effect, type Rect } from "./api";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
+import { follow, pointIn, useZoom } from "./zoom";
 
 type Tool = Effect | "crop";
-type Point = [number, number];
 type Props = { item: Item; editorial: boolean; onClose: () => void; onSave: (crop: Rect | null) => void };
 
 const TOOLS = [["remove", "Remove"], ["blur", "Blur"], ["crop", "Crop"]] as const;
 const SHAPES = [["brush", "Brush"], ["box", "Rectangle"]] as const;
 const BRUSH = { min: 4, max: 60, step: 4 };
-const MAX_ZOOM = 12;
 const MIN_PIXELS = 4e6;
 
 /** Full window for one photo: mark a place, and it is removed or blurred at once. */
 export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
   const before = useRef<HTMLCanvasElement>(null);
   const marks = useRef<HTMLCanvasElement>(null);
   const saving = useRef(false);
-  const anchor = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const [photo, setPhoto] = useState<{ width: number; height: number; step: number } | null>(null);
-  const [room, setRoom] = useState({ width: 1, height: 1 });
-  const [zoom, setZoom] = useState(1);
   const [tool, setTool] = useState<Tool>("remove");
   const [shape, setShape] = useState<"brush" | "box">("brush");
   const [brush, setBrush] = useState(20);
@@ -34,6 +29,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
   const [comparing, setComparing] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
+  const { frame, paper, scale, width: wide, height: high, buttons } = useZoom(photo);
 
   /** Loads a part of the photo from the app and draws it. */
   const draw = useCallback(async (part: Rect | null, wide: number, high: number) => {
@@ -68,45 +64,6 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
     };
   }, [item.id, draw]);
 
-  useEffect(() => {
-    const watcher = new ResizeObserver(() => {
-      const box = stage.current;
-      if (box) setRoom({ width: box.clientWidth, height: box.clientHeight });
-    });
-    watcher.observe(stage.current!);
-    return () => watcher.disconnect();
-  }, []);
-
-  // The whole photo fits at zoom 1.
-  const fit = photo ? Math.min(room.width / photo.width, room.height / photo.height) : 0;
-  const scale = fit * zoom;
-
-  /** Zooms so that the point under the pointer, or the middle, stays where it is. */
-  const zoomBy = useCallback((factor: number, at?: { clientX: number; clientY: number }) => {
-    const box = stage.current!.getBoundingClientRect();
-    const paper = picture.current!.getBoundingClientRect();
-    const [left, top] = at ? [at.clientX - box.left, at.clientY - box.top] : [box.width / 2, box.height / 2];
-    anchor.current = { x: (left + box.left - paper.left) / paper.width, y: (top + box.top - paper.top) / paper.height, left, top };
-    setZoom((z) => Math.min(MAX_ZOOM, Math.max(1, z * factor)));
-  }, []);
-  useLayoutEffect(() => {
-    const point = anchor.current;
-    if (!point || !photo) return;
-    anchor.current = null;
-    stage.current!.scrollTo(point.x * photo.width * scale - point.left, point.y * photo.height * scale - point.top);
-  }, [scale, photo]);
-  useEffect(() => {
-    const box = stage.current!;
-    // React listens passively, and then the whole window would zoom.
-    const wheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      zoomBy(e.deltaY < 0 ? 1.25 : 0.8, e);
-    };
-    box.addEventListener("wheel", wheel, { passive: false });
-    return () => box.removeEventListener("wheel", wheel);
-  }, [zoomBy]);
-
   async function work(change: () => Promise<Rect | null>, count: number) {
     if (!photo) return;
     setBusy(true);
@@ -129,11 +86,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
     if (!photo || busy || e.button !== 0) return;
     e.preventDefault();
     const canvas = marks.current!;
-    const box = canvas.getBoundingClientRect();
-    const at = (event: { clientX: number; clientY: number }): Point => [
-      Math.min(photo.width, Math.max(0, ((event.clientX - box.left) / box.width) * photo.width)),
-      Math.min(photo.height, Math.max(0, ((event.clientY - box.top) / box.height) * photo.height)),
-    ];
+    const at = pointIn(canvas, photo);
     const first = at(e);
     const radius = brush / scale;
     const boxed = tool === "crop" || shape === "box";
@@ -162,21 +115,16 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
       points.push(at(event));
       show();
     };
-    const stop = (event: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
+    const stop = (done: boolean) => {
       const { width, height } = rect();
       const tiny = boxed && Math.min(width, height) * scale < 4;
       if (tool === "crop") return tiny ? setCrop(null) : undefined;
-      if (event.type === "pointercancel" || tiny) return context.clearRect(0, 0, canvas.width, canvas.height);
+      if (!done || tiny) return context.clearRect(0, 0, canvas.width, canvas.height);
       const area: Area = boxed ? { shape: "box", ...rect() } : { shape: "brush", points, radius };
       void work(() => api.retouch.apply(item.id, tool, area), 1);
     };
     if (!boxed) show();
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
+    follow(move, stop);
   }
 
   const dirty = changes > 0 || !!crop;
@@ -231,17 +179,17 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
           >
             Original
           </button>
-          <button className="quiet square" disabled={zoom <= 1} aria-label="Zoom out" title="Ctrl + wheel" onClick={() => zoomBy(1 / 1.5)}><Icon name="minus" /></button>
-          <button className="quiet square" disabled={zoom >= MAX_ZOOM} aria-label="Zoom in" title="Ctrl + wheel" onClick={() => zoomBy(1.5)}><Icon name="plus" /></button>
+          {buttons}
         </div>
       </div>
 
-      <div className="stage" ref={stage} style={{ overflow: zoom > 1 ? "auto" : "hidden" }}>
+      <div className="stage" {...frame}>
         <div
+          ref={paper}
           className={`paper ${busy ? "busy" : ""}`}
           style={{
-            width: (photo?.width ?? 0) * scale,
-            height: (photo?.height ?? 0) * scale,
+            width: wide,
+            height: high,
             cursor: busy ? "progress" : painting ? circle(brush) : "crosshair",
           }}
           onPointerDown={start}
@@ -266,11 +214,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
 
       <footer>
         {leaving ? (
-          <>
-            <p>Leave without saving?</p>
-            <button onClick={() => setLeaving(false)}>Keep editing</button>
-            <button className="primary" onClick={onClose}>Leave</button>
-          </>
+          <Leave onStay={() => setLeaving(false)} onLeave={onClose} />
         ) : (
           <>
             <div>
@@ -308,7 +252,17 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
   );
 }
 
-function Choice<T extends string>(props: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange: (value: T) => void }) {
+export function Leave({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
+  return (
+    <>
+      <p>Leave without saving?</p>
+      <button onClick={onStay}>Keep editing</button>
+      <button className="primary" onClick={onLeave}>Leave</button>
+    </>
+  );
+}
+
+export function Choice<T extends string>(props: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange: (value: T) => void }) {
   return (
     <div className="choice" role="group" aria-label={props.label}>
       {props.options.map(([value, name]) => (
@@ -319,7 +273,7 @@ function Choice<T extends string>(props: { label: string; options: readonly (rea
 }
 
 /** Whole pixels, without going over the edge. */
-const whole = ({ x, y, width, height }: Rect): Rect => {
+export const whole = ({ x, y, width, height }: Rect): Rect => {
   const [left, top] = [Math.ceil(x), Math.ceil(y)];
   return { x: left, y: top, width: Math.max(0, Math.floor(x + width) - left), height: Math.max(0, Math.floor(y + height) - top) };
 };

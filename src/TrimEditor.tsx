@@ -1,27 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Cuts } from "./api";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
+import { clamp, dragTime, Filmstrip, nearest, PlayButtons, usePlayable, usePlayer } from "./player";
 import { clock } from "./text";
 
 /** Agencies take clips of 5 to 60 seconds. */
 const LENGTH = { min: 5, max: 60 };
-const PICTURES = 14;
 
 type Props = { item: Item; part?: [number, number]; onClose: () => void; onTrim: (start: number, end: number) => void };
 
 /** Full window with a player and a timeline. Positions are frame numbers, so nothing falls between frames. */
 export function TrimEditor({ item, part, onClose, onTrim }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const video = useRef<HTMLVideoElement>(null);
   const track = useRef<HTMLDivElement>(null);
-  const wanted = useRef<number | null>(null);
+  const place = useRef(0);
   const [cuts, setCuts] = useState<Cuts | null>(null);
-  const [url, setUrl] = useState("");
   const [error, setError] = useState("");
+  const url = usePlayable(item.id, setError);
   const [range, setRange] = useState<[number, number]>([0, 0]);
-  const [now, setNow] = useState(0);
-  const [playing, setPlaying] = useState(false);
   const [exact, setExact] = useState(true);
 
   useEffect(() => {
@@ -29,8 +26,6 @@ export function TrimEditor({ item, part, onClose, onTrim }: Props) {
     // Otherwise the space bar would press the Close button.
     dialog.current?.focus();
     let current = true;
-    let made = "";
-    const fail = (e: unknown) => current && setError(String(e));
     api.cuts(item.id).then((found) => {
       if (!current) return;
       const last = found.frames.length - 1;
@@ -38,16 +33,10 @@ export function TrimEditor({ item, part, onClose, onTrim }: Props) {
       const end = part ? found.frames.filter((time) => time <= part[1] + 0.001).length - 1 : last;
       setCuts(found);
       setRange(first >= 0 && end > first ? [first, end] : [0, last]);
-      setNow(Math.max(0, first));
-    }, fail);
-    api.playable(item.id).then((bytes) => {
-      if (!current) return;
-      made = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" }));
-      setUrl(made);
-    }, fail);
+      place.current = Math.max(0, first);
+    }, (e) => current && setError(String(e)));
     return () => {
       current = false;
-      if (made) URL.revokeObjectURL(made);
     };
   }, [item.id, part]);
 
@@ -59,20 +48,11 @@ export function TrimEditor({ item, part, onClose, onTrim }: Props) {
   const whole = first === 0 && end === count;
   const ready = !!cuts && !!url;
 
-  /** Shows a frame. While one is loading, only the newest request waits. */
-  const seek = useCallback((frame: number) => {
-    const player = video.current;
-    // The middle of a frame, because its very start can round down to the one before.
-    const time = (frames[frame] + frames[Math.min(frame + 1, count)]) / 2;
-    setNow(frame);
-    if (!player) return;
-    if (player.seeking) wanted.current = time;
-    else player.currentTime = time;
-  }, [frames, count]);
-  const show = (frame: number) => {
-    video.current?.pause();
-    seek(clamp(frame, 0, count - 1));
-  };
+  const { now, playing, seek, show, toggle, events } = usePlayer(frames, first, end, setError);
+  // Once the frames are known, it goes to the start of the selection.
+  useEffect(() => {
+    if (cuts) seek(place.current);
+  }, [cuts, seek]);
   const setStart = (frame: number) => {
     const next: [number, number] = [clamp(frame, 0, end - 1), range[1]];
     setRange(next);
@@ -84,35 +64,6 @@ export function TrimEditor({ item, part, onClose, onTrim }: Props) {
     setRange(next);
     show((exact ? next[1] : withoutEncoding(cuts!, next)[1]) - 1);
   };
-  const toggle = () => {
-    const player = video.current;
-    if (!player || !ready) return;
-    if (!player.paused) return player.pause();
-    if (now < first || now >= end - 1) seek(first);
-    player.play().catch((e) => setError(String(e)));
-  };
-
-  // While playing, the line follows the picture and stops at the end of the selection.
-  useEffect(() => {
-    if (!playing) return;
-    let id = 0;
-    const tick = () => {
-      const player = video.current!;
-      if (!player.seeking) {
-        const frame = frameAt(frames, player.currentTime);
-        if (frame >= end - 1) {
-          player.pause();
-          seek(end - 1);
-          return;
-        }
-        setNow(frame);
-      }
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, [playing, frames, end, seek]);
-
   function onKey(e: React.KeyboardEvent) {
     if (!ready) return;
     const step = e.shiftKey ? Math.max(1, Math.round(count / total)) : 1;
@@ -130,25 +81,9 @@ export function TrimEditor({ item, part, onClose, onTrim }: Props) {
     run();
   }
 
-  /** Follows the pointer until the button is released. */
-  function drag(e: React.PointerEvent, move: (frame: number) => void) {
-    if (!ready || e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    (e.currentTarget as HTMLElement).focus();
-    const box = track.current!.getBoundingClientRect();
-    const at = (x: number) => move(nearest(frames, ((x - box.left) / box.width) * total));
-    const onMove = (event: PointerEvent) => at(event.clientX);
-    const stop = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
-    if (e.currentTarget === track.current) at(e.clientX);
-  }
+  const drag = (e: React.PointerEvent, move: (frame: number) => void) => {
+    if (ready) dragTime(e, track.current!, total, (time) => move(nearest(frames, time)));
+  };
   /** Without compressing, the arrows go from one allowed place to the next. */
   const handleKeys = (frame: number, places: number[], move: (frame: number) => void) => (e: React.KeyboardEvent) => {
     if (!ready || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
@@ -187,33 +122,14 @@ export function TrimEditor({ item, part, onClose, onTrim }: Props) {
         <button className="quiet square" aria-label="Close" title="Close" onClick={onClose}><Icon name="close" /></button>
       </header>
 
-      <div className="stage" onClick={toggle}>
-        {url ? (
-          <video
-            ref={video}
-            src={url}
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-            onLoadedData={() => seek(now)}
-            onSeeked={() => {
-              if (wanted.current === null) return;
-              video.current!.currentTime = wanted.current;
-              wanted.current = null;
-            }}
-          />
-        ) : (
-          item.thumb && <img src={item.thumb} alt="" />
-        )}
+      <div className="stage" onClick={() => ready && toggle()}>
+        {url ? <video src={url} {...events} /> : item.thumb && <img src={item.thumb} alt="" />}
         {error ? <p className="note error" role="alert">{error}</p> : !ready && <p className="note" role="status">Preparing the preview…</p>}
       </div>
 
       <div className="controls">
         <button disabled={!ready} onClick={() => setStart(now)} title="I">Start here</button>
-        <div>
-          <button className="quiet square" disabled={!ready} aria-label="Previous frame" title="Previous frame (←)" onClick={() => show(now - 1)}><Icon name="back" /></button>
-          <button className="square" disabled={!ready} aria-label={playing ? "Pause" : "Play"} title="Space" onClick={toggle}><Icon name={playing ? "pause" : "play"} /></button>
-          <button className="quiet square" disabled={!ready} aria-label="Next frame" title="Next frame (→)" onClick={() => show(now + 1)}><Icon name="forward" /></button>
-        </div>
+        <PlayButtons ready={ready} playing={playing} now={now} show={show} toggle={toggle} />
         <button disabled={!ready} onClick={() => setEnd(now + 1)} title="O">End here</button>
       </div>
 
@@ -260,56 +176,6 @@ export function TrimEditor({ item, part, onClose, onTrim }: Props) {
       </footer>
     </dialog>
   );
-}
-
-/** Small pictures along the timeline, taken from the same copy that plays above. */
-function Filmstrip({ url, total }: { url: string; total: number }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    if (!url) return;
-    const source = document.createElement("video");
-    source.muted = true;
-    source.preload = "auto";
-    let index = 0;
-    const next = () => (source.currentTime = ((index + 0.5) / PICTURES) * total);
-    source.onloadeddata = next;
-    source.onseeked = () => {
-      const { width, height } = canvas.current!;
-      const cell = width / PICTURES;
-      const scale = Math.max(cell / source.videoWidth, height / source.videoHeight);
-      const [w, h] = [cell / scale, height / scale];
-      canvas.current!
-        .getContext("2d")!
-        .drawImage(source, (source.videoWidth - w) / 2, (source.videoHeight - h) / 2, w, h, index * cell, 0, cell, height);
-      index += 1;
-      if (index < PICTURES) next();
-    };
-    source.src = url;
-    return () => {
-      source.onloadeddata = source.onseeked = null;
-      source.removeAttribute("src");
-      source.load();
-    };
-  }, [url, total]);
-  return <canvas ref={canvas} width={1680} height={112} />;
-}
-
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-/** The frame visible at a time. */
-function frameAt(frames: number[], time: number) {
-  let [low, high] = [0, frames.length - 1];
-  while (high - low > 1) {
-    const middle = (low + high) >> 1;
-    if (frames[middle] <= time) low = middle;
-    else high = middle;
-  }
-  return low;
-}
-
-function nearest(frames: number[], time: number) {
-  const low = frameAt(frames, time);
-  return time - frames[low] > frames[low + 1] - time ? low + 1 : low;
 }
 
 /** The largest part inside the selection that needs no compressing, or else the smallest one around its start. */
