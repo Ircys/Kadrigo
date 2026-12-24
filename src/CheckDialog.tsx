@@ -18,7 +18,7 @@ export function CheckDialog({ name, clip, pictures, price, onClose, onTrim, onCh
         here {price}. Kadrigo gets nothing from it.
       </p>
       {clip && (
-        <p>Do you already know which part has no logos or faces? Trim the clip to it first. A shorter clip costs less to check.</p>
+        <p>Do you already know which part has no logos? Trim the clip to it first. A shorter clip costs less to check.</p>
       )}
       <p className="hint">The check looks for brands and readable texts. It does not look for faces.</p>
       <div className="actions">
