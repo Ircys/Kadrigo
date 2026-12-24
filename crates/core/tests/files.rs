@@ -10,7 +10,10 @@ use kadrigo_core::retouch::{Area, Effect, Opened, Session};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::Clip;
 use kadrigo_core::scan::{self, MediaFile};
-use kadrigo_core::{preview, still, tools::Tools, trim, write};
+use kadrigo_core::tools::{Progress, Tools};
+use kadrigo_core::{preview, steady, still, trim, write};
+
+const GO_ON: Progress = &|_| true;
 
 fn sh(program: &str, args: &[&str], path: &Path) {
     let done = Command::new(program).args(args).arg(path).status().unwrap();
@@ -285,15 +288,15 @@ fn trimmed_clip_keeps_the_same_picture() {
     assert!((cuts.ends.last().unwrap() - 8.0).abs() < 0.01);
 
     let end = *cuts.ends.iter().rfind(|end| **end <= 6.4).unwrap();
-    let rel = trim::cut(&tools(), &s.file, source, cuts.starts[2], end).unwrap();
+    let rel = trim::cut(&tools(), &s.file, source, (cuts.starts[2], end), GO_ON).unwrap();
     assert_eq!(rel, Path::new("Trimmed/długi klip z wakacji-cut1.mp4"));
     let made = preview::make(&tools(), &MediaFile::open(source, rel).unwrap(), &s.dir.path().join("work")).unwrap();
     assert!((made.info.duration - (end - cuts.starts[2])).abs() < 0.1, "{:?}", made.info);
     assert_eq!(made.info.date.as_deref(), Some("2026-05-04"));
 
-    let second = trim::cut(&tools(), &s.file, source, cuts.starts[0], end).unwrap();
+    let second = trim::cut(&tools(), &s.file, source, (cuts.starts[0], end), GO_ON).unwrap();
     assert!(second.ends_with("długi klip z wakacji-cut2.mp4"));
-    assert!(trim::cut(&tools(), &s.file, source, 9.0, 9.5).is_err(), "after the end");
+    assert!(trim::cut(&tools(), &s.file, source, (9.0, 9.5), GO_ON).is_err(), "after the end");
     assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
     assert_eq!(fs::read_dir(source.join("Trimmed")).unwrap().count(), 2, "a temporary file is left");
 }
@@ -322,6 +325,50 @@ fn saved_frame_is_the_chosen_one() {
 }
 
 #[test]
+fn shaky_clip_is_steadied() {
+    let dir = tempfile::tempdir().unwrap();
+    // A still picture seen by a trembling hand. The sound and the date have to survive.
+    let input = "color=gray:s=1400x800:r=30,noise=alls=100,gblur=4,eq=contrast=6,trim=end_frame=1,loop=74:1,setpts=N/30/TB,crop=1280:720:60+9*sin(n*0.9)+14*sin(n*0.31):40+8*sin(n*1.1+2)+10*sin(n*0.27)";
+    let sound = ["-f", "lavfi", "-i", "sine=d=2.5", "-metadata", "creation_time=2026-12-23T18:24:32Z"];
+    let codecs: [&[&str]; 3] = [
+        &["-pix_fmt", "yuv420p"],
+        &["-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc"],
+        &["-c:v", "prores_ks", "-profile:v", "standard"],
+    ];
+    for (i, codec) in codecs.into_iter().enumerate() {
+        let name = format!("ręka {i}.mov");
+        sh("ffmpeg", &[&["-v", "error", "-f", "lavfi", "-i", input], &sound[..], codec].concat(), &dir.path().join(&name));
+        let file = MediaFile::open(dir.path(), name.into()).unwrap();
+        let work = dir.path().join(format!("work{i}"));
+        fs::create_dir(&work).unwrap();
+        let times = trim::cuts(&tools(), &file.path).unwrap().frames;
+        let made = steady::save(&tools(), &file, dir.path(), (times[5], times[65]), &work, GO_ON).unwrap();
+        assert_eq!(made, Path::new(&format!("Trimmed/ręka {i}-steady1.mov")));
+        let (before, after) = (shake(&file.path), shake(&dir.path().join(&made)));
+        assert!(after < before / 4.0, "{i}: {before} {after}");
+        let info = preview::make(&tools(), &MediaFile::open(dir.path(), made).unwrap(), &work).unwrap().info;
+        assert_eq!((info.width, info.height, info.sound, info.date.as_deref()), (1280, 720, true, Some("2026-12-23")));
+        assert!((info.duration - 2.0).abs() < 0.1, "{info:?}");
+        assert_eq!(info.codec, ["avc1", "avc1", "apcn"][i]);
+
+        fs::create_dir_all(&work).unwrap();
+        let stopped = steady::save(&tools(), &file, dir.path(), (times[5], times[65]), &work, &|part| part < 0.5);
+        assert_eq!(stopped, Err("Stopped.".into()));
+        assert_eq!(fs::read_dir(dir.path().join("Trimmed")).unwrap().count(), i + 1, "a temporary file is left");
+    }
+}
+
+/// How much one frame differs from the next on average.
+fn shake(clip: &Path) -> f64 {
+    let (width, height) = (320, 180);
+    let size = format!("scale={width}:{height},format=gray");
+    let out = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(clip).args(["-vf", &size, "-f", "rawvideo", "-"]).output().unwrap();
+    let frames: Vec<&[u8]> = out.stdout.chunks(width * height).collect();
+    let apart = |pair: &[&[u8]]| pair[0].iter().zip(pair[1]).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>();
+    frames.windows(2).map(apart).sum::<f64>() / out.stdout.len() as f64
+}
+
+#[test]
 fn exact_cut_starts_at_any_frame() {
     for codec in ["libx264", "libx265"] {
         let s = Setup::new(
@@ -335,7 +382,7 @@ fn exact_cut_starts_at_any_frame() {
         let source = s.file.path.parent().unwrap();
         let frames = trim::cuts(&tools(), &s.file.path).unwrap().frames;
         assert_eq!((frames.len(), frames[33]), (101, 1.32));
-        let made = source.join(trim::cut(&tools(), &s.file, source, frames[33], frames[83]).unwrap());
+        let made = source.join(trim::cut(&tools(), &s.file, source, (frames[33], frames[83]), GO_ON).unwrap());
         let again = trim::cuts(&tools(), &made).unwrap().frames;
         assert!(again.len() == 51 && again[0].abs() < 0.002 && (again[50] - 2.0).abs() < 0.002, "{again:?}");
 
@@ -355,11 +402,11 @@ fn exact_cut_starts_at_any_frame() {
 fn prores_stays_prores() {
     let s = Setup::new("a.mov", &["testsrc2=s=640x480:r=25:d=1", "-c:v", "prores_ks", "-profile:v", "standard", "-pix_fmt", "yuv422p10le"], &[]);
     let source = s.file.path.parent().unwrap();
-    let cut = trim::cut(&tools(), &s.file, source, 0.2, 0.8).unwrap();
+    let cut = trim::cut(&tools(), &s.file, source, (0.2, 0.8), GO_ON).unwrap();
     let part = MediaFile::open(source, cut).unwrap();
     let clip = Clip::open(&tools(), &part.path).unwrap();
     let mark = clip.mark(&tools(), Effect::Blur, 3, Rect { x: 200, y: 100, width: 100, height: 60 }, &|_| true).unwrap();
-    let retouched = source.join(clip.save(&tools(), &part, source, &[mark]).unwrap());
+    let retouched = source.join(clip.save(&tools(), &part, source, &[mark], GO_ON).unwrap());
     for path in [&s.file.path, &part.path, &retouched] {
         let out = Command::new("ffmpeg").arg("-i").arg(path).output().unwrap();
         let text = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -377,7 +424,7 @@ fn hidden_frames_at_the_start_are_not_offered() {
     let file = MediaFile::open(source, "b.mp4".into()).unwrap();
     let cuts = trim::cuts(&tools(), &file.path).unwrap();
     assert!(cuts.frames.len() == 71 && cuts.frames[0] == 0.0 && cuts.starts.len() == 1, "{cuts:?}");
-    let rel = trim::cut(&tools(), &file, source, cuts.frames[0], cuts.frames[25]).unwrap();
+    let rel = trim::cut(&tools(), &file, source, (cuts.frames[0], cuts.frames[25]), GO_ON).unwrap();
     let again = trim::cuts(&tools(), &source.join(rel)).unwrap().frames;
     assert!(again.len() == 26 && again[0].abs() < 0.002, "{again:?}");
 }
@@ -505,7 +552,7 @@ fn a_moving_thing_is_covered_in_every_frame() {
         let draft = s.dir.path().join("draft.mp4");
         clip.draft(&tools(), &small, &marks[..1], &draft).unwrap();
         let source = s.file.path.parent().unwrap();
-        let rel = clip.save(&tools(), &s.file, source, &marks[..1]).unwrap();
+        let rel = clip.save(&tools(), &s.file, source, &marks[..1], GO_ON).unwrap();
         for path in [&draft, &source.join(&rel)] {
             assert_eq!(red_pixels(path), vec![0; clip.count()], "{name}: {}", path.display());
         }
@@ -515,7 +562,7 @@ fn a_moving_thing_is_covered_in_every_frame() {
         assert_eq!(sound_of(&source.join(&rel)), sound_of(&s.file.path), "{name}");
 
         // Blurring leaves a paler spot without the white part.
-        let rel = clip.save(&tools(), &s.file, source, &marks[1..]).unwrap();
+        let rel = clip.save(&tools(), &s.file, source, &marks[1..], GO_ON).unwrap();
         assert_eq!(rel.file_name().unwrap(), name.replace("ź.", "ź-edit2.").as_str());
         assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
         assert_eq!(fs::read_dir(source.join("Retouched")).unwrap().count(), 2, "a temporary file is left");

@@ -13,6 +13,7 @@ use kadrigo_core::moving::{Clip, Mark};
 use kadrigo_core::preview::{self, Info, Preview};
 use kadrigo_core::retouch::{Area, Effect, Opened, Session};
 use kadrigo_core::scan::{self, Kind, MediaFile};
+use kadrigo_core::steady;
 use kadrigo_core::still;
 use kadrigo_core::tools::Tools;
 use kadrigo_core::trim::{self, Cuts};
@@ -23,6 +24,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use tauri::ipc::Channel;
 use tauri::{Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
@@ -38,7 +40,7 @@ struct App {
     retouched: Mutex<Option<(u64, Session)>>,
     /// The clip in the retouch window with the places marked so far.
     marked: Mutex<Option<(u64, Clip, Vec<Mark>)>>,
-    /// Ends the search for a marked place.
+    /// Ends the work on a single clip.
     stop: AtomicBool,
     next_id: AtomicU64,
 }
@@ -82,6 +84,16 @@ impl App {
     fn file(&self, id: u64) -> Result<MediaFile, String> {
         let batch = self.batch.lock().unwrap();
         batch.files.get(&id).cloned().ok_or_else(|| "This file is no longer on the list.".into())
+    }
+
+    /// Tells the window how the work goes on, until `clip_stop`.
+    fn watched(&self, progress: Channel<f64>) -> impl Fn(f64) -> bool {
+        self.stop.store(false, Ordering::Relaxed);
+        move |part| {
+            // The window may already be gone.
+            let _ = progress.send(part);
+            !self.stop.load(Ordering::Relaxed)
+        }
     }
 
     /// The file with everything that the user wants from its copy.
@@ -254,14 +266,30 @@ async fn playable(app: tauri::AppHandle, id: u64) -> Result<tauri::ipc::Response
     .await
 }
 
-/// Cuts a part out of a clip and adds it to the list as a separate file.
+/// Cuts a part out of a clip, on request a steady one, and adds it to the list as a separate file.
 #[tauri::command]
-async fn trim_clip(app: tauri::AppHandle, id: u64, start: f64, end: f64, output: PathBuf) -> Result<Item, String> {
+async fn trim_clip(
+    app: tauri::AppHandle,
+    id: u64,
+    start: f64,
+    end: f64,
+    steady: bool,
+    output: PathBuf,
+    progress: Channel<f64>,
+) -> Result<Item, String> {
     blocking(move || {
         let state = app.state::<App>();
+        let report = state.watched(progress);
         let source = state.batch.lock().unwrap().source.clone();
-        let rel = trim::cut(&state.tools, &state.file(id)?, &source, start, end)?;
-        state.add(&source, rel, &output)
+        let file = state.file(id)?;
+        if !steady {
+            return state.add(&source, trim::cut(&state.tools, &file, &source, (start, end), &report)?, &output);
+        }
+        let work = state.cache.join(format!("steady-{id}"));
+        fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
+        let rel = steady::save(&state.tools, &file, &source, (start, end), &work, &report);
+        let _ = fs::remove_dir_all(&work);
+        state.add(&source, rel?, &output)
     })
     .await
 }
@@ -371,17 +399,13 @@ async fn clip_mark(
     effect: Effect,
     frame: usize,
     place: Rect,
-    progress: tauri::ipc::Channel<f64>,
+    progress: Channel<f64>,
 ) -> Result<Followed, String> {
     blocking(move || {
         let state = app.state::<App>();
-        state.stop.store(false, Ordering::Relaxed);
+        let report = state.watched(progress);
         let clip = state.clip(id, |clip, _| Ok(clip.clone()))?;
-        let mark = clip.mark(&state.tools, effect, frame, place, &|part| {
-            // The window may already be gone.
-            let _ = progress.send(part);
-            !state.stop.load(Ordering::Relaxed)
-        })?;
+        let mark = clip.mark(&state.tools, effect, frame, place, &report)?;
         if state.stop.load(Ordering::Relaxed) {
             return Err("Stopped.".into());
         }
@@ -394,6 +418,7 @@ async fn clip_mark(
     .await
 }
 
+/// Stops following a place, trimming, or saving a clip.
 #[tauri::command]
 fn clip_stop(state: State<'_, App>) {
     state.stop.store(true, Ordering::Relaxed);
@@ -426,12 +451,13 @@ async fn clip_draft(app: tauri::AppHandle, id: u64) -> Result<tauri::ipc::Respon
 
 /// Saves the clip from the retouch window as a new file and adds it to the list.
 #[tauri::command]
-async fn clip_save(app: tauri::AppHandle, id: u64, output: PathBuf) -> Result<Item, String> {
+async fn clip_save(app: tauri::AppHandle, id: u64, output: PathBuf, progress: Channel<f64>) -> Result<Item, String> {
     blocking(move || {
         let state = app.state::<App>();
+        let report = state.watched(progress);
         let source = state.batch.lock().unwrap().source.clone();
         let (clip, marks) = state.clip(id, |clip, marks| Ok((clip.clone(), std::mem::take(marks))))?;
-        let rel = clip.save(&state.tools, &state.file(id)?, &source, &marks)?;
+        let rel = clip.save(&state.tools, &state.file(id)?, &source, &marks, &report)?;
         state.add(&source, rel, &output)
     })
     .await

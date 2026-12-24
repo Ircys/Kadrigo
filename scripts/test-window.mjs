@@ -96,6 +96,13 @@ try {
 
   await card("clip.mp4").getByRole("button", { name: "Trim" }).click();
   await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
+  await page.getByLabel("Steady a shaky picture").check();
+  await button("Save as new clip").click();
+  await text("Steadying: ");
+  await text("Saved Trimmed/clip-steady1.mp4");
+
+  await card("clip.mp4").getByRole("button", { name: "Trim" }).click();
+  await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
   await button("Next frame").click();
   await button("Save frame as photo").click();
   await text("Saved Frames");

@@ -30,6 +30,13 @@ export type Followed = { first: number; moves: [number, number, number, number, 
 export type Categories = { adobe: string[]; photo: string[]; video: string[] };
 export type AiError = { message: string; fatal: boolean };
 
+type OnProgress = (part: number) => void;
+function channel(onProgress: OnProgress) {
+  const progress = new Channel<number>();
+  progress.onmessage = onProgress;
+  return progress;
+}
+
 export const api = {
   scan: (source: string, output: string) => invoke<ScanItem[]>("scan_folder", { source, output }),
   /** Photos and clips of types that the app does not open, such as `{ HEIC: 3 }`. */
@@ -38,7 +45,8 @@ export const api = {
   frames: (id: number) => invoke<{ at: number; url: string }[]>("frames", { id }),
   cuts: (id: number) => invoke<Cuts>("cuts", { id }),
   playable: (id: number) => invoke<ArrayBuffer>("playable", { id }),
-  trim: (id: number, start: number, end: number, output: string) => invoke<ScanItem>("trim_clip", { id, start, end, output }),
+  trim: (id: number, start: number, end: number, steady: boolean, output: string, onProgress: OnProgress) =>
+    invoke<ScanItem>("trim_clip", { id, start, end, steady, output, progress: channel(onProgress) }),
   saveFrame: (id: number, at: number, output: string) => invoke<ScanItem>("save_frame", { id, at, output }),
   retouch: {
     open: (id: number) => invoke<{ width: number; height: number; step: number }>("retouch_open", { id }),
@@ -50,15 +58,13 @@ export const api = {
   },
   clip: {
     open: (id: number) => invoke<{ width: number; height: number; frames: number[] }>("clip_open", { id }),
-    mark: (id: number, effect: Effect, frame: number, place: Rect, onProgress: (part: number) => void) => {
-      const progress = new Channel<number>();
-      progress.onmessage = onProgress;
-      return invoke<Followed>("clip_mark", { id, effect, frame, place, progress });
-    },
+    mark: (id: number, effect: Effect, frame: number, place: Rect, onProgress: OnProgress) =>
+      invoke<Followed>("clip_mark", { id, effect, frame, place, progress: channel(onProgress) }),
     stop: () => invoke<void>("clip_stop"),
     unmark: (id: number, index: number) => invoke<void>("clip_unmark", { id, index }),
     draft: (id: number) => invoke<ArrayBuffer>("clip_draft", { id }),
-    save: (id: number, output: string) => invoke<ScanItem>("clip_save", { id, output }),
+    save: (id: number, output: string, onProgress: OnProgress) =>
+      invoke<ScanItem>("clip_save", { id, output, progress: channel(onProgress) }),
     close: (id: number) => invoke<void>("clip_close", { id }),
   },
   describe: (id: number, quality: Quality, note: string, editorial: { dateline: string } | null, many: boolean) =>

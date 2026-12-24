@@ -8,7 +8,7 @@ import { clock } from "./text";
 /** Agencies take clips of 5 to 60 seconds. */
 const LENGTH = { min: 5, max: 60 };
 
-type Props = { item: Item; part?: [number, number]; onClose: () => void; onTrim: (start: number, end: number) => void; onFrame: (at: number) => void };
+type Props = { item: Item; part?: [number, number]; onClose: () => void; onTrim: (start: number, end: number, steady: boolean) => void; onFrame: (at: number) => void };
 
 /** Full window with a player and a timeline. Positions are frame numbers, so nothing falls between frames. */
 export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
@@ -19,7 +19,10 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
   const [error, setError] = useState("");
   const url = usePlayable(item.id, setError);
   const [range, setRange] = useState<[number, number]>([0, 0]);
-  const [exact, setExact] = useState(true);
+  const [keep, setKeep] = useState(false);
+  const [steady, setSteady] = useState(false);
+  /** Any frame can be the first one. */
+  const exact = steady || !keep;
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -158,8 +161,12 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
             {length > LENGTH.max && <span className="over"> Agencies take up to {LENGTH.max} s.</span>}
           </p>
           <label className="lossless">
-            <input type="checkbox" checked={!exact} disabled={!ready} onChange={(e) => setExact(!e.target.checked)} />
+            <input type="checkbox" checked={!exact} disabled={!ready || steady} onChange={(e) => setKeep(e.target.checked)} />
             Keep the original compression <span className="hint">start and end jump to the nearest possible place</span>
+          </label>
+          <label className="lossless">
+            <input type="checkbox" checked={steady} disabled={!ready} onChange={(e) => setSteady(e.target.checked)} />
+            Steady a shaky picture <span className="hint">crops the edges a little, takes a few minutes in 4K</span>
           </label>
         </div>
         <button className="quiet" onClick={onClose}>Cancel</button>
@@ -174,10 +181,10 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
         </button>
         <button
           className="primary"
-          disabled={!ready || whole}
+          disabled={!ready || (whole && !steady)}
           onClick={() => {
             onClose();
-            onTrim(frames[first], frames[end]);
+            onTrim(frames[first], frames[end], steady);
           }}
         >
           Save as new clip

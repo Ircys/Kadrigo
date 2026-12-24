@@ -7,7 +7,7 @@ use crate::fill::{self, Picture, Rect};
 use crate::preview;
 use crate::retouch::{Effect, FOLDER};
 use crate::scan::{MediaFile, new_name};
-use crate::tools::{Tools, command, run};
+use crate::tools::{self, PROGRESS, Progress, Tools, command, run};
 use crate::track::{Gray, Move, Tracker};
 use crate::trim;
 use crate::write::rename;
@@ -69,9 +69,6 @@ pub struct Patch {
     /// Every next one is half the size. Colors are brightness and two differences, not RGB.
     sizes: Vec<Picture>,
 }
-
-/// Gets a part from 0 to 1 and says whether to go on.
-pub type Progress<'a> = &'a (dyn Fn(f64) -> bool + Sync);
 
 /// Frames coming out of FFmpeg.
 struct Frames {
@@ -265,12 +262,12 @@ impl Clip {
     }
 
     /// Saves a new clip with the marks covered and returns its path relative to `source`.
-    pub fn save(&self, tools: &Tools, file: &MediaFile, source: &Path, marks: &[Mark]) -> Result<PathBuf, String> {
+    pub fn save(&self, tools: &Tools, file: &MediaFile, source: &Path, marks: &[Mark], progress: Progress) -> Result<PathBuf, String> {
         let folder = source.join(FOLDER);
         fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Retouched folder: {e}"))?;
         let name = new_name(&folder, &file.rel, "edit");
         let partial = folder.join(format!(".saving-{name}"));
-        let result = self.lay_over(tools, marks, trim::encoder(tools, &self.path)?, &partial).and_then(|()| {
+        let result = self.lay_over(tools, marks, trim::encoder(tools, &self.path)?, &partial, progress).and_then(|()| {
             if trim::cuts(tools, &partial)?.frames.len() != self.times.len() {
                 return Err("The check after saving failed: some frames are missing.".into());
             }
@@ -287,10 +284,10 @@ impl Clip {
         let small = Self::open(tools, copy)?;
         let by = small.width as f64 / self.width as f64;
         let marks: Vec<Mark> = marks.iter().map(|mark| mark.resized(by)).collect();
-        small.lay_over(tools, &marks, preview::PLAYABLE, target)
+        small.lay_over(tools, &marks, preview::PLAYABLE, target, &|_| true)
     }
 
-    fn lay_over(&self, tools: &Tools, marks: &[Mark], encoder: &[&str], target: &Path) -> Result<(), String> {
+    fn lay_over(&self, tools: &Tools, marks: &[Mark], encoder: &[&str], target: &Path, progress: Progress) -> Result<(), String> {
         // One layer, large enough for all the places in all the frames.
         let edge = |mark: &Mark| feather(mark.place);
         let areas = marks.iter().flat_map(|mark| {
@@ -323,7 +320,7 @@ impl Clip {
         let matrix = matrix.lines().next().and_then(|line| line.trim().parse::<u8>().ok()).unwrap_or(2);
 
         let mut ffmpeg = command(&tools.ffmpeg);
-        ffmpeg.args(["-v", "error", "-y", "-i"]).arg(&self.path);
+        ffmpeg.args(PROGRESS).args(["-v", "error", "-y", "-i"]).arg(&self.path);
         ffmpeg.args(["-f", "rawvideo", "-pix_fmt", if self.deep { "yuva420p10le" } else { "yuva420p" }]);
         ffmpeg.args(["-color_range", if self.full_range { "pc" } else { "tv" }, "-colorspace", &matrix.to_string()]);
         ffmpeg.args(["-s", &format!("{}x{}", area.width, area.height), "-framerate", "25", "-i", "pipe:0", "-filter_complex"]);
@@ -340,56 +337,52 @@ impl Clip {
         ffmpeg.args(["-map", "[out]", "-map", "0:a:0?", "-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"]);
         ffmpeg.args(["-fps_mode", "passthrough", "-enc_time_base", "1:120000"]);
         ffmpeg.args(encoder).arg(target);
-        let mut child = ffmpeg
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("Could not start FFmpeg: {e}"))?;
+        let mut child = tools::start(ffmpeg.stdin(Stdio::piped()))?;
         let mut pipe = child.stdin.take().ok_or_else(unreadable)?;
 
         let first = marks.iter().map(|m| m.track.first).min().unwrap_or(0);
         let last = marks.iter().map(|m| m.track.first + m.track.moves.len()).max().unwrap_or(0).min(count);
-        let mut layer = Layer::new(area, self.deep);
-        let mut frames = None;
-        let mut shown = usize::MAX;
-        for slot in 0.. {
-            let time = start + (slot as f64 - 0.5) * gap;
-            let index = self.times[..count].partition_point(|&t| t < time);
-            if index >= last {
-                break;
-            }
-            if index != shown {
-                shown = index;
-                layer.clear();
-                if index >= first {
-                    if frames.is_none() {
-                        frames = Some(self.read(tools, first..last, 2, "yuv444p10le")?);
-                    }
-                    let data = frames.as_mut().and_then(Frames::next).ok_or_else(unreadable)?;
-                    let now = Now { width: self.width / 2, height: self.height / 2, data };
-                    for mark in marks {
-                        if let Some(at) = index.checked_sub(mark.track.first).and_then(|i| mark.track.moves.get(i)) {
-                            layer.cover(mark, at, &now, self.width, self.height);
+        let draw = move || -> Result<(), String> {
+            let mut layer = Layer::new(area, self.deep);
+            let mut frames = None;
+            let mut shown = usize::MAX;
+            for slot in 0.. {
+                let time = start + (slot as f64 - 0.5) * gap;
+                let index = self.times[..count].partition_point(|&t| t < time);
+                if index >= last {
+                    break;
+                }
+                if index != shown {
+                    shown = index;
+                    layer.clear();
+                    if index >= first {
+                        if frames.is_none() {
+                            frames = Some(self.read(tools, first..last, 2, "yuv444p10le")?);
+                        }
+                        let data = frames.as_mut().and_then(Frames::next).ok_or_else(unreadable)?;
+                        let now = Now { width: self.width / 2, height: self.height / 2, data };
+                        for mark in marks {
+                            if let Some(at) = index.checked_sub(mark.track.first).and_then(|i| mark.track.moves.get(i)) {
+                                layer.cover(mark, at, &now, self.width, self.height);
+                            }
                         }
                     }
                 }
+                // It ends early when FFmpeg fails or is stopped.
+                if pipe.write_all(&layer.data).is_err() {
+                    return Ok(());
+                }
             }
-            // It ends early when FFmpeg fails, and the reason is in its output.
-            if pipe.write_all(&layer.data).is_err() {
-                break;
-            }
-        }
-        // A picture is shown only until the next one, so the last one needs an empty one after it.
-        layer.clear();
-        let _ = pipe.write_all(&layer.data);
-        drop(pipe);
-        let output = child.wait_with_output().map_err(|e| format!("FFmpeg: {e}"))?;
-        if !output.status.success() {
-            let text = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("FFmpeg: {}", text.lines().last().unwrap_or("unknown error").trim()));
-        }
-        Ok(())
+            // A picture is shown only until the next one, so the last one needs an empty one after it.
+            layer.clear();
+            let _ = pipe.write_all(&layer.data);
+            Ok(())
+        };
+        std::thread::scope(|threads| {
+            let drawing = threads.spawn(draw);
+            let saved = tools::watch(child, count, progress);
+            drawing.join().map_err(|_| unreadable())?.and(saved)
+        })
     }
 }
 

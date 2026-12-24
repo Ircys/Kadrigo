@@ -7,7 +7,7 @@ use kadrigo_core::fill::Rect;
 use kadrigo_core::moving::Clip;
 use kadrigo_core::retouch::{Area, Effect, Session};
 use kadrigo_core::scan::{self, Kind, MediaFile};
-use kadrigo_core::{ai, preview, tools::Tools, trim, write};
+use kadrigo_core::{ai, preview, steady, tools::Tools, trim, write};
 
 fn main() {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
@@ -57,20 +57,23 @@ fn main() {
 /// Trims a clip and retouches the photo or the shorter clip. Returns the size of the last file.
 fn edit(tools: &Tools, file: &MediaFile, folder: &Path) -> Result<u64, String> {
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let work = folder.join("work");
     let rel = if file.kind == Kind::Video {
-        let part = MediaFile::open(folder, trim::cut(tools, file, folder, 0.5, 1.5)?)?;
+        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+        steady::save(tools, file, folder, (0.5, 0.9), &work, &|_| true)?;
+        let part = MediaFile::open(folder, trim::cut(tools, file, folder, (0.5, 1.5), &|_| true)?)?;
         let clip = Clip::open(tools, &part.path)?;
         let mark = |effect, x, y| clip.mark(tools, effect, clip.count() / 2, Rect { x, y, width: 300, height: 120 }, &|_| true);
         let marks = [mark(Effect::Remove, clip.width / 3, clip.height / 5)?, mark(Effect::Blur, clip.width / 2, clip.height / 2)?];
         clip.draft(tools, &part.path, &marks, &folder.join("draft.mp4"))?;
-        clip.save(tools, &part, folder, &marks)?
+        clip.save(tools, &part, folder, &marks, &|_| true)?
     } else {
-        let mut session = Session::open(tools, file, &folder.join("work"))?;
+        let mut session = Session::open(tools, file, &work)?;
         session.apply(Effect::Remove, &Area::Box { x: 1000.0, y: 700.0, width: 300.0, height: 200.0 })?;
         session.apply(Effect::Blur, &Area::Brush { points: vec![(200.0, 200.0), (600.0, 400.0)], radius: 60.0 })?;
         session.save(tools, file, folder, None)?
     };
     let made = MediaFile::open(folder, rel)?;
-    preview::make(tools, &made, &folder.join("work"))?;
+    preview::make(tools, &made, &work)?;
     Ok(made.size)
 }

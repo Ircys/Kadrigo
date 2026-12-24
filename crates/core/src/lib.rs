@@ -16,6 +16,7 @@ pub mod moving;
 pub mod preview;
 pub mod retouch;
 pub mod scan;
+pub mod steady;
 pub mod still;
 pub mod tools;
 pub mod track;

@@ -5,7 +5,7 @@
 //! the part is compressed again, with a quality high enough not to see the difference.
 
 use crate::scan::{MediaFile, new_name};
-use crate::tools::{Tools, command, run};
+use crate::tools::{PROGRESS, Progress, Tools, command, run, run_long};
 use crate::write::rename;
 use serde::Serialize;
 use std::fs;
@@ -53,7 +53,7 @@ pub fn cuts(tools: &Tools, path: &Path) -> Result<Cuts, String> {
 }
 
 /// Saves the part between two times from `cuts` as a new clip and returns its path relative to `source`.
-pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, start: f64, end: f64) -> Result<PathBuf, String> {
+pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, (start, end): (f64, f64), progress: Progress) -> Result<PathBuf, String> {
     let packets = read(tools, &file.path)?;
     let near = |time: i64, wanted: f64| (time as f64 * packets.unit - wanted).abs() < 0.001;
     let first = packets.starts().into_iter().find(|&i| near(packets.list[i].shown, start));
@@ -74,14 +74,14 @@ pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, start: f64, end: f64)
     // Just after a key frame, because rounding down would jump to the one before.
     // Just before any other frame, because an earlier time would be dropped with it.
     let from = if same.is_some() { start + 0.000_001 } else { (start - 0.0005).max(0.0) };
-    ffmpeg.args(["-v", "error", "-nostdin", "-y", "-ss", &format!("{from:.6}"), "-i"]).arg(&file.path);
+    ffmpeg.args(PROGRESS).args(["-v", "error", "-nostdin", "-y", "-ss", &format!("{from:.6}"), "-i"]).arg(&file.path);
     ffmpeg.args(["-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-map_metadata", "0", "-movflags", "+faststart"]);
     if same.is_none() {
         ffmpeg.args(["-copypriorss", "0", "-fps_mode", "passthrough", "-enc_time_base", "demux"]);
         ffmpeg.args(encoder(tools, &file.path)?);
     }
     ffmpeg.args(["-frames:v", &count.to_string(), "-t", &format!("{:.6}", end - start)]).arg(&partial);
-    let result = run(&mut ffmpeg, None, "FFmpeg").and_then(|_| {
+    let result = run_long(&mut ffmpeg, count, progress).and_then(|()| {
         let saved = read(tools, &partial)?.list;
         let good = match same {
             Some(part) => saved.iter().map(|p| &p.data).eq(part.iter().map(|p| &p.data)),
@@ -98,6 +98,8 @@ pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, start: f64, end: f64)
     result.map(|()| Path::new(FOLDER).join(name))
 }
 
+pub(crate) const H264: &[&str] = &["-c:v", "libx264", "-preset", "fast", "-crf", "13"];
+
 /// The same kind of compression as in the original, so that agencies and editors treat both alike.
 pub(crate) fn encoder(tools: &Tools, path: &Path) -> Result<&'static [&'static str], String> {
     let codec = tools.exiftool(&["-s3".into(), "-CompressorID".into(), path.to_string_lossy().into_owned()])?;
@@ -110,7 +112,7 @@ pub(crate) fn encoder(tools: &Tools, path: &Path) -> Result<&'static [&'static s
         "apcn" => &["-c:v", "prores_ks", "-profile:v", "standard", "-vendor", "apl0"],
         "apch" => &["-c:v", "prores_ks", "-profile:v", "hq", "-vendor", "apl0"],
         "ap4h" | "ap4x" => &["-c:v", "prores_ks", "-profile:v", "4444", "-vendor", "apl0"],
-        _ => &["-c:v", "libx264", "-preset", "fast", "-crf", "13"],
+        _ => H264,
     })
 }
 

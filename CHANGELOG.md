@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Steady a shaky picture: an option in the Trim window for clips shot handheld
+- Trimming and saving a retouched clip show how much is done, and Stop ends them
+
 ## 0.9.0
 
 - A folder can be dragged onto the window to open it. So can a few files from it

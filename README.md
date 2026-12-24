@@ -53,7 +53,10 @@ If only a part of a clip is clean, the app tells you which one, and **Trim** ope
 start and end at any frame. The part is then compressed again at high quality, or, if you prefer, it keeps the original
 compression and the start moves to the nearest key frame.
 
-The same window can save a single frame as a photo. A frame of a 4K clip has 8 MP, and agencies ask for at least 4.
+Shot handheld? **Steady a shaky picture** in the same window evens the clip out, on your computer and without AI. It
+enlarges the picture a little to hide the moving edges.
+
+The window can also save a single frame as a photo. A frame of a 4K clip has 8 MP, and agencies ask for at least 4.
 
 ![Trimming a clip](docs/trim.png)
 

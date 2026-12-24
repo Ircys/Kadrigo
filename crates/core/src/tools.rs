@@ -1,8 +1,8 @@
 //! Runs the bundled programs: FFmpeg and ExifTool.
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 #[derive(Clone, Debug)]
 pub struct Tools {
@@ -120,7 +120,53 @@ pub fn run_with_warnings(command: &mut Command, input: Option<String>, name: &st
     if output.status.success() {
         Ok((String::from_utf8_lossy(&output.stdout).into_owned(), stderr.into_owned()))
     } else {
-        let reason = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unknown error");
-        Err(format!("{name}: {}", reason.trim()))
+        Err(failure(name, &stderr))
     }
+}
+
+fn failure(name: &str, complaints: &str) -> String {
+    let reason = complaints.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unknown error");
+    format!("{name}: {}", reason.trim())
+}
+
+/// Gets numbers from 0 to 1 as the work goes on. Returns false when it should end.
+pub type Progress<'a> = &'a (dyn Fn(f64) -> bool + Sync);
+
+/// Goes in front of the other arguments of FFmpeg for `run_long` and `watch`.
+pub const PROGRESS: [&str; 3] = ["-nostats", "-progress", "pipe:1"];
+
+/// Runs FFmpeg that saves `count` frames.
+pub fn run_long(ffmpeg: &mut Command, count: usize, progress: Progress) -> Result<(), String> {
+    ffmpeg.stdin(Stdio::null());
+    watch(start(ffmpeg)?, count, progress)
+}
+
+pub fn start(ffmpeg: &mut Command) -> Result<Child, String> {
+    ffmpeg.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("Could not start FFmpeg: {e}"))
+}
+
+pub fn watch(mut ffmpeg: Child, count: usize, progress: Progress) -> Result<(), String> {
+    let failed = |e: std::io::Error| format!("FFmpeg: {e}");
+    let (Some(numbers), Some(mut errors)) = (ffmpeg.stdout.take(), ffmpeg.stderr.take()) else {
+        return Err("FFmpeg: no output".into());
+    };
+    std::thread::scope(|threads| {
+        // A full pipe would stop FFmpeg.
+        let complaints = threads.spawn(move || {
+            let mut text = Vec::new();
+            let _ = errors.read_to_end(&mut text);
+            String::from_utf8_lossy(&text).into_owned()
+        });
+        for line in BufReader::new(numbers).lines().map_while(Result::ok) {
+            let Some(frame) = line.strip_prefix("frame=").and_then(|n| n.trim().parse::<f64>().ok()) else { continue };
+            if !progress((frame / count as f64).min(1.0)) {
+                let _ = ffmpeg.kill();
+                let _ = ffmpeg.wait();
+                return Err("Stopped.".into());
+            }
+        }
+        let status = ffmpeg.wait().map_err(failed)?;
+        let complaints = complaints.join().unwrap_or_default();
+        if status.success() { Ok(()) } else { Err(failure("FFmpeg", &complaints)) }
+    })
 }

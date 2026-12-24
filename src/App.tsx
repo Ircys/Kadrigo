@@ -18,7 +18,8 @@ import { addKeywords, AT_ONCE, checkPictures, checkPrice, dollars, estimate, fil
 import { TrimEditor } from "./TrimEditor";
 import { Viewer } from "./Viewer";
 
-type Work = { label: string; done: number; total: number };
+/** `part` from 0 to 1 is for long work on one file. */
+type Work = { label: string; done: number; total: number; part?: number };
 
 const EDIT_PAUSE = 400;
 /** Shorter lists do not need buttons that show a part of them. */
@@ -118,6 +119,11 @@ export function App() {
       () => stop.current,
     );
     setWork(null);
+  }
+
+  function stopWork() {
+    stop.current = true;
+    api.clip.stop();
   }
 
   async function load(from: string, to: string) {
@@ -303,12 +309,12 @@ export function App() {
   }
 
   /** Adds a file made by the app right after the one it was made from. */
-  async function addMade(label: string, from: Item, make: () => Promise<ScanItem>) {
+  async function addMade(label: string, from: Item, make: (onProgress: (part: number) => void) => Promise<ScanItem>) {
     let added: Item | undefined;
     let failed = "";
     await run(label, [from.id], 1, async () => {
       try {
-        const { past: _, ...made } = await make();
+        const { past: _, ...made } = await make((part) => setWork((w) => w && { ...w, part }));
         added = { ...made, status: "loading", license: from.license, place: from.place, origin: from.name };
         setItems((all) => all.flatMap((i) => (i.id === from.id ? [i, added!] : [i])));
         setView((now) => now && { ...now, ids: new Set([...now.ids, made.id]) });
@@ -320,7 +326,8 @@ export function App() {
         if (added) update(added.id, { status: "error", error: failed });
       }
     });
-    setMessage(failed ? { text: failed, error: true } : { text: `Saved ${added!.name}.`, show: added!.id });
+    if (!added && stop.current) setMessage({ text: "Stopped. Nothing was saved." });
+    else setMessage(failed ? { text: failed, error: true } : { text: `Saved ${added!.name}.`, show: added!.id });
   }
 
   /** Copies that the option changes have to be saved again. */
@@ -602,9 +609,9 @@ export function App() {
               <>
                 <span>
                   {work.label}
-                  {work.total > 0 && `: ${work.done} of ${work.total}`}
+                  {work.part !== undefined ? `: ${Math.floor(work.part * 100)}%` : work.total > 0 && `: ${work.done} of ${work.total}`}
                 </span>
-                <progress value={work.total ? work.done : undefined} max={work.total || undefined} />
+                <progress value={work.part ?? (work.total ? work.done : undefined)} max={work.total || undefined} />
               </>
             ) : message ? (
               <>
@@ -631,7 +638,7 @@ export function App() {
             {cost > 0 && <span className="hint">AI: {dollars(cost)}</span>}
           </div>
           {work ? (
-            work.total > 0 && <button onClick={() => (stop.current = true)}>Stop</button>
+            work.total > 0 && <button onClick={stopWork}>Stop</button>
           ) : (
             <>
               {saved && <button onClick={() => api.openFolder(output).catch((e) => setMessage({ text: String(e), error: true }))}>Open folder</button>}
@@ -670,13 +677,13 @@ export function App() {
           onCheck={() => checkBrands(toCheck)}
         />
       )}
-      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end) => addMade("Trimming", toTrim, () => api.trim(toTrim.id, start, end, output))} onFrame={(at) => addMade("Saving the frame", toTrim, () => api.saveFrame(toTrim.id, at, output))} />}
+      {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end, steady) => addMade(steady ? "Steadying" : "Trimming", toTrim, (onProgress) => api.trim(toTrim.id, start, end, steady, output, onProgress))} onFrame={(at) => addMade("Saving the frame", toTrim, () => api.saveFrame(toTrim.id, at, output))} />}
       {toRetouch?.kind === "video" && (
         <ClipEditor
           item={toRetouch}
           editorial={licenseOf(toRetouch, shared) === "editorial"}
           onClose={() => setRetouching(null)}
-          onSave={() => addMade("Saving the clip", toRetouch, () => api.clip.save(toRetouch.id, output).finally(() => api.clip.close(toRetouch.id)))}
+          onSave={() => addMade("Saving the clip", toRetouch, (onProgress) => api.clip.save(toRetouch.id, output, onProgress).finally(() => api.clip.close(toRetouch.id)))}
         />
       )}
       {toRetouch?.kind === "photo" && (
