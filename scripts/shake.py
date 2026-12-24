@@ -14,7 +14,7 @@ def shift(a, b):
     yy, xx = sub(r[:, x], y, a.shape[0]), sub(r[y, :], x, a.shape[1])
     return (xx - a.shape[1] * (xx > a.shape[1] / 2)) * 8, (yy - a.shape[0] * (yy > a.shape[0] / 2)) * 8
 for p in sys.argv[1:]:
-    s = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', p], capture_output=True, text=True).stdout.strip().split(',')
+    s = subprocess.run(['exiftool', '-s3', '-ImageWidth', '-ImageHeight', p], capture_output=True, text=True).stdout.split()
     f = frames(p, int(s[1]) > int(s[0]))
     v = np.array([shift(f[i], f[i - 1]) for i in range(1, len(f))])
     j = np.diff(v, axis=0)
