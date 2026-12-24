@@ -4,6 +4,7 @@ use crate::fill::{self, Picture, Rect};
 use crate::preview;
 use crate::scan::{MediaFile, new_name};
 use crate::tools::{Tools, command, run};
+use crate::write::rename;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -144,7 +145,7 @@ impl Session {
             .map_err(|e| format!("Could not save the photo: {e}"))
             .and_then(|()| encode(tools, picture, &raw, &partial))
             .and_then(|()| copy_tags(tools, &file.path, &partial, picture))
-            .and_then(|()| fs::rename(&partial, folder.join(&name)).map_err(|e| format!("Could not save the photo: {e}")));
+            .and_then(|()| rename(&partial, &folder.join(&name)).map_err(|e| format!("Could not save the photo: {e}")));
         let _ = fs::remove_file(&raw);
         if result.is_err() {
             let _ = fs::remove_file(&partial);

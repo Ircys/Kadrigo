@@ -5,7 +5,10 @@ use crate::meta::Metadata;
 use crate::scan::{Kind, MediaFile};
 use crate::tools::Tools;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::Duration;
 
 /// Checks the output folder before a batch starts.
 pub fn check_output(source: &Path, output: &Path, needed: u64) -> Result<(), String> {
@@ -46,12 +49,35 @@ pub fn write(tools: &Tools, file: &MediaFile, output: &Path, meta: &Metadata) ->
     let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let partial = folder.join(format!(".saving-{name}"));
     let result = write_partial(tools, file, &partial, meta).and_then(|()| {
-        fs::rename(&partial, &target).map_err(|e| format!("Could not save the finished file: {e}"))
+        rename(&partial, &target).map_err(|e| {
+            if busy(&e) && target.exists() {
+                return format!("Could not replace {name}. Close it in other programs and try again.");
+            }
+            format!("Could not save the finished file: {e}")
+        })
     });
     if result.is_err() {
         let _ = fs::remove_file(&partial);
     }
     result.map(|()| target)
+}
+
+/// Renames a finished file. An antivirus or the search index of Windows often opens a new file for a moment,
+/// and an open file cannot be renamed.
+pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    for _ in 0..30 {
+        match fs::rename(from, to) {
+            Err(e) if busy(&e) => sleep(Duration::from_millis(100)),
+            done => return done,
+        }
+    }
+    fs::rename(from, to)
+}
+
+fn busy(error: &io::Error) -> bool {
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    cfg!(windows) && matches!(error.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION))
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -178,5 +204,28 @@ fn image_hash(tools: &Tools, path: &Path) -> Result<String, String> {
     match hash.trim() {
         "" => Err("Could not verify the picture in this file.".into()),
         hash => Ok(hash.to_string()),
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    #[test]
+    fn waits_for_a_program_that_reads_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("new.jpg"), dir.path().join("old.jpg"));
+        fs::write(&from, b"new").unwrap();
+        fs::write(&to, b"old").unwrap();
+        let open = |path: &Path| fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap();
+        let readers = [open(&from), open(&to)];
+        assert!(busy(&fs::rename(&from, &to).unwrap_err()));
+        std::thread::spawn(move || {
+            sleep(Duration::from_millis(500));
+            drop(readers);
+        });
+        rename(&from, &to).unwrap();
+        assert_eq!(fs::read(&to).unwrap(), b"new");
     }
 }

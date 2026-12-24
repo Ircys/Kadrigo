@@ -6,6 +6,7 @@
 
 use crate::scan::{MediaFile, new_name};
 use crate::tools::{Tools, command, run};
+use crate::write::rename;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -89,7 +90,7 @@ pub fn cut(tools: &Tools, file: &MediaFile, source: &Path, start: f64, end: f64)
         if !good {
             return Err("The check after trimming failed: the picture differs from the original.".into());
         }
-        fs::rename(&partial, folder.join(&name)).map_err(|e| format!("Could not save the trimmed clip: {e}"))
+        rename(&partial, &folder.join(&name)).map_err(|e| format!("Could not save the trimmed clip: {e}"))
     });
     if result.is_err() {
         let _ = fs::remove_file(&partial);

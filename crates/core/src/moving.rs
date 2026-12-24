@@ -10,6 +10,7 @@ use crate::scan::{MediaFile, new_name};
 use crate::tools::{Tools, command, run};
 use crate::track::{Gray, Move, Tracker};
 use crate::trim;
+use crate::write::rename;
 use std::fs;
 use std::io::{Read, Write};
 use std::ops::Range;
@@ -273,7 +274,7 @@ impl Clip {
             if trim::cuts(tools, &partial)?.frames.len() != self.times.len() {
                 return Err("The check after saving failed: some frames are missing.".into());
             }
-            fs::rename(&partial, folder.join(&name)).map_err(|e| format!("Could not save the clip: {e}"))
+            rename(&partial, &folder.join(&name)).map_err(|e| format!("Could not save the clip: {e}"))
         });
         if result.is_err() {
             let _ = fs::remove_file(&partial);

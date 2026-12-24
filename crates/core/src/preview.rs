@@ -5,6 +5,7 @@ use crate::fragments;
 use crate::meta::Metadata;
 use crate::scan::{Kind, MediaFile};
 use crate::tools::{Tools, command, run};
+use crate::write::rename;
 use serde::Serialize;
 use std::fs;
 use std::path::Path;
@@ -196,7 +197,7 @@ pub fn playable(tools: &Tools, file: &MediaFile, copy: &Path) -> Result<(), Stri
         .arg(&partial);
     run(&mut ffmpeg, None, "FFmpeg")
         .map_err(|_| unreadable())
-        .and_then(|_| fs::rename(&partial, copy).map_err(|e| format!("Working folder: {e}")))
+        .and_then(|_| rename(&partial, copy).map_err(|e| format!("Working folder: {e}")))
 }
 
 const PLAYABLE_SIDE: u32 = 960;
