@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Retouch for clips: draw a rectangle around a logo or text on one frame, and it is removed or blurred in the whole clip. The app follows it when the camera moves, turns or comes closer, and shows the result in the player before you save. The new clip goes to the Retouched folder
 
