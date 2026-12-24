@@ -26,6 +26,12 @@ page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 
 const button = (name) => page.getByRole("button", { name, exact: true });
 const card = (name) => page.locator(".card").filter({ has: page.getByRole("heading", { name, exact: true }) });
+/** What a card says. Cards outside the window are not drawn and have no text yet. */
+async function says(name) {
+  await card(name).scrollIntoViewIfNeeded();
+  await page.waitForFunction((found) => found.innerText, await card(name).elementHandle());
+  return card(name).innerText();
+}
 const text = (what) => page.getByText(what).first().waitFor();
 let count = 0;
 const shot = (name) => page.screenshot({ path: `${pictures}/${++count}-${name}.png` });
@@ -142,7 +148,7 @@ try {
   await text("Almost the same as");
   await shot("list");
 
-  assert.match(await card("clip.mp4").innerText(), /25 fps · sound/);
+  assert.match(await says("clip.mp4"), /25 fps · sound/);
   await page.getByLabel("Save clips without sound").check();
   await fill("clip.mp4", "Ściana", "A red box and a gray wall.", "wall, żółty");
   await button("Save 1 file").click();
@@ -151,7 +157,7 @@ try {
   await text("2 files already had texts inside.");
   assert.equal(await card("clip.mp4").getByLabel("Title").inputValue(), "Ściana");
   assert.equal(await card("clip.mp4").getByLabel("Keywords").inputValue(), "wall, żółty");
-  assert.doesNotMatch(await card("clip.mp4").innerText(), /sound/);
+  assert.doesNotMatch(await says("clip.mp4"), /sound/);
   await shot("saved copies");
 
   const phone = `${folder} z telefonu`;
@@ -163,7 +169,7 @@ try {
   await text("1 file saved, with CSV files");
   await open(`${phone} - tagged`);
   await text("1 file already had texts inside.");
-  assert.match(await card("phone.jpg").innerText(), /1200 × 1800/);
+  assert.match(await says("phone.jpg"), /1200 × 1800/);
   await shot("photo from a phone");
 
   await button("History").click();
