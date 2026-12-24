@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - Retouch for photos: paint over a logo or text and it is gone, or blurred. It runs on your computer, without AI and at no cost. The new photo is saved in the Retouched folder and the original stays as it was
 - Cropping in the same window, with a warning when the photo gets too small for agencies
