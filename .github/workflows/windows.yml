@@ -110,11 +110,27 @@ jobs:
           $img.Save("$PWD\window.png")
           Stop-Process $p
           if (-not (Test-Path "$env:APPDATA\io.github.ircys.kadrigo\history.db")) { throw "No history file" }
+      - name: Clicking through the app
+        if: '!cancelled()'
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          app="$LOCALAPPDATA/Programs/Kadrigo"
+          mkdir -p Okno screenshots
+          scene="color=0x608080:s=2800x1700:r=25:d=4,noise=alls=100:all_seed=7,gblur=sigma=3,drawbox=x=1220:y=700:w=280:h=170:c=red:t=fill,drawbox=x=1260:y=730:w=90:h=50:c=white:t=fill"
+          "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i "$scene,crop=1920:1080:x='380+60*sin(2*t)':y='220+20*t'" -f lavfi -i sine=d=4 -pix_fmt yuv420p -g 25 Okno/clip.mp4
+          "$app/ffmpeg/ffmpeg.exe" -v error -f lavfi -i "$scene,crop=2560:1440:120:60" -frames:v 1 -update 1 -q:v 2 Okno/photo.jpg
+          npm install --no-save --silent playwright-core
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222 "$app/kadrigo.exe" &
+          node scripts/test-window.mjs "$(cygpath -w "$PWD/Okno")" screenshots
+          taskkill //IM kadrigo.exe //F
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshot
-          path: window.png
+          name: screenshots
+          path: |
+            window.png
+            screenshots
       - name: Move the app to another folder in the installer window
         shell: pwsh
         run: |

@@ -1,0 +1,128 @@
+// Clicks through the installed app on Windows: texts, trimming, retouching and history.
+// The app has to run with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222.
+// node scripts/test-window.mjs <folder with test files> <folder for screenshots>
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+
+const [folder, pictures] = process.argv.slice(2);
+
+async function connect() {
+  for (let i = 0; ; i++) {
+    try {
+      return await chromium.connectOverCDP("http://127.0.0.1:9222");
+    } catch (e) {
+      if (i === 30) throw e;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
+}
+
+const browser = await connect();
+const page = browser.contexts()[0].pages()[0];
+page.setDefaultTimeout(60_000);
+const errors = [];
+page.on("pageerror", (e) => errors.push(String(e)));
+page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+
+const button = (name) => page.getByRole("button", { name, exact: true });
+const card = (name) => page.locator(".card").filter({ has: page.getByRole("heading", { name, exact: true }) });
+const text = (what) => page.getByText(what).first().waitFor();
+let count = 0;
+const shot = (name) => page.screenshot({ path: `${pictures}/${++count}-${name}.png` });
+const idle = () => page.waitForFunction(() => document.querySelector(".paper") && !document.querySelector(".paper.busy, .note"));
+/** Drags across a part of the picture. Positions go from 0 to 1. */
+async function drag(...points) {
+  const box = await page.locator(".paper").boundingBox();
+  const [first, ...rest] = points.map(([x, y]) => [box.x + box.width * x, box.y + box.height * y]);
+  await page.mouse.move(...first);
+  await page.mouse.down();
+  for (const point of rest) await page.mouse.move(...point, { steps: 5 });
+  await page.mouse.up();
+}
+/** How many red pixels the picture in the window has. */
+const red = (selector) =>
+  page.evaluate((selector) => {
+    const list = document.querySelectorAll(selector);
+    const picture = list[list.length - 1];
+    const canvas = new OffscreenCanvas(480, 270);
+    const context = canvas.getContext("2d");
+    context.drawImage(picture, 0, 0, 480, 270);
+    const { data } = context.getImageData(0, 0, 480, 270);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 150 && data[i + 1] < 90) sum++;
+    return sum;
+  }, selector);
+
+try {
+  await page.evaluate((folder) => {
+    localStorage.setItem("guide", "seen");
+    localStorage.setItem("recent", JSON.stringify([folder]));
+  }, folder);
+  await page.reload();
+  await button(folder).click();
+  await button("Write myself").click();
+  await card("photo.jpg").getByLabel("Title").fill("Red box");
+  await card("photo.jpg").getByLabel("Description").fill("A red box on a gray wall.");
+  await card("photo.jpg").getByLabel("Keywords").fill("box, wall");
+  await button("Save 1 file").click();
+  await text("1 file saved, with CSV files");
+  await shot("saved");
+
+  await card("clip.mp4").getByRole("button", { name: "Trim" }).click();
+  await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
+  await button("Play").click();
+  await page.waitForTimeout(1000);
+  await button("Pause").click();
+  await button("Start here").click();
+  const start = await page.getByRole("slider", { name: "Start" }).getAttribute("aria-valuenow");
+  assert(Number(start) > 0.3, `the clip did not play: ${start}`);
+  await shot("trim");
+  await button("Save as new clip").click();
+  await text("Saved Trimmed");
+
+  await card("clip.mp4").getByRole("button", { name: "Retouch" }).click();
+  await idle();
+  await page.waitForFunction(() => document.querySelectorAll(".paper video")[1]?.readyState >= 2);
+  await page.waitForTimeout(500);
+  assert((await red(".paper video")) > 100, "no red box in the clip");
+  await drag([0.42, 0.42], [0.5, 0.5], [0.6, 0.625]);
+  await text("Following it");
+  await shot("following");
+  await idle();
+  await page.waitForTimeout(1500);
+  await shot("removed");
+  assert.equal(await page.locator(".error").count(), 0, await page.locator("footer").last().innerText());
+  assert.equal(await red(".paper video"), 0, "the red box is still in the clip");
+  await button("Next frame").click();
+  await page.waitForTimeout(500);
+  assert.equal(await red(".paper video"), 0, "the red box is back in the next frame");
+  await button("Save as new clip").click();
+  await text("Saved Retouched");
+
+  await card("photo.jpg").getByRole("button", { name: "Retouch" }).click();
+  await idle();
+  const photo = ".paper canvas:first-child";
+  assert((await red(photo)) > 100, "no red box in the photo");
+  await button("Rectangle").click();
+  await drag([0.41, 0.42], [0.5, 0.5], [0.56, 0.585]);
+  await idle();
+  assert.equal(await red(photo), 0, "the red box is still in the photo");
+  await shot("photo");
+  await button("Save as new photo").click();
+  await text("Saved Retouched");
+  await text("Almost the same as");
+  await shot("list");
+
+  await button("History").click();
+  await page.locator(".past").first().waitFor();
+  await shot("history");
+  assert.deepEqual(errors, []);
+  console.log("The window works.");
+} catch (e) {
+  await shot("failed");
+  console.log(await page.locator("body").innerText());
+  console.log(errors.join("\n"));
+  throw e;
+} finally {
+  await browser.close();
+}
