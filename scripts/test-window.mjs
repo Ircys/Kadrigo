@@ -101,7 +101,7 @@ try {
 
   await steady();
   await text("Steadying: ");
-  await text("Saved Trimmed/clip-steady1.mp4");
+  await text(/^Saved Trimmed.clip-steady1\.mp4/);
 
   await card("clip.mp4").getByRole("button", { name: "Trim" }).click();
   await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
