@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
 - Dust: the Retouch window finds small dark spots that dust on the sensor leaves in the sky, and removes them with one click. In a clip the details behind them stay
 - Fixed: retouching a clip could change its colors a little when the camera saved the color information only inside the picture
