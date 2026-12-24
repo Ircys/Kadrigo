@@ -20,7 +20,7 @@ async fn main() {
     let ai = match var("AI").as_str() {
         "ollama" => Ai::new(Maker::Local, "", &var("MODEL")),
         // Ollama has to know the model under the name that the app asks for, see .github/workflows/ai.yml.
-        "chat" => Chat::new(Maker::OpenAi, "none", "http://127.0.0.1:11434/v1").map(Ai::Chat),
+        "chat" => Chat::new(Maker::OpenAi, "none", "http://127.0.0.1:11435/v1").map(Ai::Chat),
         _ => Ai::new(Maker::Claude, &var("ANTHROPIC_API_KEY"), ""),
     };
     let ai = ai.map_err(|error| error.message).expect("AI");
