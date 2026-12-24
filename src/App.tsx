@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { version } from "../package.json";
 import { api, pool, type AiError, type Categories, type Quality, type ScanItem } from "./api";
 import { Card } from "./Card";
@@ -6,7 +7,7 @@ import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
 import { Guide } from "./Guide";
 import { History } from "./History";
-import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, repeats, restore, toDraft, toEntry, type Draft, type Item } from "./item";
+import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, repeats, restore, toDraft, toEntry, VIEWS, viewsOf, type Draft, type Item, type View } from "./item";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
 import { forgetFolder, leftOut, recentFolders, rememberFolder, rememberLeftOut } from "./recent";
@@ -20,6 +21,8 @@ import { Viewer } from "./Viewer";
 type Work = { label: string; done: number; total: number };
 
 const EDIT_PAUSE = 400;
+/** Shorter lists do not need buttons that show a part of them. */
+const LONG_LIST = 8;
 
 const stored = (name: string) => localStorage.getItem(name) ?? "";
 
@@ -51,6 +54,8 @@ export function App() {
   /** For each file, the others that look almost the same. */
   const [alikes, setAlikes] = useState<Record<number, number[]>>({});
   const looks = useRef(new Map<number, Float32Array>());
+  /** The shown part of the list. A file stays there until the next click, also when it no longer belongs. */
+  const [view, setView] = useState<{ name: View; ids: Set<number> } | null>(null);
   const [againOpen, setAgainOpen] = useState(false);
   const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
   const stop = useRef(false);
@@ -117,6 +122,7 @@ export function App() {
     known.current.clear();
     looks.current.clear();
     setAlikes({});
+    setView(null);
     setItems([]);
     setMessage(null);
     setWork({ label: "Looking for files", done: 0, total: 0 });
@@ -270,6 +276,7 @@ export function App() {
         const { past: _, ...made } = await make();
         added = { ...made, status: "loading", license: from.license, place: from.place, origin: from.name };
         setItems((all) => all.flatMap((i) => (i.id === from.id ? [i, added!] : [i])));
+        setView((now) => now && { ...now, ids: new Set([...now.ids, made.id]) });
         const seen = await api.preview(made.id);
         await compare(made.id, seen.thumb);
         update(made.id, { ...seen, status: "ready" });
@@ -407,6 +414,10 @@ export function App() {
     },
     [source],
   );
+  function showFile(id: number) {
+    if (view && !view.ids.has(id)) flushSync(() => setView(null));
+    document.getElementById(`file-${id}`)?.scrollIntoView({ block: "center" });
+  }
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
@@ -422,6 +433,11 @@ export function App() {
   const toTrim = items.find((i) => i.id === trimming?.id);
   const inView = items.find((i) => i.id === viewed);
   const show = message?.error ? failed?.id : message?.show;
+  const parts = useMemo(() => {
+    const parts = new Map<View, number[]>(VIEWS.map((name) => [name, []]));
+    for (const item of items) for (const name of viewsOf(item, shared, warnings.get(item.id))) parts.get(name)!.push(item.id);
+    return parts;
+  }, [items, shared, warnings]);
   const described = new Set(items.filter((i) => i.draft && !isBlank(i.draft)).map((i) => i.name));
   const texts = used.filter((i) => i.info && i.draft && !isBlank(i.draft));
   const saved = items.some((i) => i.status === "saved");
@@ -512,8 +528,22 @@ export function App() {
 
         {texts.length > 1 && <BulkKeywords disabled={!!work} onChange={changeKeywords} />}
 
+        {items.length > LONG_LIST && (
+          <nav className="views" aria-label="Show">
+            {VIEWS.filter((name) => parts.get(name)!.length || name === "All").map((name) => (
+              <button
+                key={name}
+                aria-pressed={name === (view?.name ?? "All")}
+                onClick={() => setView(name === "All" ? null : { name, ids: new Set(parts.get(name)) })}
+              >
+                {name} <span className="hint">{parts.get(name)!.length}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+
         <section className="list">
-          {items.map((item) => (
+          {items.filter((item) => !view || view.ids.has(item.id)).map((item) => (
             <Card key={item.id} item={item} shared={shared} short={short} categories={categories} hasKey={hasKey} busy={!!work} onEdit={edit} onSet={set} onHideBrands={hideBrands} onDescribe={again} onView={setViewed} onCopy={described.has(item.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} warning={warnings.get(item.id) ?? ""} />
           ))}
         </section>
@@ -534,7 +564,7 @@ export function App() {
               <>
                 <span className={message.error ? "error" : ""}>{message.text}</span>
                 {show !== undefined && (
-                  <button className="link" onClick={() => document.getElementById(`file-${show}`)?.scrollIntoView({ block: "center" })}>
+                  <button className="link" onClick={() => showFile(show)}>
                     Show
                   </button>
                 )}

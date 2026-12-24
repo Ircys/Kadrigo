@@ -1,3 +1,4 @@
+import { agencyLimits } from "./agencies";
 import type { Check, Entry, Info, Kind, Meta, PastEntry, Picked, ScanItem } from "./api";
 import { dateline, mergePlace, missingPlace, NOWHERE, type License, type Place } from "./license";
 import { parseKeywords } from "./text";
@@ -113,4 +114,21 @@ export function problemOf(item: Item, shared: Shared) {
     ...((prefixOf(item, shared) + draft.description.trim()).length > LIMITS.description ? ["description"] : []),
   ];
   return long.length ? `Too long: ${long.join(", ")}` : "";
+}
+
+/** Parts of a long list that can be shown on their own. */
+export const VIEWS = ["All", "Not described", "To check", "Ready to save", "Saved", "Left out"] as const;
+export type View = (typeof VIEWS)[number];
+export function viewsOf(item: Item, shared: Shared, warning?: string): View[] {
+  if (item.out) return ["All", "Left out"];
+  const described = !!item.draft && !isBlank(item.draft);
+  const problem = described && problemOf(item, shared);
+  const limits = item.info ? agencyLimits(item.info, item.kind, item.size, item.name) : [];
+  return [
+    "All",
+    ...(described || !item.info ? [] : ["Not described" as const]),
+    ...(item.error || problem || warning || limits.length || brandsOf(item, shared).length ? ["To check" as const] : []),
+    ...(described && !problem && item.status !== "saved" ? ["Ready to save" as const] : []),
+    ...(item.status === "saved" ? ["Saved" as const] : []),
+  ];
 }

@@ -93,6 +93,9 @@ button.dim { color: var(--dim); font-size: 13px; }
 .guide { min-height: 270px; }
 .guide[open] { grid-template-rows: auto auto; }
 
+.views { display: flex; flex-wrap: wrap; gap: 8px; }
+.views button { padding: 5px 12px; font-size: 14px; }
+.views button[aria-pressed="true"] { border-color: var(--accent); }
 .list { display: grid; gap: 12px; }
 .card {
   display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; background: var(--panel);
