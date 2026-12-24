@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Shortened names keep the number at the end
+
 ## 0.3.1
 
 - Descriptions are never cut mid-sentence. A text over the limit is marked on the card instead of being shortened on save

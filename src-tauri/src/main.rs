@@ -114,8 +114,8 @@ async fn scan_folder(app: tauri::AppHandle, source: PathBuf, output: PathBuf) ->
             let id = state.next_id.fetch_add(1, Ordering::Relaxed);
             let name = file.rel.to_string_lossy().into_owned();
             let past = state.history.find(&file.path, file.size).map(|mut entry| {
-                let known = |copy: &Path| copy == file.rel || Some(copy) == file.short.as_deref();
-                entry.saved = entry.saved.filter(|copy| copy.strip_prefix(&output).is_ok_and(known) && copy.is_file());
+                let folder = output.join(&file.rel);
+                entry.saved = entry.saved.filter(|copy| copy.parent() == folder.parent() && copy.is_file());
                 entry
             });
             let short = file.short.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());

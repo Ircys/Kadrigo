@@ -92,10 +92,19 @@ fn shorten_names(files: &mut [MediaFile]) {
 }
 
 /// Drops words from the end of the name, or cuts it when that would lose more than half.
-fn short_name(name: &str, suffix: &str) -> String {
+/// The number at the end stays, because it is often the only thing that identifies the file.
+pub fn short_name(name: &str, suffix: &str) -> String {
     const GAPS: [char; 4] = [' ', '-', '_', '.'];
     let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
     let room = ADOBE_NAME - extension.chars().count() - 1 - suffix.chars().count();
+    if stem.chars().count() <= room {
+        return format!("{stem}{suffix}.{extension}");
+    }
+    let number = stem.rfind(GAPS).map_or("", |gap| &stem[gap..]);
+    let digits = number.chars().filter(char::is_ascii_digit).count();
+    let number = if digits >= 3 && number.chars().count() * 2 <= room { number } else { "" };
+    let room = room - number.chars().count();
+
     let mut head: String = stem.chars().take(room).collect();
     let mid_word = stem.chars().nth(room).is_some_and(|next| !GAPS.contains(&next));
     if mid_word
@@ -104,7 +113,7 @@ fn short_name(name: &str, suffix: &str) -> String {
     {
         head.truncate(gap);
     }
-    format!("{}{suffix}.{extension}", head.trim_end_matches(GAPS))
+    format!("{}{number}{suffix}.{extension}", head.trim_end_matches(GAPS))
 }
 
 #[cfg(test)]
@@ -136,14 +145,20 @@ mod tests {
             "11694820-uhd_3840_2160_30fps.mp4",
             "b/11694820-UHD_3840_2160_60fps.mp4",
             "exactly-thirty-characters-.jpg",
+            "pexels-pexels-user-poliakova-1619458514-35658798.jpg",
             "ŻółtaŁódźNaMorzuBałtyckimWieczorem.jpeg",
         ] {
             fs::write(root.join(f), b"x").unwrap();
         }
         let found = scan(root, None).unwrap();
         let copies: Vec<_> = found.into_iter().map(|f| f.with_short_name(true).copy).collect();
-        let expected =
-            ["11694820-uhd_3840_2160.mp4", "b/11694820-UHD_3840_2160-2.mp4", "exactly-thirty-characters-.jpg", "ŻółtaŁódźNaMorzuBałtyckim.jpeg"];
+        let expected = [
+            "11694820-uhd_3840_2160.mp4",
+            "b/11694820-UHD_3840_2160-2.mp4",
+            "exactly-thirty-characters-.jpg",
+            "pexels-pexels-35658798.jpg",
+            "ŻółtaŁódźNaMorzuBałtyckim.jpeg",
+        ];
         assert_eq!(copies, expected.map(PathBuf::from));
     }
 }
