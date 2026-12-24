@@ -27,7 +27,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: samples
-          key: samples-2
+          key: samples-3
       - uses: actions/cache@v4
         with:
           path: target
@@ -42,8 +42,10 @@ jobs:
                       7206549-uhd_2160_3840_25fps; do
             get "$clip.mp4" "https://videos.pexels.com/video-files/${clip%%[-_]*}/$clip.mp4" || echo "::warning::No $clip"
           done
-          for photo in 12421204 534164 35658798 32619334; do
-            get "$photo.jpg" "https://images.pexels.com/photos/$photo/pexels-photo-$photo.jpeg" || echo "::warning::No $photo"
+          for photo in 12421204 534164 35658798 32619334 \
+                       8165352 3772621 3762806 240224 12662872 4442096 9477545 3075993 \
+                       15734266 16108239 1509237 29543207 26864250 26864252 19323965 28463961 13648869; do
+            get "$photo.jpg" "https://images.pexels.com/photos/$photo/pexels-photo-$photo.jpeg?w=2400" || echo "::warning::No $photo"
           done
           ls -l
       - run: cargo build --release -p kadrigo-core --example evaluate
