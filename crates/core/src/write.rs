@@ -59,9 +59,10 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 fn write_partial(tools: &Tools, file: &MediaFile, partial: &Path, meta: &Metadata) -> Result<(), String> {
-    let fragmented = file.kind == Kind::Video && fragments::has_fragments(&file.path);
-    if fragmented {
-        fragments::repack(tools, &file.path, partial)?;
+    let silent = file.silent && file.kind == Kind::Video && has_sound(tools, &file.path)?;
+    let repacked = silent || (file.kind == Kind::Video && fragments::has_fragments(&file.path));
+    if repacked {
+        fragments::repack(tools, &file.path, partial, silent)?;
     } else {
         fs::copy(&file.path, partial).map_err(|e| format!("Could not copy the file: {e}"))?;
         make_writable(partial)?;
@@ -75,11 +76,16 @@ fn write_partial(tools: &Tools, file: &MediaFile, partial: &Path, meta: &Metadat
     if saved != *meta {
         return Err("The check after saving failed: the metadata in the file differs from what you entered.".into());
     }
-    let hash = if fragmented { fragments::stream_hash } else { image_hash };
-    if hash(tools, &file.path)? != hash(tools, partial)? {
+    let hash = |path| if repacked { fragments::stream_hash(tools, path, silent) } else { image_hash(tools, path) };
+    if hash(&file.path)? != hash(partial)? {
         return Err("The check after saving failed: the picture in the copy differs from the original.".into());
     }
     Ok(())
+}
+
+fn has_sound(tools: &Tools, path: &Path) -> Result<bool, String> {
+    let format = tools.exiftool(&["-s3".into(), "-AudioFormat".into(), path.to_string_lossy().into_owned()])?;
+    Ok(!format.trim().is_empty())
 }
 
 /// A copy of a read-only file (from a memory card, for example) is read-only too.

@@ -28,6 +28,9 @@ The app also tells you when a file does not meet the technical rules of Adobe St
 photo is under 4 MP or a clip is longer than 60 seconds. It warns you about shots that look almost the same too, since
 agencies often refuse those. The cross on a card leaves a file out.
 
+Clips can be saved without sound. Shutterstock refuses commercial clips with unnecessary sound, and voices need a model
+release.
+
 Shooting editorial? Set the city, country and date once and they go in front of every description, for example
 `KRAKOW, POLAND – DECEMBER 23, 2026:`.
 

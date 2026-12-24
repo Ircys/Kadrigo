@@ -104,6 +104,29 @@ fn video_with_foreign_metadata() {
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "morze, 2026, żółty liść");
 }
 
+#[test]
+fn copies_without_sound_keep_the_picture_and_its_times() {
+    let sound = ["-f", "lavfi", "-i", "sine=d=2", "-pix_fmt", "yuv420p", "-metadata", "creation_time=2026-05-04T10:00:00Z", "-shortest"];
+    for (name, codec) in [("dźwięk.mp4", ["-c:v", "libx264"]), ("dźwięk.mov", ["-c:v", "libx265"])] {
+        let s = Setup::new(name, &[&["testsrc2=s=640x480:r=30000/1001:d=2"][..], &sound, &codec].concat(), &["-n", "-Rotation=90"]);
+        let before = fs::read(&s.file.path).unwrap();
+        let info = |file: &MediaFile| preview::make(&tools(), file, &s.dir.path().join("work")).unwrap().info;
+        assert!(info(&s.file).sound);
+        let saved = write::write(&tools(), &s.file.clone().without_sound(true), &s.output(), &meta()).unwrap();
+        assert_eq!(write::read(&tools(), &saved).unwrap(), meta());
+        let copy = scan::scan(&s.output(), None).unwrap().remove(0);
+        let (old, new) = (info(&s.file), info(&copy));
+        assert!(!new.sound, "{name}");
+        assert_eq!((new.width, new.height, new.fps, &new.date, &new.codec), (old.width, old.height, old.fps, &old.date, &old.codec));
+        assert_eq!(trim::cuts(&tools(), &saved).unwrap(), trim::cuts(&tools(), &s.file.path).unwrap());
+        let rotation = |path: &Path| Command::new("exiftool").args(["-s3", "-n", "-Rotation"]).arg(path).output().unwrap().stdout;
+        assert_eq!(rotation(&saved), b"90\n");
+        // Nothing to take away: an ordinary copy.
+        write::write(&tools(), &copy.without_sound(true), &s.dir.path().join("again"), &meta()).unwrap();
+        assert_eq!(fs::read(&s.file.path).unwrap(), before, "the original changed");
+    }
+}
+
 /// ExifTool shows such a file as "0 s" and refuses to write to it.
 #[test]
 fn fragmented_video() {

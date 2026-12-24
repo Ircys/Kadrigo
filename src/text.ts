@@ -29,6 +29,7 @@ export function details(info: Info, kind: Kind) {
   if (kind === "video") {
     parts.push(`${info.duration.toLocaleString("en", { maximumFractionDigits: 1 })} s`);
     if (info.fps) parts.push(`${Math.round(info.fps)} fps`);
+    if (info.sound) parts.push("sound");
   }
   return parts.join(" · ");
 }

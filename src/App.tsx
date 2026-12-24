@@ -31,6 +31,7 @@ export function App() {
   const [note, setNote] = useState("");
   const [quality, setQuality] = useState<Quality>(stored("quality") === "precise" ? "precise" : "fast");
   const [short, setShort] = useState(stored("short") !== "no");
+  const [silent, setSilent] = useState(stored("silent") === "yes");
   const [license, setLicense] = useState<License>("commercial");
   const [place, setPlace] = useState<Place>(NOWHERE);
   const shared = useMemo(() => ({ license, place }), [license, place]);
@@ -60,6 +61,7 @@ export function App() {
   }, []);
   useEffect(() => localStorage.setItem("quality", quality), [quality]);
   useEffect(() => localStorage.setItem("short", short ? "yes" : "no"), [short]);
+  useEffect(() => localStorage.setItem("silent", silent ? "yes" : "no"), [silent]);
 
   const update = useCallback((id: number, change: Partial<Item>) => {
     setItems((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)));
@@ -285,6 +287,11 @@ export function App() {
     setItems((all) => all.map((i) => (i.short && i.status === "saved" ? { ...i, status: "described" } : i)));
   }
 
+  function changeSilent(on: boolean) {
+    setSilent(on);
+    setItems((all) => all.map((i) => (i.info?.sound && i.status === "saved" ? { ...i, status: "described" } : i)));
+  }
+
   async function checkBrands({ id, info, kind }: Item) {
     if (!fits(checkPrice(info!, kind, quality))) {
       setMessage({ text: `This check would go over your limit of $${limit()} a month.`, error: true, limit: true });
@@ -327,7 +334,7 @@ export function App() {
       update(id, { status: "saving", error: undefined });
       try {
         const item = byId.get(id)!;
-        const draft = toDraft(await api.save(id, output, short, toEntry(item, shared)));
+        const draft = toDraft(await api.save(id, output, short, silent, toEntry(item, shared)));
         known.current.set(id, JSON.stringify(toEntry({ ...item, draft }, shared)));
         update(id, { status: "saved", draft });
       } catch (e) {
@@ -444,6 +451,12 @@ export function App() {
               <label className="check">
                 <input type="checkbox" checked={short} disabled={!!work} onChange={(e) => changeShort(e.target.checked)} />
                 Shorten names of copies to 30 characters <span className="hint">Adobe Stock limit</span>
+              </label>
+            )}
+            {used.some((i) => i.info?.sound) && (
+              <label className="check">
+                <input type="checkbox" checked={silent} disabled={!!work} onChange={(e) => changeSilent(e.target.checked)} />
+                Save clips without sound <span className="hint">Shutterstock takes sound only if it adds something</span>
               </label>
             )}
           </section>

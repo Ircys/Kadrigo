@@ -5,7 +5,7 @@ import type { License } from "./license";
 export type Kind = "photo" | "video";
 export type Quality = "fast" | "precise";
 export type Meta = { title: string; description: string; keywords: string[] };
-export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; profile: string; texts?: Meta | null };
+export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; sound?: boolean; profile: string; texts?: Meta | null };
 /** `adobe` is a category number, counted from 1. `shutterstock` holds up to two names. */
 export type Picked = { adobe: number | null; shutterstock: string[] };
 /** The outcome of a closer look for brands. `clean` is the longest part of a clip without them, in seconds. */
@@ -57,8 +57,8 @@ export const api = {
     invoke<{ meta: Meta; brands: string[]; cost: number } & Picked>("describe", { id, quality, note, editorial }),
   checkBrands: (id: number, quality: Quality) => invoke<{ brands: string[]; check: Check; cost: number }>("check_brands", { id, quality }),
   prepareSave: (ids: number[], output: string, short: boolean) => invoke<number[]>("prepare_save", { ids, output, short }),
-  save: (id: number, output: string, short: boolean, entry: Entry) =>
-    invoke<Entry>("save_file", { id, output, short, entry }),
+  save: (id: number, output: string, short: boolean, silent: boolean, entry: Entry) =>
+    invoke<Entry>("save_file", { id, output, short, silent, entry }),
   remember: (id: number, entry: Entry) => invoke<void>("remember", { id, entry }),
   writeCsv: (output: string) => invoke<void>("write_csv", { output }),
   history: (search: string, limit: number, offset: number) =>

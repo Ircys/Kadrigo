@@ -61,21 +61,23 @@ fn parse_timing(text: &str) -> Option<(f64, f64)> {
     Some((duration, fps))
 }
 
-const STREAMS: [&str; 6] = ["-map", "0:v", "-map", "0:a?", "-c", "copy"];
+fn streams(silent: bool) -> &'static [&'static str] {
+    if silent { &["-map", "0:v", "-c", "copy"] } else { &["-map", "0:v", "-map", "0:a?", "-c", "copy"] }
+}
 
-/// Saves the clip as a regular MP4 or MOV with the same picture and sound.
-pub fn repack(tools: &Tools, source: &Path, target: &Path) -> Result<(), String> {
+/// Saves the clip as a regular MP4 or MOV with the same picture, and the same sound or none.
+pub fn repack(tools: &Tools, source: &Path, target: &Path, silent: bool) -> Result<(), String> {
     let mut ffmpeg = command(&tools.ffmpeg);
     ffmpeg.args(["-v", "error", "-nostdin", "-y", "-i"]).arg(source);
-    ffmpeg.args(STREAMS).args(["-movflags", "+faststart"]).arg(target);
+    ffmpeg.args(streams(silent)).args(["-map_metadata", "0", "-movflags", "+faststart"]).arg(target);
     run(&mut ffmpeg, None, "FFmpeg").map(|_| ())
 }
 
-/// Checksum of the picture and sound that does not depend on the packaging.
-pub fn stream_hash(tools: &Tools, path: &Path) -> Result<String, String> {
+/// Checksum of the picture, and of the sound unless `silent`, that does not depend on the packaging.
+pub fn stream_hash(tools: &Tools, path: &Path, silent: bool) -> Result<String, String> {
     let mut ffmpeg = command(&tools.ffmpeg);
     ffmpeg.args(["-v", "error", "-nostdin", "-i"]).arg(path);
-    ffmpeg.args(STREAMS).args(["-f", "streamhash", "-"]);
+    ffmpeg.args(streams(silent)).args(["-f", "streamhash", "-"]);
     let hash = run(&mut ffmpeg, None, "FFmpeg")?;
     if hash.trim().is_empty() { Err("Could not verify the picture in this file.".into()) } else { Ok(hash) }
 }

@@ -294,6 +294,7 @@ mod tests {
             path: "/x/a.mp4".into(),
             kind: Kind::Video,
             size: 1,
+            silent: false,
         };
         let frame = |at| Frame { at, jpeg: vec![0xff, 0xd8, 0xff] };
         let info = Info { width: 3840, height: 2160, duration: 10.0, fps: 25.0, date: None, ..Info::default() };

@@ -23,6 +23,8 @@ pub struct MediaFile {
     pub path: PathBuf,
     pub kind: Kind,
     pub size: u64,
+    /// The finished copy of a clip goes without its sound.
+    pub silent: bool,
 }
 
 impl MediaFile {
@@ -31,7 +33,7 @@ impl MediaFile {
         let path = source.join(&rel);
         let kind = kind_of(&path).ok_or("This type of file is not supported.")?;
         let size = path.metadata().map_err(|e| format!("Could not open the file: {e}"))?.len();
-        Ok(Self { copy: rel.clone(), rel, short: None, path, kind, size })
+        Ok(Self { copy: rel.clone(), rel, short: None, path, kind, size, silent: false })
     }
 
     pub fn with_short_name(mut self, wanted: bool) -> Self {
@@ -39,6 +41,10 @@ impl MediaFile {
             self.copy = short;
         }
         self
+    }
+
+    pub fn without_sound(self, wanted: bool) -> Self {
+        Self { silent: wanted, ..self }
     }
 }
 
@@ -76,6 +82,7 @@ pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String
             path: entry.path().to_path_buf(),
             kind,
             size: entry.metadata().map(|m| m.len()).unwrap_or(0),
+            silent: false,
         });
     }
     shorten_names(&mut files);
