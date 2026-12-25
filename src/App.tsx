@@ -868,7 +868,7 @@ export function App() {
           <NavButton icon="talk" label="Feedback" onClick={() => setFeedbackOpen(true)} />
           <NavButton icon="settings" label="Settings" onClick={() => setSettingsOpen(true)} />
           <div className="last">
-            <span className="hint version">{version} beta</span>
+            <span className="hint version">{version} alpha</span>
             <button className="donate" aria-label="Donate" title="Kadrigo is free. If it helps you, you can support it." onClick={() => openPage("donate")}>
               <Icon name="heart" /> <span>Donate</span>
             </button>
@@ -1007,7 +1007,7 @@ export function App() {
       {feedbackOpen && (
         <FeedbackDialog
           details={reportOf(
-            [`Kadrigo ${version} beta`, `AI: ${ready ? NAMES[maker].name + (maker === "local" ? ` (${chosen.model})` : "") : "not set up"}`, `Agencies: ${namesOf(agenciesOf(agencies)) || "none"}`],
+            [`Kadrigo ${version} alpha`, `AI: ${ready ? NAMES[maker].name + (maker === "local" ? ` (${chosen.model})` : "") : "not set up"}`, `Agencies: ${namesOf(agenciesOf(agencies)) || "none"}`],
             items,
             errors.current,
             [source, output],

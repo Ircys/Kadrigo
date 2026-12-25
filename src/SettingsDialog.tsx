@@ -74,7 +74,7 @@ export function SettingsDialog(props: Props) {
       <div>
         <div className="setting">
           <span>
-            Kadrigo {props.version} beta
+            Kadrigo {props.version} alpha
             <span className="hint">Update it with the button next to the name, in the top left corner</span>
           </span>
           <button onClick={instead(props.onNews)}>What's new</button>
