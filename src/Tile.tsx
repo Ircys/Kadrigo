@@ -2,6 +2,7 @@ import { memo } from "react";
 import { LABEL } from "./Card";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
+import type { Spot } from "./Menu";
 import { shortClock } from "./text";
 
 type Props = {
@@ -11,10 +12,11 @@ type Props = {
   check: boolean;
   onSelect: (id: number) => void;
   onView: (id: number) => void;
+  onMenu: (id: number, at: Spot) => void;
 };
 
 /** One file in the grid. Its texts and tools are in the panel on the right. */
-export const Tile = memo(function Tile({ item, current, check, onSelect, onView }: Props) {
+export const Tile = memo(function Tile({ item, current, check, onSelect, onView, onMenu }: Props) {
   const { status } = item;
   const working = status === "loading" || status === "describing" || status === "saving";
   const state = item.out ? "Left out" : LABEL[status];
@@ -26,6 +28,11 @@ export const Tile = memo(function Tile({ item, current, check, onSelect, onView 
       aria-pressed={current}
       title={item.name}
       onClick={() => onSelect(item.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onMenu(item.id, { x: e.clientX, y: e.clientY });
+      }}
       onDoubleClick={() => item.thumb && onView(item.id)}
     >
       <span className="thumb">

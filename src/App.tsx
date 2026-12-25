@@ -17,6 +17,7 @@ import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
 import { reportOf } from "./report";
 import { RetouchEditor } from "./RetouchEditor";
+import { Menu, under, type Action, type Spot } from "./Menu";
 import { SettingsDialog } from "./SettingsDialog";
 import { alike, lookOf } from "./similar";
 import { fits, limit, spend } from "./spending";
@@ -32,8 +33,6 @@ import { useModal } from "./modal";
 type Work = { label: string; done: number; total: number; part?: number };
 
 const EDIT_PAUSE = 400;
-
-const withAgency = (list: AgencyId[] = [], agency: AgencyId, on: boolean) => [...list.filter((id) => id !== agency), ...(on ? [agency] : [])];
 
 const stored = (name: string) => localStorage.getItem(name) ?? "";
 
@@ -67,6 +66,8 @@ export function App() {
   const [existing, setExisting] = useState<{ ids: number[]; found: number[]; clean?: boolean } | null>(null);
   const [guideOpen, setGuideOpen] = useState(!stored("guide"));
   const [inHistory, setInHistory] = useState(false);
+  /** Without a file, the tools of the whole folder. */
+  const [menu, setMenu] = useState<{ at: Spot; id?: number } | null>(null);
   const [viewed, setViewed] = useState<number | null>(null);
   const [checking, setChecking] = useState<number | null>(null);
   const [retouching, setRetouching] = useState<number | null>(null);
@@ -565,7 +566,7 @@ export function App() {
     else {
       const empty = agencies.includes("shutterstock") && ids.some((id) => byId.get(id)!.kind === "video");
       const csv = agenciesOf(agencies).some((agency) => agency.csv) ? ", with CSV files" : "";
-      setMessage({ text: `${files(ids.length)} saved${csv}.${empty ? " Clips at Shutterstock need the CSV." : ""}`, upload: true });
+      setMessage({ text: `${files(ids.length)} saved${csv}.${empty ? " Clips at Shutterstock need the CSV." : ""}`, upload: true, folder: output });
     }
   }
 
@@ -613,9 +614,6 @@ export function App() {
     if (failed) setMessage({ text: `Could not remove metadata from ${files(failed)}.`, error: true, folder: done ? cleaned(source) : undefined });
     else setMessage({ text: `${stop.current ? "Stopped. " : ""}${files(done)} without metadata saved in “${nameOf(cleaned(source))}”.`, folder: cleaned(source) });
   }
-  const cleanOne = useRef(askClean);
-  cleanOne.current = askClean;
-  const removeMetadata = useCallback((id: number) => void cleanOne.current([id]), []);
 
   const edit = useCallback((id: number, draft: Draft) => update(id, { draft, status: isBlank(draft) ? "ready" : "described", error: undefined }), [update]);
   /** Another license or place changes the description, so a saved file has to be saved again. */
@@ -679,21 +677,15 @@ export function App() {
     });
     document.getElementById(`file-${id}`)?.scrollIntoView({ block: "center" });
   }
-  /** The user tells what was sent where, because agencies do not. */
-  const setUploaded = useCallback((ids: number[], agency: AgencyId, on: boolean) => {
-    setItems((all) => all.map((item) => (ids.includes(item.id) ? { ...item, uploaded: withAgency(item.uploaded, agency, on) } : item)));
-    const files = itemsNow.current.filter((item) => ids.includes(item.id));
-    Promise.all(files.map((item) => api.setUploaded(item.id, withAgency(item.uploaded, agency, on)))).catch((e) => setMessage({ text: String(e), error: true }));
-  }, []);
+  const openMenu = useCallback((id: number, at: Spot) => {
+    select(id);
+    setMenu({ at, id });
+  }, [select]);
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
   // Empty fields opened for typing can still go to the AI.
   const used = useMemo(() => items.filter((i) => !i.out), [items]);
-  const fixable = [
-    ...(used.some((i) => i.kind === "photo" && i.info?.fix && !i.info.fix.must) ? ["JPG in sRGB"] : []),
-    ...(used.some((i) => i.kind === "video" && i.info?.fix && !i.info.fix.must) ? ["H.264"] : []),
-  ];
   const warnings = useMemo(() => repeats(used, alikes), [used, alikes]);
   const waiting = used.filter((i) => i.info && (!i.draft || isBlank(i.draft)));
   const untouched = waiting.filter((i) => !i.draft);
@@ -719,6 +711,42 @@ export function App() {
   const saved = finished.length > 0;
   const ids = (list: Item[]) => list.map((i) => i.id);
 
+  function fileTools(item: Item): Action[][] {
+    const busy = !!work;
+    const { id } = item;
+    if (item.out) return [[{ icon: "undo", label: "Put back", disabled: busy, run: () => leaveOut(id, false) }]];
+    const empty = !item.draft || isBlank(item.draft);
+    const commercial = licenseOf(item, shared) === "commercial";
+    return [
+      item.info ? [
+        ...(ready ? [{ icon: "again" as const, label: empty ? "Describe with AI" : "Describe again", disabled: busy, run: () => again(id) }] : []),
+        ...(ready && maker !== "local" && commercial ? [{ icon: "search" as const, label: "Check for brands", disabled: busy, run: () => setChecking(id) }] : []),
+      ] : [],
+      item.info ? [
+        ...(item.kind === "video" ? [{ icon: "trim" as const, label: "Trim", disabled: busy, run: () => openTrim(id) }] : []),
+        { icon: "retouch", label: "Retouch", disabled: busy, run: () => setRetouching(id) },
+        { icon: "clean", label: "Remove metadata", title: "Saves a copy without any texts, camera, date and place. The original stays as it is", disabled: busy, run: () => askClean([id]) },
+      ] : [],
+      [{ icon: "leave", label: "Leave out", title: "The file stays in its folder", disabled: busy, run: () => leaveOut(id, true) }],
+    ];
+  }
+  function folderTools(): Action[][] {
+    const busy = !!work;
+    return [
+      [
+        ...(ready && texts.length > 1 ? [{ icon: "again" as const, label: "Describe all again", disabled: busy, run: () => setAgainOpen(true) }] : []),
+        ...(complete.length && agenciesOf(agencies).some((agency) => agency.csv) ? [{ icon: "agency" as const, label: "Save only the CSV", title: "Puts the CSV files next to the originals. No copies are made", disabled: busy, run: saveCsv }] : []),
+        ...(used.length ? [{ icon: "clean" as const, label: `Remove metadata from ${files(used.length)}`, title: "Saves copies without any texts, camera, date and place. The originals stay as they are", disabled: busy, run: () => askClean(ids(used)) }] : []),
+      ],
+      [
+        ...(saved ? [{ icon: "folder" as const, label: "Open folder with copies", run: () => showFolder(output) }] : []),
+        { icon: "undo", label: "Reload files", disabled: busy, run: () => openSource(source) },
+      ],
+    ];
+  }
+
+  const showFolder = (path: string) => api.openFolder(path).catch((e) => setMessage({ text: String(e), error: true }));
+
   function step(by: number) {
     const next = listed[listed.findIndex((i) => i.id === selected) + by];
     if (!next) return;
@@ -740,9 +768,7 @@ export function App() {
   const folderPanel = (
     <div className="panel">
       <Section title="Folders">
-        <Folder label="Originals" path={source} onPick={pickSource} disabled={!!work}>
-          <button disabled={!!work} onClick={() => openSource(source)}>Reload</button>
-        </Folder>
+        <Folder label="Originals" path={source} onPick={pickSource} disabled={!!work} />
         {Object.keys(others).length > 0 && (
           <p className="hint">
             Not on the list: {Object.entries(others).map(([type, count]) => `${count} ${type}`).join(", ")}
@@ -797,55 +823,6 @@ export function App() {
 
       {texts.length > 1 && <BulkKeywords disabled={!!work} onChange={changeKeywords} />}
 
-      {finished.length > 1 && agencies.length > 0 && (
-        <Section title="Uploaded to">
-          <fieldset className="uploaded all" disabled={!!work}>
-            {agenciesOf(agencies).map((agency) => (
-              <UploadedTo
-                key={agency.id}
-                name={namesOf([agency])}
-                sent={finished.filter((i) => i.uploaded?.includes(agency.id)).length}
-                all={finished.length}
-                onChange={(on) => setUploaded(ids(finished), agency.id, on)}
-              />
-            ))}
-          </fieldset>
-        </Section>
-      )}
-
-      <Section title="Agencies" action={<button className="link" disabled={!!work} onClick={() => setAgenciesOpen(true)}>Change</button>}>
-        <p className={agencies.length ? "" : "hint"}>{namesOf(agenciesOf(agencies)) || "None chosen"}</p>
-      </Section>
-
-      {(items.some((i) => i.short) || fixable.length > 0 || used.some((i) => i.info?.sound)) && (
-        <Section title="Copies">
-          {items.some((i) => i.short) && (
-            <label className="switch">
-              <span>Simple names for copies <span className="hint">up to 30 characters, no accents</span></span>
-              <input type="checkbox" checked={saving.short} disabled={!!work} onChange={(e) => changeSaving({ short: e.target.checked }, (i) => i.short)} />
-            </label>
-          )}
-          {fixable.length > 0 && (
-            <label className="switch">
-              <span>Convert copies to {fixable.join(" and ")} <span className="hint">formats that agencies take</span></span>
-              <input type="checkbox" checked={saving.convert} disabled={!!work} onChange={(e) => changeSaving({ convert: e.target.checked }, (i) => i.info?.fix)} />
-            </label>
-          )}
-          {used.some((i) => i.info?.sound) && (
-            <label className="switch">
-              <span>Save clips without sound <span className="hint">Shutterstock takes sound only if it adds something</span></span>
-              <input type="checkbox" checked={saving.silent} disabled={!!work} onChange={(e) => changeSaving({ silent: e.target.checked }, (i) => i.info?.sound)} />
-            </label>
-          )}
-        </Section>
-      )}
-
-      {used.length > 0 && (
-        <Section title="Metadata">
-          <p className="hint">Makes copies without any texts, camera, date and place. The originals stay as they are.</p>
-          <button disabled={!!work} onClick={() => askClean(ids(used))}>Remove from {files(used.length)}</button>
-        </Section>
-      )}
     </div>
   );
 
@@ -913,9 +890,9 @@ export function App() {
             )}
           </header>
 
-          <section className="tiles" aria-label="Files" ref={grid}>
+          <section className="tiles" aria-label="Files" ref={grid} onContextMenu={(e) => (e.preventDefault(), setMenu({ at: { x: e.clientX, y: e.clientY } }))}>
             {listed.map((item) => (
-              <Tile key={item.id} item={item} current={tab === "file" && item.id === selected} check={toLookAt.has(item.id)} onSelect={select} onView={setViewed} />
+              <Tile key={item.id} item={item} current={tab === "file" && item.id === selected} check={toLookAt.has(item.id)} onSelect={select} onView={setViewed} onMenu={openMenu} />
             ))}
           </section>
 
@@ -935,7 +912,7 @@ export function App() {
                         Show
                       </button>
                     )}
-                    {message.folder && <button className="link" onClick={() => api.openFolder(message.folder!).catch((e) => setMessage({ text: String(e), error: true }))}>Open folder</button>}
+                    {message.folder && <button className="link" onClick={() => showFolder(message.folder!)}>Open folder</button>}
                     {message.upload && agencies.length > 0 && (
                       <span className="upload">
                         Upload to{" "}
@@ -958,8 +935,9 @@ export function App() {
                 work.total > 0 && <button onClick={stopWork}>Stop</button>
               ) : (
                 <>
-                  {saved && <button onClick={() => api.openFolder(output).catch((e) => setMessage({ text: String(e), error: true }))}>Open folder</button>}
-                  {ready && !waiting.length && texts.length > 1 && <button onClick={() => setAgainOpen(true)}>Describe all again</button>}
+                  {items.length > 0 && (
+                    <button className="square" aria-haspopup="menu" aria-label="More for the whole folder" title="More for the whole folder" onClick={(e) => setMenu({ at: under(e.currentTarget) })}><Icon name="more" /></button>
+                  )}
                   {untouched.length > 0 && <button onClick={writeMyself}>Write myself</button>}
                   {waiting.length > 0 && (
                     <button
@@ -968,9 +946,6 @@ export function App() {
                     >
                       {ready ? `Describe ${files(waiting.length)} with AI` : "Use AI"}
                     </button>
-                  )}
-                  {complete.length > 0 && agenciesOf(agencies).some((agency) => agency.csv) && (
-                    <button title="Saves only the CSV files, next to the originals. No copies are made" onClick={saveCsv}>CSV only</button>
                   )}
                   {unsaved.length > 0 && (
                     <button className={untouched.length ? "" : "primary"} onClick={() => askSave(ids(unsaved))}>Save {files(unsaved.length)}</button>
@@ -990,13 +965,21 @@ export function App() {
                 <button role="tab" aria-selected={tab === "folder"} onClick={() => setTab("folder")}>Whole folder</button>
               </div>
               {tab === "file" && current ? (
-                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} canCheck={ready && maker !== "local"} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onClean={removeMetadata} onLeaveOut={leaveOut} onUploaded={setUploaded} warning={warnings.get(current.id) ?? ""} />
+                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onMenu={openMenu} onLeaveOut={leaveOut} warning={warnings.get(current.id) ?? ""} />
               ) : folderPanel}
             </aside>
           )}
         </main>
       )}
 
+      {menu && (
+        <Menu
+          at={menu.at}
+          label={menu.id === undefined ? "Whole folder" : "File"}
+          groups={menu.id === undefined ? folderTools() : fileTools(items.find((i) => i.id === menu.id)!)}
+          onClose={() => setMenu(null)}
+        />
+      )}
       {dragged && <div className="drop">Drop to open this folder</div>}
       {keyOpen && <KeyDialog chosen={chosen} onChange={chooseAi} onClose={() => setKeyOpen(false)} />}
       {agenciesOpen && <AgenciesDialog chosen={agencies} onChange={changeAgencies} onClose={() => setAgenciesOpen(false)} />}
@@ -1151,19 +1134,6 @@ function BulkKeywords(props: { disabled: boolean; onChange: (change: (text: stri
         <button disabled={!words.length} onClick={() => apply((k) => removeKeywords(k, words))}>Remove from all</button>
       </fieldset>
     </Section>
-  );
-}
-
-/** One box for all the saved files. It has a dash when only some of them were sent. */
-function UploadedTo({ name, sent, all, onChange }: { name: string; sent: number; all: number; onChange: (on: boolean) => void }) {
-  const box = useRef<HTMLInputElement>(null);
-  const some = sent > 0 && sent < all;
-  useEffect(() => void (box.current!.indeterminate = some), [some]);
-  return (
-    <label>
-      <input ref={box} type="checkbox" checked={sent === all} onChange={() => onChange(sent < all)} /> {name}
-      <span className="hint">{sent} of {all}</span>
-    </label>
   );
 }
 
