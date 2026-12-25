@@ -109,7 +109,9 @@ export const api = {
   saveKey: (maker: Maker, key: string) => invoke<void>("save_key", { maker, key }),
   deleteKey: (maker: Maker) => invoke<void>("delete_key", { maker }),
   localModels: () => invoke<string[]>("local_models"),
-  openPage: (page: { keys: Maker } | { upload: AgencyId } | { rules: AgencyId } | "donate" | "feedback") => invoke<void>("open_page", { page }),
+  /** The number of a newer version, or null when this one is the latest. */
+  checkUpdate: () => invoke<string | null>("check_update"),
+  openPage: (page: { keys: Maker } | { upload: AgencyId } | { rules: AgencyId } | "donate" | "download" | "feedback") => invoke<void>("open_page", { page }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   onDrag: (act: (drag: DragDropEvent) => void) => getCurrentWebview().onDragDropEvent((event) => act(event.payload)),
   /** `allow` decides if the window can close now. */

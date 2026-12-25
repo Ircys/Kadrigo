@@ -22,6 +22,8 @@ import { SettingsDialog } from "./SettingsDialog";
 import { alike, lookOf } from "./similar";
 import { fits, limit, spend } from "./spending";
 import { countSaved } from "./thanks";
+import { NewsDialog } from "./NewsDialog";
+import { latest, markRead, unread } from "./news";
 import { read } from "./stored";
 import { NAMES, timesMore, type Chosen } from "./makers";
 import { addKeywords, atOnce, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
@@ -65,6 +67,8 @@ export function App() {
   const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean; thanks?: boolean; folder?: string } | null>(null);
   const [cost, setCost] = useState(0);
   const [existing, setExisting] = useState<{ ids: number[]; found: number[]; clean?: boolean } | null>(null);
+  const [news, setNews] = useState(unread);
+  useEffect(markRead, []);
   const [guideOpen, setGuideOpen] = useState(!stored("guide"));
   const [inHistory, setInHistory] = useState(false);
   /** Without a file, the tools of the whole folder. */
@@ -993,6 +997,8 @@ export function App() {
           onConvert={(convert) => changeSaving({ convert }, (i) => i.info?.fix)}
           onSilent={(silent) => changeSaving({ silent }, (i) => i.info?.sound)}
           onKey={() => setKeyOpen(true)}
+          onNews={() => setNews(latest())}
+          onDownload={() => openPage("download")}
           onAgencies={() => setAgenciesOpen(true)}
           onClose={() => setSettingsOpen(false)}
         />
@@ -1008,6 +1014,7 @@ export function App() {
           onClose={() => setFeedbackOpen(false)}
         />
       )}
+      {news.length > 0 && <NewsDialog news={news} onClose={() => setNews([])} />}
       {guideOpen && <Guide onClose={closeGuide} />}
       {toCheck && (
         <CheckDialog

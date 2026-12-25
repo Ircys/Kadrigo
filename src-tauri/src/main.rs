@@ -15,6 +15,7 @@ use kadrigo_core::history::{Entry, Folder, History, Original};
 use kadrigo_core::kept::{self, Kept};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::{Clip, Mark};
+use kadrigo_core::newer;
 use kadrigo_core::preview::{self, Info, Preview};
 use kadrigo_core::retouch::{Area, Effect, Session, Shown};
 use kadrigo_core::scan::{self, Kind, MediaFile};
@@ -737,6 +738,11 @@ fn categories() -> Categories {
 }
 
 #[tauri::command]
+async fn check_update() -> Result<Option<String>, String> {
+    newer::newer(env!("CARGO_PKG_VERSION")).await
+}
+
+#[tauri::command]
 async fn has_key(maker: Maker) -> bool {
     key::load(maker).is_some()
 }
@@ -769,6 +775,8 @@ enum Page {
     /// Where the agency describes its rules.
     Rules(Agency),
     Donate,
+    /// How to get the latest version.
+    Download,
     /// Where testers say how it went.
     Feedback,
 }
@@ -777,6 +785,7 @@ enum Page {
 fn open_page(app: tauri::AppHandle, page: Page) -> Result<(), String> {
     let address = match page {
         Page::Donate => "https://github.com/sponsors/Ircys",
+        Page::Download => "https://github.com/Ircys/Kadrigo#download",
         Page::Feedback => "https://github.com/Ircys/Kadrigo/issues/new/choose",
         Page::Keys(maker) => match maker {
             Maker::Claude => "https://platform.claude.com/settings/keys",
@@ -865,7 +874,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, delete_past, folders, keep_folder,
-            copy_text, categories, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
+            copy_text, categories, check_update, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())
         .expect("could not open the application window");

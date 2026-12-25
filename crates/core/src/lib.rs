@@ -17,6 +17,7 @@ pub mod history;
 pub mod kept;
 pub mod meta;
 pub mod moving;
+pub mod newer;
 pub mod preview;
 pub mod retouch;
 pub mod scan;
