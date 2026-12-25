@@ -372,3 +372,7 @@ dialog code { user-select: text; padding: 2px 5px; border-radius: 5px; backgroun
 .fold summary { cursor: pointer; padding: 4px 0; }
 .fold[open] summary { margin-bottom: 8px; }
 .fold .hint { margin-left: 6px; }
+
+.news > div:not(.actions) { max-height: 55vh; overflow-y: auto; }
+.news ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+.news h3 { margin: 16px 0 8px; }

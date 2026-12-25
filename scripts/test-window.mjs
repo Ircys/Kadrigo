@@ -128,9 +128,17 @@ const ollama = createServer(async (request, response) => {
 await new Promise((done) => ollama.listen(11434, "127.0.0.1", done));
 
 try {
-  await page.evaluate(() => localStorage.setItem("guide", "seen"));
+  await page.evaluate(() => {
+    localStorage.setItem("guide", "seen");
+    localStorage.removeItem("version");
+  });
+  await page.reload();
+  await text(/^What's new in Kadrigo/);
+  await shot("what is new");
+  await button("Got it").click();
   await page.reload();
   await button("Choose folder").waitFor();
+  assert.equal(await page.getByText("What's new in Kadrigo").count(), 0);
   await page.waitForTimeout(1000);
   await drop(folder);
   await button("Write myself").click();
@@ -295,6 +303,8 @@ try {
   assert.deepEqual(keptPreviews(), before, "previews were made again");
   await shot("folders");
   await button("Settings").click();
+  await button("Check for updates").click();
+  await text(/^(You have the latest version|Version [\d.]+ is out)$/);
   await shot("settings");
   await page.locator("dialog").getByRole("button", { name: /^(Change|Set up)$/ }).first().click();
   await page.locator("dialog").getByRole("radio", { name: "Gemini" }).check();
