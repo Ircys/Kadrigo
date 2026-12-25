@@ -34,6 +34,11 @@ async function pick(name) {
   return card;
 }
 const card = page.locator(".card");
+/** Picks a tool from the menu of a file. */
+async function tool(file, name) {
+  await page.locator(".tiles").getByRole("button", { name: file, exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
 /** What the panel says about a file, once its preview is ready. */
 async function says(name) {
   await pick(name);
@@ -89,7 +94,7 @@ const red = (selector) =>
   }, selector);
 
 async function trim(name) {
-  await (await pick(name)).getByRole("button", { name: "Trim" }).click();
+  await tool(name, "Trim");
   await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
 }
 async function steady() {
@@ -154,7 +159,7 @@ try {
   await button("Save frame as photo").click();
   await text("Saved Frames");
 
-  await (await pick("clip.mp4")).getByRole("button", { name: "Retouch" }).click();
+  await tool("clip.mp4", "Retouch");
   await idle();
   await page.waitForFunction(() => document.querySelectorAll(".paper video")[1]?.readyState >= 2);
   await page.waitForTimeout(500);
@@ -173,7 +178,7 @@ try {
   await button("Save as new clip").click();
   await text("Saved Retouched");
 
-  await (await pick("photo.jpg")).getByRole("button", { name: "Retouch" }).click();
+  await tool("photo.jpg", "Retouch");
   await idle();
   const photo = ".paper canvas:first-child";
   assert((await red(photo)) > 100, "no red box in the photo");
@@ -194,8 +199,9 @@ try {
   await shot("list");
 
   assert.match(await says("clip.mp4"), /25 fps · sound/);
-  await page.getByRole("tab", { name: "Whole folder" }).click();
-  await page.getByLabel("Save clips without sound").check();
+  await button("Settings").click();
+  await page.getByLabel("Clips without sound").check();
+  await button("Done").click();
   await fill("clip.mp4", "Ściana", "A red box and a gray wall.", "wall, żółty");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");
@@ -219,7 +225,7 @@ try {
   await text("Straightening: ");
   await text(/^Saved Trimmed.phone fast-slow1\.mp4/);
   assert.doesNotMatch(await says(/fast-slow1/), /50 fps|sound/);
-  await (await pick("phone sky.jpg")).getByRole("button", { name: "Retouch" }).click();
+  await tool("phone sky.jpg", "Retouch");
   await idle();
   await button("Dust").click();
   await text("Found 1 small dark spot.");
@@ -228,7 +234,7 @@ try {
   await text("No dust found");
   await button("Save as new photo").click();
   await text(/^Saved Retouched.phone sky-edit1\.jpg/);
-  await (await pick("phone dusty.mp4")).getByRole("button", { name: "Retouch" }).click();
+  await tool("phone dusty.mp4", "Retouch");
   await idle();
   await button("Dust").click();
   await text("Found 1 small dark spot.");
@@ -258,14 +264,15 @@ try {
   await fill("phone.heic", "Green and orange", "Two flat colors.", "green, orange");
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");
-  await (await pick("phone.heic")).getByRole("checkbox", { name: "Pond5" }).check();
   const csv = readdirSync(`${phone} - tagged`).filter((name) => name.endsWith(".csv"));
   assert.deepEqual(csv.sort(), ["pond5.csv", "shutterstock.csv"]);
   assert.match(readFileSync(`${phone} - tagged/pond5.csv`, "utf8"), /phone\.jpg,Green and orange,Two flat colors\.,"green, orange",,,no/);
-  await button("CSV only").click();
+  await button("More for the whole folder").click();
+  await shot("menu of the folder");
+  await page.getByRole("menuitem", { name: "Save only the CSV" }).click();
   await text(/^CSV for 1 file saved next to the originals/);
   assert.match(readFileSync(`${phone}/pond5.csv`, "utf8"), /phone\.heic,Green and orange/);
-  await (await pick("phone.heic")).getByRole("button", { name: "Remove metadata" }).click();
+  await tool("phone.heic", "Remove metadata");
   await text(/^1 file without metadata saved/);
   assert.deepEqual(readdirSync(`${phone} - clean`), ["phone.heic"]);
   await shot("without metadata");
@@ -309,7 +316,6 @@ try {
 
   await button("History").click();
   await page.locator(".past").first().waitFor();
-  await page.locator(".past").getByText("Uploaded to Pond5").waitFor();
   await shot("history");
   assert.deepEqual(errors, []);
 

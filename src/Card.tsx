@@ -1,8 +1,8 @@
-import { memo } from "react";
-import { agenciesOf, namesOf, type AgencyId } from "./agencies";
+import { memo, useState } from "react";
 import type { Categories, Saving } from "./api";
 import { Icon } from "./Icons";
 import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefixOf, problemOf, releaseOf, tooFew, type Draft, type Item, type Shared, type Status } from "./item";
+import { under, type Spot } from "./Menu";
 import { NOWHERE, type License, type Place } from "./license";
 import { details, parseKeywords, shortClock, size } from "./text";
 
@@ -23,7 +23,6 @@ type Props = {
   of: number;
   onStep: (by: number) => void;
   ready: boolean;
-  canCheck: boolean;
   busy: boolean;
   shared: Shared;
   saving: Saving;
@@ -36,19 +35,17 @@ type Props = {
   onDescribe: (id: number) => void;
   onView: (id: number) => void;
   onTrim: (id: number, part?: [number, number]) => void;
-  onRetouch: (id: number) => void;
-  onCheck: (id: number) => void;
-  onClean: (id: number) => void;
+  onMenu: (id: number, at: Spot) => void;
   onLeaveOut: (id: number, out: boolean) => void;
-  onUploaded: (ids: number[], agency: AgencyId, on: boolean) => void;
   /** About other files on the list that agencies could take for the same one. */
   warning: string;
   /** Only when the file was made from another one that has texts. */
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, canCheck, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onClean, onLeaveOut, onUploaded, warning, onCopy }: Props) {
+export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onMenu, onLeaveOut, warning, onCopy }: Props) {
   const { draft, status } = item;
+  const [unfolded] = useState(licenseOf(item, shared) === "editorial" || !!item.license || !!item.note);
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
   const editorial = licenseOf(item, shared) === "editorial";
@@ -115,11 +112,7 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
                 <Icon name="again" /> {!draft || isBlank(draft) ? "Describe with AI" : "Describe again"}
               </button>
             )}
-            {canCheck && !editorial && <button onClick={() => onCheck(item.id)}><Icon name="search" /> Check for brands</button>}
-            {item.kind === "video" && <button onClick={() => onTrim(item.id)}><Icon name="trim" /> Trim</button>}
-            <button onClick={() => onRetouch(item.id)}><Icon name="retouch" /> Retouch</button>
-            <button title="Saves a copy without any texts, camera, date and place. The original stays as it is" onClick={() => onClean(item.id)}><Icon name="clean" /> Remove metadata</button>
-            <button aria-label={`Leave out ${item.name}`} title="The file stays in its folder" onClick={() => onLeaveOut(item.id, true)}><Icon name="leave" /> Leave out</button>
+            <button aria-haspopup="menu" onClick={(e) => onMenu(item.id, under(e.currentTarget))}><Icon name="more" /> More tools</button>
           </fieldset>
         )}
         {(warning || limits.length > 0 || brands.length > 0 || releaseOf(item, shared)) && (
@@ -169,34 +162,27 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
           </fieldset>
         )}
         {item.info && (
-          <fieldset className="license" disabled={locked || busy}>
-            <select
-              aria-label="License"
-              value={editorial ? "editorial" : "commercial"}
-              onChange={(e) => onSet(item.id, { license: e.target.value as License })}
-            >
-              <option value="commercial">Commercial</option>
-              <option value="editorial">Editorial</option>
-            </select>
-            {editorial && (
-              <>
-                <input aria-label="City" placeholder={shared.place.city || "City"} value={item.place?.city ?? ""} onChange={(e) => setPlace({ city: e.target.value })} />
-                <input aria-label="Country" placeholder={shared.place.country || "Country"} value={item.place?.country ?? ""} onChange={(e) => setPlace({ country: e.target.value })} />
-                <input aria-label="Date" type="date" value={place.date} onChange={(e) => setPlace({ date: e.target.value })} />
-              </>
-            )}
-            {ready && <input className="about" placeholder={`Note for the AI about this ${item.kind === "photo" ? "photo" : "clip"}`} aria-label={`Note for the AI about ${item.name}`} value={item.note ?? ""} onChange={(e) => onNote(item.id, e.target.value)} />}
-          </fieldset>
-        )}
-        {(status === "saved" || !!item.uploaded?.length) && shared.agencies.length > 0 && (
-          <fieldset className="uploaded" disabled={busy}>
-            <legend>Uploaded to</legend>
-            {agenciesOf(shared.agencies).map((agency) => (
-              <label key={agency.id}>
-                <input type="checkbox" checked={!!item.uploaded?.includes(agency.id)} onChange={(e) => onUploaded([item.id], agency.id, e.target.checked)} /> {namesOf([agency])}
-              </label>
-            ))}
-          </fieldset>
+          <details className="fold" open={unfolded}>
+            <summary>License{ready && " and note for the AI"} <span className="hint">{editorial ? "Editorial" : "Commercial"}</span></summary>
+            <fieldset className="license" disabled={locked || busy}>
+              <select
+                aria-label="License"
+                value={editorial ? "editorial" : "commercial"}
+                onChange={(e) => onSet(item.id, { license: e.target.value as License })}
+              >
+                <option value="commercial">Commercial</option>
+                <option value="editorial">Editorial</option>
+              </select>
+              {editorial && (
+                <>
+                  <input aria-label="City" placeholder={shared.place.city || "City"} value={item.place?.city ?? ""} onChange={(e) => setPlace({ city: e.target.value })} />
+                  <input aria-label="Country" placeholder={shared.place.country || "Country"} value={item.place?.country ?? ""} onChange={(e) => setPlace({ country: e.target.value })} />
+                  <input aria-label="Date" type="date" value={place.date} onChange={(e) => setPlace({ date: e.target.value })} />
+                </>
+              )}
+              {ready && <input className="about" placeholder={`Note for the AI about this ${item.kind === "photo" ? "photo" : "clip"}`} aria-label={`Note for the AI about ${item.name}`} value={item.note ?? ""} onChange={(e) => onNote(item.id, e.target.value)} />}
+            </fieldset>
+          </details>
         )}
       </div>
     </article>

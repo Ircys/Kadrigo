@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { agenciesOf, namesOf } from "./agencies";
 import { api, type PastEntry } from "./api";
 
 const PAGE = 40;
@@ -78,7 +77,6 @@ function Past({ row, onRemove, onError }: { row: Row; onRemove: () => void; onEr
           </span>
         </header>
         {texts.map(([name, text]) => text && <Copyable key={name} name={name} text={text} onError={onError} />)}
-        {row.uploaded.length > 0 && <p className="hint">Uploaded to {namesOf(agenciesOf(row.uploaded))}</p>}
         <button className="link dim" onClick={onRemove}>Delete from history</button>
       </div>
     </article>

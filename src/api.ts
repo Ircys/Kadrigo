@@ -18,7 +18,7 @@ export type Picked = { adobe: number | null; shutterstock: string[] };
 export type Check = { clean: [number, number] | null };
 /** `brands` lists logos and texts that the AI noticed. `person`: somebody can be recognized. `origin` is the name of the clip this one was cut out of. */
 export type Entry = Meta & Picked & { brands: string[]; person: boolean; check: Check | null; origin: string; dateline: string; license: License; city: string; country: string; date: string };
-export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null; uploaded: AgencyId[] };
+export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null };
 export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; remade: string | null; past?: PastEntry | null; seen?: Seen | null };
 export type Seen = { info: Info; thumb: string };
 /** Options for all copies in the folder. */
@@ -98,7 +98,6 @@ export const api = {
   writeCsvOnly: (texts: [number, Entry][], agencies: AgencyId[]) => invoke<void>("write_csv_only", { texts, agencies }),
   /** A copy without any metadata. */
   clean: (id: number, output: string) => invoke<void>("clean_file", { id, output }),
-  setUploaded: (id: number, agencies: AgencyId[]) => invoke<void>("set_uploaded", { id, agencies }),
   history: (search: string, limit: number, offset: number) =>
     invoke<(PastEntry & { thumb: string })[]>("history", { search, limit, offset }),
   deletePast: (id: number) => invoke<void>("delete_past", { id }),

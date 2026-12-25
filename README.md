@@ -29,7 +29,8 @@ language will do.
 
 The app also tells you when a file does not meet the technical rules of your agencies, for example when a photo is under
 4 MP or a clip is longer than 60 seconds. It points out files that look out of focus, and shots that look
-almost the same, since agencies often refuse those. **Leave out** skips a file.
+almost the same, since agencies often refuse those. Right-click a file for more
+tools, such as trimming and retouching, or **Leave out** to skip it.
 
 Kadrigo opens these files:
 
@@ -40,7 +41,8 @@ Copies come out in formats that agencies take. Photos become JPG in sRGB. Only a
 because Adobe Stock and Vecteezy take those. Clips other than MOV become MP4, H.265 becomes H.264, HDR ones get ordinary brightness, and a clip at 29.9 or 24.95 frames per
 second gets a round number. You can turn this off for files that agencies would take as they are.
 
-If you send your originals and only need the texts, **CSV only** puts the CSV files next to them and makes no copies.
+If you send your originals and only need the texts, choose **Save only the CSV** from the **…** menu at the
+bottom. The CSV files land next to the originals and no copies are made.
 
 **Remove metadata** works the other way round: it makes a copy without any texts, camera, date and place, for one file or
 for the whole folder. These copies go to a folder with "- clean" in its name. The picture is not compressed again, and
