@@ -923,3 +923,43 @@ fn a_recording_with_longer_sound_and_a_single_frame_are_fine() {
     let s = Setup::new("klatka.mov", &["testsrc2=s=640x480:r=25", "-frames:v", "1", "-c:v", "prores_ks"], &[]);
     assert_eq!(preview::make(&tools(), &s.file, &s.dir.path().join("work")).unwrap().frames.len(), 1);
 }
+
+#[test]
+fn everything_but_the_picture_can_be_removed() {
+    let secret = ["-XMP:Title=FOREIGN", "-GPSLatitude=50.1", "-GPSLatitudeRef=N"];
+    let photo: Vec<&str> = [&secret[..], &["-Make=FOREIGN", "-DateTimeOriginal=2026:01:01 10:00:00", "-Orientation#=6"]].concat();
+    let clip = ["-XMP:Title=FOREIGN", "-ItemList:Title=FOREIGN", "-Keys:GPSCoordinates=50.1, 19.9, 200", "-UserData:Comment=FOREIGN"];
+    let picture = ["testsrc2=s=320x240", "-frames:v", "1"];
+    for ext in ["jpg", "png", "tif", "webp", "bmp"] {
+        let s = Setup::new(&format!("Łąka.{ext}"), &picture, if ext == "bmp" { &[] } else { &photo });
+        let copy = write::clean(&tools(), &s.file, &s.output()).unwrap_or_else(|e| panic!("{ext}: {e}"));
+        assert_eq!(copy.file_name().unwrap(), s.file.path.file_name().unwrap());
+        assert_clean(&copy);
+        if ext == "jpg" {
+            let up = Command::new("exiftool").args(["-s3", "-n", "-Orientation"]).arg(&copy).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&up.stdout).trim(), "6");
+        }
+    }
+    let s = Setup::new("page.tif", &picture, &["-DocumentName=FOREIGN", "-Software=FOREIGN", "-HostComputer=FOREIGN"]);
+    assert_clean(&write::clean(&tools(), &s.file, &s.output()).unwrap());
+    let note = "h264_metadata=sei_user_data=17ee8c60-f84d-11d9-8cd6-0800200c9a66+FOREIGN";
+    let s = Setup::new("camera.mts", &["testsrc2=s=320x240:r=25:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-bsf:v", note], &[]);
+    let has_note = |path: &Path| fs::read(path).unwrap().windows(7).any(|bytes| bytes == b"FOREIGN");
+    assert!(has_note(&s.file.path));
+    assert!(!has_note(&write::clean(&tools(), &s.file, &s.output()).unwrap()));
+    let sound = ["testsrc2=s=320x240:r=25:d=2", "-f", "lavfi", "-i", "sine=d=2", "-pix_fmt", "yuv420p", "-metadata", "comment=FOREIGN"];
+    for ext in ["mp4", "mov", "m4v", "mkv", "avi", "webm", "mts", "m2ts", "mpg", "wmv", "3gp"] {
+        let args = if ext == "3gp" { [&sound[..], &["-c:v", "libx264", "-c:a", "aac"]].concat() } else { sound.to_vec() };
+        let s = Setup::new(&format!("Łąka.{ext}"), &args, if ["mp4", "mov", "m4v"].contains(&ext) { &clip } else { &[] });
+        let copy = write::clean(&tools(), &s.file, &s.output()).unwrap_or_else(|e| panic!("{ext}: {e}"));
+        assert_clean(&copy);
+        assert!(fs::read_dir(s.output()).unwrap().count() == 1, "{ext}: something was left");
+    }
+}
+
+fn assert_clean(path: &Path) {
+    no_foreign_text(path);
+    let out = Command::new("exiftool").args(["-a", "-s", "-GPS*", "-DateTimeOriginal", "-CreateDate", "-Make"]).arg(path).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(!text.lines().any(|line| !line.contains("0000:00:00")), "{path:?} still has:\n{text}");
+}

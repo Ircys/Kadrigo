@@ -37,6 +37,8 @@ fn main() {
                     return Err(format!("Still to be converted to {}", fix.label));
                 }
             }
+            let clean = write::clean(&tools, file, &work.join("clean")).map_err(|e| format!("Without metadata: {e}"))?;
+            std::fs::remove_file(clean).map_err(|e| e.to_string())?;
             let saved = start.elapsed().as_secs_f32();
             let mut plain = file.clone();
             if scan::is_other_clip(&file.path) {

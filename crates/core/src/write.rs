@@ -40,7 +40,65 @@ fn gigabytes(bytes: u64) -> String {
 /// Copies the file to `output`, adds the metadata to the copy and checks the result.
 /// Only a checked file appears under the final name.
 pub fn write(tools: &Tools, file: &MediaFile, output: &Path, meta: &Metadata) -> Result<PathBuf, String> {
-    let target = output.join(&file.copy);
+    finish(file, output.join(&file.copy), |partial| write_partial(tools, file, partial, meta))
+}
+
+/// Saves a copy without the texts, camera, date, place and anything else that is not the picture or the sound.
+pub fn clean(tools: &Tools, file: &MediaFile, output: &Path) -> Result<PathBuf, String> {
+    finish(file, output.join(&file.rel), |partial| {
+        let hash = |path: &Path| match file.kind {
+            Kind::Photo if is_bmp(path) => Ok(String::new()),
+            Kind::Photo => image_hash(tools, path),
+            Kind::Video => fragments::bare_hash(tools, path),
+        };
+        match file.kind {
+            Kind::Photo => {
+                fs::copy(&file.path, partial).map_err(|e| format!("Could not copy the file: {e}"))?;
+                make_writable(partial)?;
+                // A BMP has no room for texts, and ExifTool does not write to it.
+                if !is_bmp(partial) {
+                    let mut args = with_path(&CLEAN, partial);
+                    args.extend((0..4).flat_map(|page| PAGE.map(|tag| format!("-IFD{page}:{tag}="))));
+                    tools.exiftool(&args)?;
+                }
+            }
+            Kind::Video => fragments::strip(tools, &file.path, partial)?,
+        }
+        if !tools.exiftool(&with_path(&LEFT, partial))?.trim().is_empty() {
+            return Err("Some metadata could not be removed, so the copy was not saved.".into());
+        }
+        if hash(&file.path)? != hash(partial)? {
+            return Err("The check after saving failed: the picture in the copy differs from the original.".into());
+        }
+        Ok(())
+    })
+}
+
+/// The color profile and the way up stay, because without them the picture looks different.
+const CLEAN: [&str; 9] = [
+    "-overwrite_original", "-m", "-all=", "-CommonIFD0=", "--ICC_Profile:all", "-tagsfromfile", "@", "-ColorSpaceTags", "-Orientation",
+];
+/// A TIFF keeps these next to the size of the picture, on every page.
+const PAGE: [&str; 11] = [
+    "ImageDescription", "DocumentName", "PageName", "Make", "Model", "Software", "HostComputer", "CameraSerialNumber", "Artist", "Copyright", "ModifyDate",
+];
+/// Anything found here stops the save. Maps of brightness and depth in phone photos come with numbers that only describe the map.
+const LEFT: [&str; 25] = [
+    "-s3", "-XMP:all", "--XMP-x:all", "--XMP-hdrgm:all", "--XMP-HDRGainMap:all", "--XMP-apdi:all", "--XMP-depthData:all", "--XMP-GContainer:all",
+    "-IPTC:all", "-GPS:all", "-MakerNotes:all", "-JUMBF:all", "-Photoshop:all", "-ItemList:all", "-UserData:all", "-Keys:all",
+    "-Make", "-Artist", "-Software", "-DocumentName", "-HostComputer", "-CameraSerialNumber", "-ImageDescription", "-DateTimeOriginal", "-PNG:Description",
+];
+
+fn with_path(args: &[&str], path: &Path) -> Vec<String> {
+    args.iter().map(|arg| arg.to_string()).chain([path.to_string_lossy().into_owned()]).collect()
+}
+
+fn is_bmp(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bmp"))
+}
+
+/// Makes a file under a temporary name and renames it when it is ready.
+fn finish(file: &MediaFile, target: PathBuf, make: impl FnOnce(&Path) -> Result<(), String>) -> Result<PathBuf, String> {
     if same_file(&file.path, &target) {
         return Err("The finished file would replace the original, so it was not saved.".into());
     }
@@ -49,7 +107,7 @@ pub fn write(tools: &Tools, file: &MediaFile, output: &Path, meta: &Metadata) ->
 
     let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let partial = folder.join(format!("{UNFINISHED}{name}"));
-    let result = write_partial(tools, file, &partial, meta).and_then(|()| {
+    let result = make(&partial).and_then(|()| {
         rename(&partial, &target).map_err(|e| {
             if busy(&e) && target.exists() {
                 return format!("Could not replace {name}. Close it in other programs and try again.");

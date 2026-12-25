@@ -97,11 +97,41 @@ pub fn repack(tools: &Tools, source: &Path, target: &Path, silent: bool) -> Resu
     run(&mut ffmpeg, None, "FFmpeg").map(|_| ())
 }
 
+/// Copies only the picture and the sound. Drones and sports cameras keep the place in a separate track.
+pub fn strip(tools: &Tools, source: &Path, target: &Path) -> Result<(), String> {
+    let mut ffmpeg = command(&tools.ffmpeg);
+    ffmpeg.args(["-v", "error", "-nostdin", "-y", "-i"]).arg(source);
+    ffmpeg.args(streams(false)).args(["-map", "-0:v:disp:attached_pic?", "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact"]);
+    ffmpeg.args(without_notes(tools, source));
+    match target.extension().and_then(|ext| ext.to_str()).map(str::to_lowercase).as_deref() {
+        Some("mp4" | "mov") => ffmpeg.args(["-write_tmcd", "0", "-movflags", "+faststart"]),
+        Some("m4v") => ffmpeg.args(["-f", "mp4", "-movflags", "+faststart"]),
+        _ => &mut ffmpeg,
+    };
+    ffmpeg.arg(target);
+    run(&mut ffmpeg, None, "FFmpeg").map(|_| ())
+}
+
+/// AVCHD cameras keep the date, the place and their name between the frames of the picture.
+fn without_notes(tools: &Tools, path: &Path) -> &'static [&'static str] {
+    let avchd = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mts") || ext.eq_ignore_ascii_case("m2ts"));
+    if avchd && look(tools, path).is_some_and(|look| look.codec == "h264") { &["-bsf:v", "filter_units=remove_types=6"] } else { &[] }
+}
+
+/// Like `stream_hash`, but the same with and without the notes between the frames.
+pub fn bare_hash(tools: &Tools, path: &Path) -> Result<String, String> {
+    hash_with(tools, path, false, without_notes(tools, path))
+}
+
 /// Checksum of the picture, and of the sound unless `silent`, that does not depend on the packaging.
 pub fn stream_hash(tools: &Tools, path: &Path, silent: bool) -> Result<String, String> {
+    hash_with(tools, path, silent, &[])
+}
+
+fn hash_with(tools: &Tools, path: &Path, silent: bool, filter: &[&str]) -> Result<String, String> {
     let mut ffmpeg = command(&tools.ffmpeg);
     ffmpeg.args(["-v", "error", "-nostdin", "-i"]).arg(path);
-    ffmpeg.args(streams(silent)).args(["-f", "streamhash", "-"]);
+    ffmpeg.args(streams(silent)).args(filter).args(["-f", "streamhash", "-"]);
     let hash = run(&mut ffmpeg, None, "FFmpeg")?;
     if hash.trim().is_empty() { Err("Could not verify the picture in this file.".into()) } else { Ok(hash) }
 }
