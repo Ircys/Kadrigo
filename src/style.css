@@ -62,6 +62,11 @@ main[hidden] { display: none; }
 .icon { width: 18px; height: 18px; flex: none; }
 
 .side { background: var(--side); display: flex; flex-direction: column; gap: 20px; padding: 18px 12px 14px; border-right: 1px solid var(--line); }
+.side header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.side header .hint { flex-basis: 100%; padding-left: 10px; font-size: 12px; }
+.side .update { gap: 5px; padding: 3px 9px 3px 7px; background: var(--raised); color: var(--text); font-size: 13px; }
+.update .icon { width: 15px; height: 15px; }
+.side .update.ready { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .side h1 { display: flex; align-items: center; gap: 10px; padding: 0 0 0 10px; }
 .logo { width: 24px; height: 24px; flex: none; }
 .side nav { display: grid; gap: 2px; }
@@ -321,6 +326,7 @@ dialog ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
   .shell { grid-template-columns: 60px minmax(0, 1fr); }
   .side { padding-inline: 10px; }
   .side header { display: grid; justify-items: center; }
+  .side header .hint { display: none; }
   .side h1 { padding: 0; }
   .side h1 span, .side button span, .version { display: none; }
   .side .last { padding: 8px 0 0; justify-content: center; }

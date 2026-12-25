@@ -186,6 +186,20 @@ jobs:
           # The last thing it does is to close the window in the middle of the work.
           sleep 5
           if tasklist | grep -iE "kadrigo.exe|ffmpeg.exe"; then exit 1; fi
+      - name: The app updates itself
+        if: '!cancelled()'
+        shell: bash
+        timeout-minutes: 6
+        run: |
+          app="$LOCALAPPDATA/Programs/Kadrigo"
+          mkdir -p screenshots
+          # The installer has to put this file back.
+          echo old > "$app/LICENSE"
+          KADRIGO_UPDATES=http://127.0.0.1:8123 "$app/kadrigo.exe" &
+          node scripts/test-update.mjs "$(ls installer/*.exe)" screenshots
+          cmp LICENSE "$app/LICENSE"
+          taskkill //IM kadrigo.exe //F
+          sleep 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:

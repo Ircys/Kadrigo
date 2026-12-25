@@ -109,8 +109,15 @@ export const api = {
   saveKey: (maker: Maker, key: string) => invoke<void>("save_key", { maker, key }),
   deleteKey: (maker: Maker) => invoke<void>("delete_key", { maker }),
   localModels: () => invoke<string[]>("local_models"),
-  /** The number of a newer version, or null when this one is the latest. */
-  checkUpdate: () => invoke<string | null>("check_update"),
+  /** Null when this version is the latest. `ready` means that the app can install the newer one on its own. */
+  checkUpdate: () => invoke<{ version: string; ready: boolean } | null>("check_update"),
+  downloadUpdate: (onProgress: (part: number) => void) => {
+    const progress = new Channel<number>();
+    progress.onmessage = onProgress;
+    return invoke<void>("download_update", { progress });
+  },
+  /** Closes the app and opens the new version. */
+  installUpdate: () => invoke<void>("install_update"),
   openPage: (page: { keys: Maker } | { upload: AgencyId } | { rules: AgencyId } | "donate" | "download" | "feedback") => invoke<void>("open_page", { page }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   onDrag: (act: (drag: DragDropEvent) => void) => getCurrentWebview().onDragDropEvent((event) => act(event.payload)),

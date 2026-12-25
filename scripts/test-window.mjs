@@ -302,9 +302,9 @@ try {
   assert.equal(await (await pick("photo.jpg")).getByLabel("Title").inputValue(), "Kept without saving");
   assert.deepEqual(keptPreviews(), before, "previews were made again");
   await shot("folders");
-  await button("Settings").click();
   await button("Check for updates").click();
   await text(/^(You have the latest version|Version [\d.]+ is out)$/);
+  await button("Settings").click();
   await shot("settings");
   await page.locator("dialog").getByRole("button", { name: /^(Change|Set up)$/ }).first().click();
   await page.locator("dialog").getByRole("radio", { name: "Gemini" }).check();
