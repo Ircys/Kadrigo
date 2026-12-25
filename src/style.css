@@ -132,6 +132,7 @@ main[hidden] { display: none; }
 .tile.out .name { color: var(--dim); }
 .working .thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .12) 50%, transparent 70%) 0 0 / 250% 100%; animation: shine 1.4s linear infinite; }
 @keyframes shine { from { background-position: 125% 0; } to { background-position: -25% 0; } }
+@keyframes leave { to { opacity: 0; visibility: hidden; } }
 @keyframes appear { from { opacity: 0; } }
 
 .inspector { grid-column: 2; grid-row: 1 / 4; background: var(--panel); border-left: 1px solid var(--line); display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
@@ -326,7 +327,11 @@ dialog ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
   .shell { grid-template-columns: 60px minmax(0, 1fr); }
   .side { padding-inline: 10px; }
   .side header { display: grid; justify-items: center; }
-  .side header .hint { display: none; }
+  /* There is no room for it in the narrow bar, so it shows up next to it for a moment. */
+  .side header .hint {
+    position: fixed; left: 68px; top: 14px; z-index: 5; max-width: 340px; padding: 8px 12px; color: var(--text); background: var(--raised);
+    border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgb(0 0 0 / .5); animation: leave 300ms 6s forwards !important;
+  }
   .side h1 { padding: 0; }
   .side h1 span, .side button span, .version { display: none; }
   .side .last { padding: 8px 0 0; justify-content: center; }
