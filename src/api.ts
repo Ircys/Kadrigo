@@ -20,7 +20,8 @@ export type Check = { clean: [number, number] | null };
 export type Entry = Meta & Picked & { brands: string[]; person: boolean; check: Check | null; origin: string; dateline: string; license: License; city: string; country: string; date: string };
 export type PastEntry = Entry & { id: number; name: string; updated: number; saved: string | null };
 export type ScanItem = { id: number; name: string; kind: Kind; size: number; short: string | null; remade: string | null; past?: PastEntry | null; seen?: Seen | null };
-export type Seen = { info: Info; thumb: string };
+/** `whole` is false as long as a clip has only its first picture. */
+export type Seen = { info: Info; thumb: string; whole: boolean };
 /** Options for all copies in the folder. */
 export type Saving = { short: boolean; silent: boolean; convert: boolean };
 /** Seconds where a clip can start and end. */
@@ -56,6 +57,7 @@ export const api = {
   /** Photos and clips of types that the app does not open, such as `{ HEIC: 3 }`. */
   others: (source: string, output: string) => invoke<Record<string, number>>("other_files", { source, output }),
   preview: (id: number) => invoke<Seen>("make_preview", { id }),
+  finishPreview: (id: number) => invoke<Seen>("finish_preview", { id }),
   frames: (id: number) => invoke<{ at: number; url: string }[]>("frames", { id }),
   cuts: (id: number) => invoke<Cuts>("cuts", { id }),
   playable: (id: number) => invoke<ArrayBuffer>("playable", { id }),

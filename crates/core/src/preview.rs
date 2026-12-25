@@ -64,10 +64,23 @@ pub struct Preview {
     pub info: Info,
     pub frames: Vec<Frame>,
     pub thumb: Vec<u8>,
+    /// Set as long as a clip has only its first picture.
+    pub left: Option<Left>,
+}
+
+/// What `finish` has to know about the picture that is already there.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Left {
+    blurred: Option<bool>,
 }
 
 /// `work` is an empty working folder used by this file only.
 pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, String> {
+    finish(tools, file, start(tools, file, work)?, work)
+}
+
+/// Enough to show the file on the list. For a longer clip it is a single picture, because the others take several times as long.
+pub fn start(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, String> {
     let (mut info, before) = read_info(tools, &file.path)?;
     let other = is_other_clip(&file.path);
     if other && let Some(look) = fragments::look(tools, &file.path) {
@@ -82,27 +95,21 @@ pub fn make(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, Str
     fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
     info.transparent = is_png(&file.path) && before.contains(ON_WHITE) && has_empty_background(tools, &file.path);
     info.fix = convert::needed(file, &info);
-    let result = match file.kind {
-        Kind::Photo => photo(tools, &file.path, &before, work),
-        Kind::Video => video(tools, &file.path, info.duration, work),
-    };
-    // The sound can go on after the picture ends, for example in a recording of the screen.
-    let result = match result {
-        Ok(images) if other && images.damaged => match trim::cuts(tools, &file.path).ok().and_then(|cuts| cuts.frames.last().copied()) {
-            Some(end) if end > 0.0 && end < info.duration - 0.5 => {
-                info.duration = end;
-                video(tools, &file.path, end, work)
-            }
-            _ => Ok(images),
-        },
-        done => done,
+    let made = match file.kind {
+        Kind::Photo => photo(tools, &file.path, &before, work).map(|images| images.with(info)),
+        Kind::Video => first(tools, file, info, work),
     };
     let _ = fs::remove_dir_all(work);
-    let images = result?;
-    info.blurred = images.blurred;
-    info.damaged = images.damaged;
-    let Images { frames, thumb, .. } = images;
-    Ok(Preview { info, frames, thumb })
+    made
+}
+
+/// The rest of the pictures that the AI gets.
+pub fn finish(tools: &Tools, file: &MediaFile, started: Preview, work: &Path) -> Result<Preview, String> {
+    let Preview { info, frames, thumb, left: Some(left) } = started else { return Ok(started) };
+    fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
+    let made = video(tools, file, info, Some((frames, thumb, left.blurred)), work);
+    let _ = fs::remove_dir_all(work);
+    made
 }
 
 /// Also returns the filters, each followed by a comma, that a photo needs to look the way it should.
@@ -221,6 +228,13 @@ struct Images {
     damaged: bool,
 }
 
+impl Images {
+    fn with(self, info: Info) -> Preview {
+        let Self { frames, thumb, blurred, damaged } = self;
+        Preview { info: Info { blurred, damaged, ..info }, frames, thumb, left: None }
+    }
+}
+
 fn open_photo(tools: &Tools, path: &Path) -> Command {
     let mut ffmpeg = command(&tools.ffmpeg);
     // pattern_type none: a % in the photo's name is not a frame number.
@@ -296,28 +310,65 @@ fn photo(tools: &Tools, path: &Path, before: &str, work: &Path) -> Result<Images
     Ok(Images { frames, thumb, blurred: shown.blurred == Some(true), damaged: shown.damaged })
 }
 
-fn video(tools: &Tools, path: &Path, duration: f64, work: &Path) -> Result<Images, String> {
-    let count = if duration > 1.0 { FRAMES } else { 1 };
+fn count(duration: f64) -> u32 {
+    if duration > 1.0 { FRAMES } else { 1 }
+}
+
+/// Middles of equal parts, which avoids the very start and end of the clip.
+fn moment(duration: f64, i: u32) -> f64 {
+    duration * (f64::from(i) + 0.5) / f64::from(count(duration))
+}
+
+/// The picture from the middle, which is also the thumbnail. A clip without one there needs a closer look at once.
+fn first(tools: &Tools, file: &MediaFile, info: Info, work: &Path) -> Result<Preview, String> {
+    let count = count(info.duration);
+    let at = moment(info.duration, count / 2);
+    let shown = if count > 1 { frame(tools, &file.path, convert::bright(tools, &file.path), at, FRAME_SIDE, work, true).ok() } else { None };
+    let Some(shown) = shown else { return video(tools, file, info, None, work) };
+    let thumb = thumbnail(tools, &shown.jpeg, work)?;
+    Ok(Preview { info, frames: vec![Frame { at, jpeg: shown.jpeg }], thumb, left: Some(Left { blurred: shown.blurred }) })
+}
+
+/// The picture from the middle with its thumbnail, and whether it is blurred.
+type Middle = (Vec<Frame>, Vec<u8>, Option<bool>);
+
+fn video(tools: &Tools, file: &MediaFile, mut info: Info, middle: Option<Middle>, work: &Path) -> Result<Preview, String> {
+    let made = images(tools, &file.path, info.duration, middle, work)?;
+    // The sound can go on after the picture ends, for example in a recording of the screen.
+    if made.damaged
+        && is_other_clip(&file.path)
+        && let Some(end) = trim::cuts(tools, &file.path).ok().and_then(|cuts| cuts.frames.last().copied())
+        && end > 0.0
+        && end < info.duration - 0.5
+    {
+        info.duration = end;
+        return Ok(images(tools, &file.path, end, None, work)?.with(info));
+    }
+    Ok(made.with(info))
+}
+
+fn images(tools: &Tools, path: &Path, duration: f64, middle: Option<Middle>, work: &Path) -> Result<Images, String> {
+    let count = count(duration);
     let hdr = convert::bright(tools, path);
-    let mut frames = Vec::new();
-    let mut blurred = None;
-    for i in 0..count {
-        // Middles of equal parts, which avoids the very start and end of the clip.
-        let at = duration * (f64::from(i) + 0.5) / f64::from(count);
+    let known = middle.is_some().then_some(count / 2);
+    let (mut frames, thumb, mut blurred) = middle.unwrap_or_default();
+    for i in (0..count).filter(|&i| Some(i) != known) {
         // One sharp frame is enough, so the next ones are not measured.
         let measured = blurred != Some(false);
+        let at = moment(duration, i);
         if let Ok(shown) = frame(tools, path, hdr, at, FRAME_SIDE, work, measured) {
             frames.push(Frame { at, jpeg: shown.jpeg });
             blurred = shown.blurred.or(blurred);
         }
     }
+    frames.sort_by(|a, b| a.at.total_cmp(&b.at));
     // A clip of a few frames can end before the moment that its length points to.
     if frames.is_empty() && let Ok(shown) = frame(tools, path, hdr, 0.0, FRAME_SIDE, work, true) {
         frames.push(Frame { at: 0.0, jpeg: shown.jpeg });
         blurred = shown.blurred;
     }
     let middle = frames.get(frames.len() / 2).ok_or_else(unreadable)?;
-    let thumb = thumbnail(tools, &middle.jpeg, work)?;
+    let thumb = if known.is_some() { thumb } else { thumbnail(tools, &middle.jpeg, work)? };
     let damaged = frames.len() < count as usize;
     Ok(Images { frames, thumb, blurred: blurred == Some(true), damaged })
 }

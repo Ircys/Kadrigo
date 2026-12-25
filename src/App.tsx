@@ -37,6 +37,8 @@ import { useModal } from "./modal";
 type Work = { label: string; done: number; total: number; part?: number };
 
 const EDIT_PAUSE = 400;
+/** Files that are read at the same time. More of them would slow down everything else on a weaker computer. */
+const AT_ONCE = Math.min(4, Math.max(2, Math.floor(navigator.hardwareConcurrency / 2)));
 
 const stored = (name: string) => localStorage.getItem(name) ?? "";
 
@@ -65,6 +67,9 @@ export function App() {
   const itemsNow = useRef(items);
   itemsNow.current = items;
   const [work, setWork] = useState<Work | null>(null);
+  /** Files on their way to the list. Unlike `work`, it does not keep anyone waiting. */
+  const [loading, setLoading] = useState<{ done: number; total: number } | null>(null);
+  const arriving = useRef(new Map<number, Promise<Partial<Item>>>());
   const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean; thanks?: boolean; folder?: string } | null>(null);
   const [cost, setCost] = useState(0);
   const [existing, setExisting] = useState<{ ids: number[]; found: number[]; clean?: boolean } | null>(null);
@@ -212,12 +217,19 @@ export function App() {
     api.clip.stop();
   }
 
+  /** Ends the reading of the files from the last folder. */
+  function forget() {
+    looks.current = new Map();
+    arriving.current = new Map();
+    setLoading(null);
+  }
+
   async function load(folder: Folder) {
     const from = folder.path;
     const to = folder.output || besides(from);
     const kept = { ...shared, license: folder.license, place: folder.place };
     known.current.clear();
-    looks.current = new Map();
+    forget();
     const before = positions.current.get(from);
     setAlikes({});
     setView(null);
@@ -237,10 +249,12 @@ export function App() {
         return;
       }
       const written: number[] = [];
+      const unfinished: number[] = [];
       /** A file with its preview and the texts it already has. */
-      const complete = (file: ScanItem, seen: Seen): Partial<Item> => {
+      const complete = (file: ScanItem, { whole, ...seen }: Seen): Partial<Item> => {
         const { past } = file;
         const texts = past ? null : seen.info.texts;
+        if (!whole) unfinished.push(file.id);
         if (!past && !texts) return { ...seen, status: "ready" };
         if (texts) written.push(file.id);
         const item: Partial<Item> = past
@@ -258,28 +272,62 @@ export function App() {
       const last = before && list.find((item) => item.name === before.name);
       if (last) select(last.id);
       if (before) requestAnimationFrame(() => grid.current?.scrollTo(0, before.scroll));
+      const gone = () => here !== looks.current;
+      const prepare = async (file: ScanItem) => {
+        let change: Partial<Item>;
+        try {
+          const seen = await api.preview(file.id);
+          change = complete(file, seen);
+          await compare(file.id, seen.thumb);
+        } catch (e) {
+          change = { status: "error", error: String(e) };
+        }
+        update(file.id, change);
+        return change;
+      };
+      const compared = pool(list.filter((item) => item.thumb), 4, (item) => compare(item.id, item.thumb!), gone);
       const fresh = found.filter((file) => !file.seen);
-      const compared = pool(list.filter((item) => item.thumb), 4, (item) => compare(item.id, item.thumb!), () => here !== looks.current);
-      if (fresh.length) {
-        const byId = new Map(fresh.map((file) => [file.id, file]));
-        await run("Preparing previews", [...byId.keys()], 2, async (id) => {
-          try {
-            const seen = await api.preview(id);
-            await compare(id, seen.thumb);
-            update(id, complete(byId.get(id)!, seen));
-          } catch (e) {
-            update(id, { status: "error", error: String(e) });
-          }
-        });
-      } else setWork(null);
-      void compared;
-      if (written.length) setMessage({ text: `${files(written.length)} already had texts inside.`, show: Math.min(...written) });
-      // Files skipped by Stop come back after Reload.
-      if (fresh.length && stop.current) {
-        setItems((all) => all.filter((item) => item.status !== "loading"));
-        setMessage({ text: "Stopped. Files without a preview are not on the list." });
-      }
+      // A choice for the whole folder changes the texts from before too, so they all have to be there first.
+      const returning = fresh.filter((file) => file.past);
+      let done = 0;
+      const read = async (file: ScanItem) => {
+        await prepare(file);
+        done += 1;
+        if (!gone()) setWork({ label: "Loading files", done: 0, total: 0, part: done / returning.length });
+      };
+      await pool(returning, AT_ONCE, read, gone);
+      if (gone()) return;
       setOpened(from);
+      setWork(null);
+
+      // Everything else can already be used while the rest of the files comes in.
+      const rest = fresh.filter((file) => !file.past);
+      const arrived = new Map<number, (change: Partial<Item>) => void>();
+      arriving.current = new Map(rest.map(({ id }) => [id, new Promise((resolve) => arrived.set(id, resolve))]));
+      if (rest.length) setLoading({ done: 0, total: rest.length });
+      await pool(
+        rest,
+        AT_ONCE,
+        async (file) => {
+          arrived.get(file.id)!(await prepare(file));
+          if (!gone()) setLoading((now) => now && { ...now, done: now.done + 1 });
+        },
+        gone,
+      );
+      if (gone()) return;
+      setLoading(null);
+      if (written.length) setMessage((now) => now ?? { text: `${files(written.length)} already had texts inside.`, show: Math.min(...written) });
+      await compared;
+      // The AI also asks for these pictures, so a file that cannot be read says so then.
+      await pool(
+        unfinished,
+        2,
+        async (id) => {
+          const seen = await api.finishPreview(id).catch(() => null);
+          if (seen) update(id, { info: seen.info, thumb: seen.thumb });
+        },
+        gone,
+      );
     } catch (e) {
       setWork(null);
       setMessage({ text: String(e), error: true });
@@ -342,6 +390,7 @@ export function App() {
   function goHome() {
     leave();
     keepAll();
+    forget();
     setOpened("");
     setInHistory(false);
     setSource("");
@@ -406,6 +455,12 @@ export function App() {
     const many = ids.length > atOnce(maker);
     const first: Partial<Record<Kind, Promise<unknown>>> = {};
     await run("Describing", ids, atOnce(maker), async (id) => {
+      const change = byId.get(id)!.status === "loading" && (await arriving.current.get(id));
+      if (change) {
+        byId.set(id, { ...byId.get(id)!, ...change });
+        // Broken, or with texts of its own.
+        if (stop.current || change.status !== "ready") return;
+      }
       const { kind } = byId.get(id)!;
       if (many && first[kind]) {
         await first[kind];
@@ -457,9 +512,9 @@ export function App() {
     else if (failed) setMessage({ text: `Could not describe ${files(failed)}.`, error: true });
     else if (stop.current) setMessage({ text: "Stopped." });
     else if (risky.length) {
-      const text = `${files(ids.length)} described, ${risky.length} with a brand, a text or a person.`;
+      const text = `${files(done)} described, ${risky.length} with a brand, a text or a person.`;
       setMessage({ text, show: ids.find((id) => risky.includes(id)) });
-    } else setMessage({ text: `${files(ids.length)} described. Check the text, then save.` });
+    } else setMessage({ text: `${files(done)} described. Check the text, then save.` });
     // The next thing to do is to read what came back.
     if (done && tabNow.current === "folder") select(ids.find((id) => risky.includes(id)) ?? ids[0]);
   }
@@ -476,7 +531,8 @@ export function App() {
         setView((now) => now && { ...now, ids: new Set([...now.ids, made.id]) });
         const seen = await api.preview(made.id);
         await compare(made.id, seen.thumb);
-        update(made.id, { ...seen, status: "ready" });
+        const { info, thumb } = await api.finishPreview(made.id);
+        update(made.id, { info, thumb, status: "ready" });
         showFile(made.id);
       } catch (e) {
         failed = String(e);
@@ -529,7 +585,7 @@ export function App() {
   function writeMyself() {
     setMessage(null);
     if (untouched[0]) showFile(untouched[0].id);
-    setItems((all) => all.map((item) => (item.info && !item.draft && !item.out ? { ...item, draft: BLANK, status: "ready", error: undefined } : item)));
+    setItems((all) => all.map((item) => (isWaiting(item) && !item.draft && !item.out ? { ...item, draft: BLANK, error: undefined, ...(item.info && { status: "ready" as const }) } : item)));
   }
 
   async function askSave(ids: number[]) {
@@ -695,7 +751,7 @@ export function App() {
   // Empty fields opened for typing can still go to the AI.
   const used = useMemo(() => items.filter((i) => !i.out), [items]);
   const warnings = useMemo(() => repeats(used, alikes), [used, alikes]);
-  const waiting = used.filter((i) => i.info && (!i.draft || isBlank(i.draft)));
+  const waiting = used.filter((i) => isWaiting(i) && (!i.draft || isBlank(i.draft)));
   const untouched = waiting.filter((i) => !i.draft);
   const unsaved = used.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
   const failed = items.find((i) => i.status === "error");
@@ -829,7 +885,7 @@ export function App() {
         </Section>
       )}
 
-      {texts.length > 1 && <BulkKeywords disabled={!!work} onChange={changeKeywords} />}
+      {texts.length > 1 && <BulkKeywords disabled={!!work || !!loading} onChange={changeKeywords} />}
 
     </div>
   );
@@ -931,6 +987,12 @@ export function App() {
                   <span>
                     {files(used.length)}
                     {waiting.length > 0 && ready && maker !== "local" && `, ${roughly(estimate(waiting.map((i) => i.kind), maker, quality))} with AI`}
+                  </span>
+                )}
+                {loading && (
+                  <span className="hint">
+                    Loading {loading.done} of {loading.total}
+                    {!work && <progress aria-label="Loading files" value={loading.done} max={loading.total} />}
                   </span>
                 )}
                 {cost > 0 && <span className="hint">AI: {dollars(cost)}</span>}
@@ -1142,6 +1204,9 @@ function BulkKeywords(props: { disabled: boolean; onChange: (change: (text: stri
     </Section>
   );
 }
+
+/** Ready for texts now or in a moment. */
+const isWaiting = (item: Item) => !!item.info || item.status === "loading";
 
 const stateOf = ({ label, done, total, part }: Work) =>
   part !== undefined ? `${label}: ${Math.floor(part * 100)}%` : total > 0 ? `${label}: ${done} of ${total}` : label;

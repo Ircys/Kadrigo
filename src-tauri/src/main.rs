@@ -12,7 +12,7 @@ use kadrigo_core::convert;
 use kadrigo_core::dust::Spot;
 use kadrigo_core::fill::Rect;
 use kadrigo_core::history::{Entry, Folder, History, Original};
-use kadrigo_core::kept::{self, Kept};
+use kadrigo_core::kept::{self, Found, Kept};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::{Clip, Mark};
 use kadrigo_core::newer::{self, Newer};
@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::ipc::Channel;
 use tauri::{Manager, State};
@@ -66,6 +66,8 @@ struct Batch {
     files: HashMap<u64, MediaFile>,
     /// What is known about a file, and where its preview is.
     infos: HashMap<u64, (Info, PathBuf)>,
+    /// Held while the rest of a preview is made, because the list and the AI can ask for it at the same time.
+    finishing: HashMap<u64, Arc<Mutex<()>>>,
 }
 
 #[derive(Serialize)]
@@ -96,6 +98,8 @@ struct Saving {
 struct Seen {
     info: Info,
     thumb: String,
+    /// Whether all pictures of a clip are there.
+    whole: bool,
 }
 
 impl App {
@@ -194,9 +198,26 @@ impl App {
         self.history.record(&original, entry, copy)
     }
 
-    fn cached_preview(&self, id: u64) -> Result<Preview, String> {
+    /// Keeps a preview on disk for the list, the AI and the next time.
+    fn keep(&self, id: u64, file: &MediaFile, made: &Preview) -> Result<Seen, String> {
+        let place = self.previews.save(file, made)?;
+        self.batch.lock().unwrap().infos.insert(id, (made.info.clone(), place));
+        Ok(Seen { info: made.info.clone(), thumb: jpeg_url(&made.thumb), whole: made.left.is_none() })
+    }
+
+    /// The preview with all its pictures. The ones that are missing are made now.
+    fn whole_preview(&self, id: u64) -> Result<Preview, String> {
+        let file = self.file(id)?;
+        let turn = self.batch.lock().unwrap().finishing.entry(id).or_default().clone();
+        let _one = turn.lock().unwrap();
         let known = self.batch.lock().unwrap().infos.get(&id).map(|(_, place)| place.clone());
-        kept::read(&known.ok_or("The preview of this file is not ready yet.")?)
+        let preview = kept::read(&known.ok_or("The preview of this file is not ready yet.")?)?;
+        if preview.left.is_none() {
+            return Ok(preview);
+        }
+        let made = preview::finish(&self.tools, &file, preview, &self.cache.join(format!("rest-{id}")))?;
+        self.keep(id, &file, &made)?;
+        Ok(made)
     }
 }
 
@@ -223,8 +244,8 @@ async fn scan_folder(app: tauri::AppHandle, source: PathBuf, output: PathBuf) ->
         let mut items = Vec::new();
         for file in files {
             let (id, mut item) = state.item(&file, &output);
-            if let Some((place, info, thumb)) = state.previews.find(&file) {
-                item.seen = Some(Seen { info: info.clone(), thumb: jpeg_url(&thumb) });
+            if let Some(Found { place, info, thumb, whole }) = state.previews.find(&file) {
+                item.seen = Some(Seen { info: info.clone(), thumb: jpeg_url(&thumb), whole });
                 batch.infos.insert(id, (info, place));
             }
             items.push(item);
@@ -247,10 +268,18 @@ async fn make_preview(app: tauri::AppHandle, id: u64) -> Result<Seen, String> {
     blocking(move || {
         let state = app.state::<App>();
         let file = state.file(id)?;
-        let made = preview::make(&state.tools, &file, &state.cache.join(format!("work-{id}")))?;
-        let place = state.previews.save(&file, &made)?;
-        state.batch.lock().unwrap().infos.insert(id, (made.info.clone(), place));
-        Ok(Seen { info: made.info, thumb: jpeg_url(&made.thumb) })
+        let made = preview::start(&state.tools, &file, &state.cache.join(format!("work-{id}")))?;
+        state.keep(id, &file, &made)
+    })
+    .await
+}
+
+/// The rest of the pictures of a clip, and what they say about it.
+#[tauri::command]
+async fn finish_preview(app: tauri::AppHandle, id: u64) -> Result<Seen, String> {
+    blocking(move || {
+        let made = app.state::<App>().whole_preview(id)?;
+        Ok(Seen { info: made.info, thumb: jpeg_url(&made.thumb), whole: true })
     })
     .await
 }
@@ -265,7 +294,7 @@ struct Shot {
 #[tauri::command]
 async fn frames(app: tauri::AppHandle, id: u64) -> Result<Vec<Shot>, String> {
     blocking(move || {
-        let preview = app.state::<App>().cached_preview(id)?;
+        let preview = app.state::<App>().whole_preview(id)?;
         Ok(preview.frames.iter().map(|frame| Shot { at: frame.at, url: jpeg_url(&frame.jpeg) }).collect())
     })
     .await
@@ -574,7 +603,7 @@ impl Chosen {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn describe(
-    state: State<'_, App>,
+    app: tauri::AppHandle,
     id: u64,
     chosen: Chosen,
     quality: Quality,
@@ -584,9 +613,9 @@ async fn describe(
     many: bool,
 ) -> Result<Described, AiError> {
     let local = |message: String| AiError { message, ..Default::default() };
-    let file = state.file(id).map_err(local)?;
+    let file = app.state::<App>().file(id).map_err(local)?;
     let ai = chosen.ready()?;
-    let preview = state.cached_preview(id).map_err(local)?;
+    let preview = blocking(move || app.state::<App>().whole_preview(id)).await.map_err(local)?;
     ai::describe(&ai, quality, &file, &preview, Notes { all: &note, file: &about }, editorial.as_ref(), many).await
 }
 
@@ -893,7 +922,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
+            scan_folder, other_files, make_preview, finish_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, delete_past, folders, keep_folder,
             copy_text, categories, check_update, download_update, install_update, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
         ])

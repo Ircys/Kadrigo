@@ -1,9 +1,9 @@
 //! Previews on disk, so that a folder opens at once the next time.
 //!
-//! One file for each original: a line of JSON, the thumbnail and then the frames. A change of the original or a new
-//! version of the app makes it useless, and then the preview is simply made again.
+//! One file for each original: a line of JSON, the thumbnail and then the frames. A change of the original makes it
+//! useless, and then the preview is simply made again.
 
-use crate::preview::{Frame, Info, Preview};
+use crate::preview::{Frame, Info, Left, Preview};
 use crate::scan::MediaFile;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -12,7 +12,8 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The version of the app that last changed what is in a preview or how it is made. Older previews are made again.
+const FORMAT: &str = "0.20.0";
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Serialize, Deserialize)]
@@ -26,9 +27,19 @@ struct Head {
     /// Sizes in bytes, and seconds of the clip for the frames.
     thumb: usize,
     frames: Vec<(f64, usize)>,
+    #[serde(default)]
+    left: Option<Left>,
 }
 
 pub struct Kept(PathBuf);
+
+pub struct Found {
+    pub place: PathBuf,
+    pub info: Info,
+    pub thumb: Vec<u8>,
+    /// Whether all pictures of a clip are there.
+    pub whole: bool,
+}
 
 impl Kept {
     pub fn new(folder: PathBuf) -> Self {
@@ -45,13 +56,14 @@ impl Kept {
     pub fn save(&self, file: &MediaFile, preview: &Preview) -> Result<PathBuf, String> {
         let place = self.place(file);
         let head = Head {
-            version: VERSION.into(),
+            version: FORMAT.into(),
             path: file.path.clone(),
             size: file.size,
             changed: changed(&file.path),
             info: preview.info.clone(),
             thumb: preview.thumb.len(),
             frames: preview.frames.iter().map(|frame| (frame.at, frame.jpeg.len())).collect(),
+            left: preview.left.clone(),
         };
         let write = || -> io::Result<()> {
             fs::create_dir_all(&self.0)?;
@@ -71,10 +83,10 @@ impl Kept {
 
     /// The preview of a file that has not changed since. Damaged files get another chance, because a disk or
     /// a program that was still writing could be the reason.
-    pub fn find(&self, file: &MediaFile) -> Option<(PathBuf, Info, Vec<u8>)> {
+    pub fn find(&self, file: &MediaFile) -> Option<Found> {
         let place = self.place(file);
         let (head, thumb, _) = open(&place).ok()?;
-        let same = head.version == VERSION && head.path == file.path && head.size == file.size && head.changed == changed(&file.path);
+        let same = head.version == FORMAT && head.path == file.path && head.size == file.size && head.changed == changed(&file.path);
         if !same || head.info.damaged {
             return None;
         }
@@ -84,7 +96,7 @@ impl Kept {
         {
             let _ = out.set_modified(SystemTime::now());
         }
-        Some((place, head.info, thumb))
+        Some(Found { place, whole: head.left.is_none(), info: head.info, thumb })
     }
 
     /// Leaves the most recently used previews that fit in `limit` bytes.
@@ -113,7 +125,7 @@ pub fn read(place: &Path) -> Result<Preview, String> {
         for (at, size) in head.frames {
             frames.push(Frame { at, jpeg: take(&mut rest, size)? });
         }
-        Ok(Preview { info: head.info, frames, thumb })
+        Ok(Preview { info: head.info, frames, thumb, left: head.left })
     };
     all().map_err(|e| format!("The preview is missing from disk: {e}"))
 }
@@ -150,7 +162,7 @@ mod tests {
     fn preview(damaged: bool) -> Preview {
         let info = Info { width: 3840, fps: 29.97, damaged, ..Info::default() };
         let frame = |at, byte| Frame { at, jpeg: vec![byte; 5] };
-        Preview { info, frames: vec![frame(0.5, b'\n'), frame(1.5, 7)], thumb: b"th\numb".to_vec() }
+        Preview { info, frames: vec![frame(0.5, b'\n'), frame(1.5, 7)], thumb: b"th\numb".to_vec(), left: None }
     }
 
     fn original(folder: &Path, name: &str) -> MediaFile {
@@ -165,7 +177,7 @@ mod tests {
         let file = original(dir.path(), "Żuk.jpg");
         assert!(kept.find(&file).is_none());
         kept.save(&file, &preview(false)).unwrap();
-        let (place, info, small) = kept.find(&file).unwrap();
+        let Found { place, info, thumb: small, .. } = kept.find(&file).unwrap();
         assert_eq!((info.width, info.fps, small.as_slice()), (3840, 29.97, b"th\numb".as_slice()));
         assert_eq!(thumb(&place).unwrap(), small);
         let whole = read(&place).unwrap();

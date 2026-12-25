@@ -261,7 +261,7 @@ mod tests {
         };
         let frame = |at| Frame { at, jpeg: vec![0xff, 0xd8, 0xff] };
         let info = Info { width: 3840, height: 2160, duration: 10.0, fps: 25.0, date: None, ..Info::default() };
-        (file, Preview { info, frames: vec![frame(2.5), frame(7.5)], thumb: vec![] })
+        (file, Preview { info, frames: vec![frame(2.5), frame(7.5)], thumb: vec![], left: None })
     }
 
     #[tokio::test]
