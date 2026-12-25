@@ -1,8 +1,13 @@
 # Changelog
 
+## 0.19.1
+
+- Fewer buttons on the screen. Right-click a file for its tools, and click **…** at the bottom for those of the whole folder
+- Removed: marking which agencies already have a file
+
 ## 0.19.0
 
-- **CSV only** saves the CSV files next to the originals, without making copies
+- **Save only the CSV** puts the CSV files next to the originals, without making copies
 - **Remove metadata** makes a copy without texts, camera, date and place, for one file or the whole folder
 - After saving clips for Shutterstock, a reminder that their texts come only from the CSV
 - Adobe Stock and Shutterstock tested with real uploads, of the files and of the CSV
