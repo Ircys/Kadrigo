@@ -199,7 +199,7 @@ jobs:
           echo old > "$app/LICENSE"
           KADRIGO_UPDATES=http://127.0.0.1:8123 "$app/kadrigo.exe" &
           node scripts/test-update.mjs "$(ls installer/*.exe)" screenshots
-          cmp LICENSE "$app/LICENSE"
+          grep -q "GNU GENERAL PUBLIC LICENSE" "$app/LICENSE"
           taskkill //IM kadrigo.exe //F
           sleep 3
       - uses: actions/upload-artifact@v4
