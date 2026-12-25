@@ -9,6 +9,7 @@ use kadrigo_core::adjust::{self, Adjust};
 use kadrigo_core::dust::Spot;
 use kadrigo_core::fill::Rect;
 use kadrigo_core::retouch::{Area, Effect, Session, Shown};
+use kadrigo_core::kept::{self, Kept};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::Clip;
 use kadrigo_core::scan::{self, MediaFile};
@@ -517,6 +518,18 @@ fn playable_copy_keeps_the_times() {
 #[test]
 fn closer_look_covers_the_whole_file() {
     let clip = Setup::new("klip.mp4", &["testsrc2=s=2560x1440:r=10:d=9", "-pix_fmt", "yuv420p"], &[]);
+    // The list shows a clip after its first picture, and the others come later.
+    let work = clip.dir.path().join("work");
+    let started = preview::start(&tools(), &clip.file, &work).unwrap();
+    assert!(started.left.is_some() && started.frames.len() == 1);
+    let kept = Kept::new(clip.dir.path().join("kept"));
+    let place = kept.save(&clip.file, &started).unwrap();
+    assert!(!kept.find(&clip.file).unwrap().whole);
+    let finished = preview::finish(&tools(), &clip.file, kept::read(&place).unwrap(), &work).unwrap();
+    let times: Vec<f64> = finished.frames.iter().map(|frame| frame.at).collect();
+    assert!(finished.left.is_none() && times.len() == 6 && times.is_sorted());
+    assert_eq!((times[3], &finished.thumb), (started.frames[0].at, &started.thumb));
+
     let (duration, frames) = preview::details(&tools(), &clip.file, &clip.dir.path().join("work")).unwrap();
     assert!((duration - 9.0).abs() < 0.1 && frames.len() == 6, "{duration} {}", frames.len());
     assert!(frames[0].at == 0.0 && frames[5].at > 8.5 && frames.windows(2).all(|pair| pair[0].at < pair[1].at));

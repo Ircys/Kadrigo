@@ -140,7 +140,7 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
             {!busy && <button className="link" onClick={() => onTrim(item.id, clean)}>Trim to this part</button>}
           </p>
         )}
-        {draft && (
+        {draft && item.info && (
           <fieldset disabled={locked}>
             <Field label="Title" used={draft.title.length} max={LIMITS.title}>
               <input value={draft.title} onChange={(e) => edit({ title: e.target.value })} />
