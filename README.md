@@ -6,14 +6,16 @@ copies with the metadata inside, ready for Adobe Stock, Shutterstock and other a
 The texts can come from AI, from Claude, Gemini, OpenAI or a free model on your own computer, or you can type them in yourself. The app is free and open
 source, and it runs on Windows 10 and 11.
 
-It's a beta. Read what it wrote before you upload.
+It's an alpha: new versions come out often, and some things will still change. Read what it wrote before you upload.
 
 ![Describing a folder of photos](docs/describe.png)
 
 ## Download
 
-Get the installer from the [latest build](../../actions/workflows/windows.yml?query=is%3Asuccess+branch%3Amain): open the
-top run and pick **installer** under Artifacts. You need to be signed in to GitHub. Unzip it and run the setup file.
+### [Download Kadrigo for Windows](../../releases/download/current/Kadrigo-setup.exe)
+
+Open the downloaded file to install the app. The link always leads to the newest version that has passed all tests. What
+changed is in the [changelog](CHANGELOG.md).
 
 The app isn't signed yet, so Windows may warn you about it. Click "More info", then "Run anyway".
 

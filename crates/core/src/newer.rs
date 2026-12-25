@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const PUBLISHED: &str = "https://github.com/Ircys/Kadrigo/releases/download/beta";
+const PUBLISHED: &str = "https://github.com/Ircys/Kadrigo/releases/download/current";
 /// The main branch always has the version of the latest build that is ready to use.
 const MAIN: &str = "https://raw.githubusercontent.com/Ircys/Kadrigo/main/package.json";
 pub const INSTALLER: &str = "Kadrigo-setup.exe";
