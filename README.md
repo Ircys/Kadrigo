@@ -66,8 +66,8 @@ the files as sent, all at once or one by one, and find that in History later.
 
 | Agency | Checks files | CSV |
 | --- | --- | --- |
-| Adobe Stock | photos, clips | official format |
-| Shutterstock | photos, clips | official format |
+| Adobe Stock | photos, clips | tested with real uploads |
+| Shutterstock | photos, clips | tested with real uploads |
 | Pond5 | photos, clips | official format |
 | Magnific (Freepik) | photos, clips | official format |
 | iStock (Getty Images) | no, the rules need an account | unconfirmed |
@@ -78,8 +78,11 @@ the files as sent, all at once or one by one, and find that in History later.
 | Alamy | photos | none, texts go inside the files |
 
 Unconfirmed means that the agency does not describe the format openly, so it comes from descriptions by other contributors. Try
-those with one file first. None of the CSV files has been through a real upload yet. If one fails, please
-[open an issue](../../issues/new/choose).
+those with one file first. If one fails, please [open an issue](../../issues/new/choose).
+
+Adobe Stock read the title and keywords from both a photo and a clip, and the category from the CSV. Shutterstock read them
+from the photo only. Its clips need the CSV, and so do the categories of all files. If nothing changes after you upload
+it, refresh the page.
 
 ## Settings
 

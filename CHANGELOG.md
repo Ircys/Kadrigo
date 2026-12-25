@@ -1,5 +1,10 @@
 # Changelog
 
+## Next
+
+- After saving clips for Shutterstock, a reminder that their texts come only from the CSV
+- Adobe Stock and Shutterstock tested with real uploads, of the files and of the CSV
+
 ## 0.18.2
 
 - Tried on 1,000 photos and clips from real phones, cameras and programs

@@ -65,6 +65,7 @@ export const AGENCIES: Agency[] = [
     keywords: [7, 50],
     csv: "shutterstock.csv",
     notes: [
+      "Clips arrive without texts there. Upload the CSV after them, then refresh the page.",
       "The description needs at least 5 words. There is no title.",
       "Editorial descriptions start with the city, country and date. Kadrigo adds them.",
       "Editorial files cannot be retouched.",

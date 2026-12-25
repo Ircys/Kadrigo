@@ -40,7 +40,7 @@ const PAGES = [
     text: [
       "Tagged copies go to a new folder next to the old one, with “- tagged” in its name. The originals are not touched.",
       "Photos and clips in formats that agencies refuse are converted on the way, for example HEIC to JPG or MKV to MP4. A PNG with an empty background stays a PNG. The panel on the right shows what the copy will be.",
-      "The same folder gets a CSV file for each chosen agency that takes one. Agencies read the texts from the files, and you can also upload the CSV if a field comes up empty.",
+      "The same folder gets a CSV file for each chosen agency that takes one. Agencies read the texts from the files. Upload the CSV too, after the files, for the categories and for clips at Shutterstock, which come up empty without it.",
       "History keeps every text you made, with a Copy button.",
     ],
   },
