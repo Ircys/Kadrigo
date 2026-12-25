@@ -23,6 +23,6 @@ body:
     attributes:
       label: Kadrigo version
       description: Shown at the bottom of the bar on the left. Feedback in the app copies it with other details
-      placeholder: 0.19.2
+      placeholder: 0.20.0
     validations:
       required: true

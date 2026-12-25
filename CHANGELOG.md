@@ -1,7 +1,9 @@
 # Changelog
 
-## 0.19.2
+## 0.20.0
 
+- A **What's new** window opens once after each update. It is also in Settings
+- **Check for updates** in Settings. The app connects to GitHub only when you click it
 - **Donate** moved to the bottom, next to the version. After 100, 500 and every 1,000 saved files a line at the bottom mentions it
 - Removed: links to agency websites after saving, which looked like the app could upload. They are still in Agencies
 
