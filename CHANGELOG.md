@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.2
+
+- **Donate** moved to the bottom, next to the version. After 100, 500 and every 1,000 saved files a line at the bottom mentions it
+- Removed: links to agency websites after saving, which looked like the app could upload. They are still in Agencies
+
 ## 0.19.1
 
 - Fewer buttons on the screen. Right-click a file for its tools, and click **…** at the bottom for those of the whole folder
