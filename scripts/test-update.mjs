@@ -37,7 +37,7 @@ await before.page.getByRole("button", { name: "Install version 99.0.0" }).waitFo
 await before.page.screenshot({ path: `${pictures}/update.png` });
 await Promise.all([before.page.waitForEvent("close", wait), before.page.getByRole("button", { name: "Install version 99.0.0" }).click()]);
 const after = await connect();
-assert.equal(await after.page.getByRole("heading", { name: "Kadrigo" }).count(), 1);
+assert.equal(await after.page.title(), "Kadrigo");
 await after.browser.close();
 site.close();
 console.log("The app updated itself and opened again.");
