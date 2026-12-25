@@ -21,6 +21,7 @@ import { Menu, under, type Action, type Spot } from "./Menu";
 import { SettingsDialog } from "./SettingsDialog";
 import { alike, lookOf } from "./similar";
 import { fits, limit, spend } from "./spending";
+import { countSaved } from "./thanks";
 import { read } from "./stored";
 import { NAMES, timesMore, type Chosen } from "./makers";
 import { addKeywords, atOnce, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
@@ -61,7 +62,7 @@ export function App() {
   const itemsNow = useRef(items);
   itemsNow.current = items;
   const [work, setWork] = useState<Work | null>(null);
-  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean; upload?: boolean; folder?: string } | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean; thanks?: boolean; folder?: string } | null>(null);
   const [cost, setCost] = useState(0);
   const [existing, setExisting] = useState<{ ids: number[]; found: number[]; clean?: boolean } | null>(null);
   const [guideOpen, setGuideOpen] = useState(!stored("guide"));
@@ -566,7 +567,9 @@ export function App() {
     else {
       const empty = agencies.includes("shutterstock") && ids.some((id) => byId.get(id)!.kind === "video");
       const csv = agenciesOf(agencies).some((agency) => agency.csv) ? ", with CSV files" : "";
-      setMessage({ text: `${files(ids.length)} saved${csv}.${empty ? " Clips at Shutterstock need the CSV." : ""}`, upload: true, folder: output });
+      const total = countSaved(ids.length);
+      const thanks = total ? ` That makes ${total} with Kadrigo.` : "";
+      setMessage({ text: `${files(ids.length)} saved${csv}.${empty ? " Clips at Shutterstock need the CSV." : ""}${thanks}`, thanks: !!total, folder: output });
     }
   }
 
@@ -831,9 +834,6 @@ export function App() {
       <aside className="side">
         <header>
           <h1><Logo /> <span>Kadrigo</span></h1>
-          <button className="donate" aria-label="Donate" title="Kadrigo is free. If it helps you, you can support it." onClick={() => openPage("donate")}>
-            <Icon name="heart" /> <span>Donate</span>
-          </button>
         </header>
         <nav aria-label="Main">
           <NavButton icon="home" label="Home" current={!source && !inHistory} disabled={!!work} onClick={goHome} />
@@ -861,7 +861,12 @@ export function App() {
           <NavButton icon="guide" label="Guide" onClick={() => setGuideOpen(true)} />
           <NavButton icon="talk" label="Feedback" onClick={() => setFeedbackOpen(true)} />
           <NavButton icon="settings" label="Settings" onClick={() => setSettingsOpen(true)} />
-          <span className="hint version">{version} beta</span>
+          <div className="last">
+            <span className="hint version">{version} beta</span>
+            <button className="donate" aria-label="Donate" title="Kadrigo is free. If it helps you, you can support it." onClick={() => openPage("donate")}>
+              <Icon name="heart" /> <span>Donate</span>
+            </button>
+          </div>
         </nav>
       </aside>
 
@@ -913,14 +918,7 @@ export function App() {
                       </button>
                     )}
                     {message.folder && <button className="link" onClick={() => showFolder(message.folder!)}>Open folder</button>}
-                    {message.upload && agencies.length > 0 && (
-                      <span className="upload">
-                        Upload to{" "}
-                        {agenciesOf(agencies).map((agency) => (
-                          <button key={agency.id} className="link" onClick={() => openPage({ upload: agency.id })}>{namesOf([agency])}</button>
-                        ))}
-                      </span>
-                    )}
+                    {message.thanks && <button className="link" onClick={() => openPage("donate")}>Support Kadrigo</button>}
                     {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>Change the limit</button>}
                   </>
                 ) : (

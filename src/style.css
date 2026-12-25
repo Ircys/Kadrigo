@@ -62,7 +62,6 @@ main[hidden] { display: none; }
 .icon { width: 18px; height: 18px; flex: none; }
 
 .side { background: var(--side); display: flex; flex-direction: column; gap: 20px; padding: 18px 12px 14px; border-right: 1px solid var(--line); }
-.side header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .side h1 { display: flex; align-items: center; gap: 10px; padding: 0 0 0 10px; }
 .logo { width: 24px; height: 24px; flex: none; }
 .side nav { display: grid; gap: 2px; }
@@ -84,7 +83,7 @@ main[hidden] { display: none; }
 .side .remove { position: absolute; inset: 4px 4px 4px auto; padding: 4px; align-items: center; background: var(--raised); opacity: 0; }
 .remove .icon { width: 14px; height: 14px; }
 .folders > div:hover .remove:not(:disabled), .side .remove:focus-visible { opacity: 1; }
-.version { padding: 8px 10px 0; }
+.last { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 2px 0 10px; }
 
 .landing { overflow-y: auto; display: grid; padding: 32px; }
 .home { margin: auto; width: min(600px, 100%); display: grid; gap: 10px; }
@@ -321,9 +320,10 @@ dialog ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 @media (max-width: 1080px) {
   .shell { grid-template-columns: 60px minmax(0, 1fr); }
   .side { padding-inline: 10px; }
-  .side header { display: grid; justify-items: center; gap: 14px; }
+  .side header { display: grid; justify-items: center; }
   .side h1 { padding: 0; }
   .side h1 span, .side button span, .version { display: none; }
+  .side .last { padding: 8px 0 0; justify-content: center; }
   .side button { padding: 10px; }
   .folders h3, .side .remove { display: none; }
   .folders .icon { display: none; }
@@ -357,7 +357,6 @@ dialog ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .setting { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px; padding: 10px 14px; }
 .setting + .setting { border-top: 1px solid var(--line); }
 .setting .hint { display: block; }
-.upload { display: inline-flex; flex-wrap: wrap; gap: 0 10px; }
 
 
 .model { display: flex; gap: 8px; }
