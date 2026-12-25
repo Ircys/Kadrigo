@@ -4,6 +4,7 @@ const SHAPES = {
   search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
   again: <path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" />,
   retouch: <path d="m13 6 5 5M4 20l1-5L15.5 4.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L9 19z" />,
+  clean: <path d="M11 4H5a1 1 0 0 0-1 1v6l9 9 7-7zM8 8v.1M15 4l5 5M20 4l-5 5" />,
   undo: <path d="M4 9h10a5.5 5.5 0 0 1 0 11H9M8 5 4 9l4 4" />,
   minus: <path d="M5 12h14" />,
   plus: <path d="M5 12h14M12 5v14" />,

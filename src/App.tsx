@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { version } from "../package.json";
 import { AgenciesDialog } from "./AgenciesDialog";
 import { agenciesOf, chosenAgencies, namesOf, rememberAgencies, type AgencyId } from "./agencies";
-import { api, pool, type AiError, type Categories, type Changes, type Kind, type Quality, type Saving, type ScanItem, type Seen } from "./api";
+import { api, pool, type AiError, type Categories, type Changes, type Entry, type Kind, type Quality, type Saving, type ScanItem, type Seen } from "./api";
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
@@ -62,9 +62,9 @@ export function App() {
   const itemsNow = useRef(items);
   itemsNow.current = items;
   const [work, setWork] = useState<Work | null>(null);
-  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean; upload?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean; upload?: boolean; folder?: string } | null>(null);
   const [cost, setCost] = useState(0);
-  const [existing, setExisting] = useState<{ ids: number[]; found: number[] } | null>(null);
+  const [existing, setExisting] = useState<{ ids: number[]; found: number[]; clean?: boolean } | null>(null);
   const [guideOpen, setGuideOpen] = useState(!stored("guide"));
   const [inHistory, setInHistory] = useState(false);
   const [viewed, setViewed] = useState<number | null>(null);
@@ -569,6 +569,54 @@ export function App() {
     }
   }
 
+  /** For those who send the originals and need only the texts. */
+  async function saveCsv() {
+    setMessage(null);
+    const texts = complete.map((item): [number, Entry] => [item.id, toEntry(item, shared)]);
+    try {
+      await api.writeCsvOnly(texts, agencies);
+      const [short, convert] = [complete.filter((i) => i.short).length, complete.filter((i) => i.info?.fix).length];
+      const notes = [
+        ...(short ? [`${files(short)} with a long, repeated or accented name: agencies may not match ${short === 1 ? "it" : "them"} with the CSV.`] : []),
+        ...(convert ? [`${files(convert)} in a format that agencies may not take. Save makes a converted copy.`] : []),
+      ];
+      setMessage({ text: [`CSV for ${files(texts.length)} saved next to the originals.`, ...notes].join(" "), folder: source });
+    } catch (e) {
+      setMessage({ text: String(e), error: true });
+    }
+  }
+
+  async function askClean(ids: number[]) {
+    setMessage(null);
+    try {
+      const found = await api.prepareSave(ids, cleaned(source));
+      if (found.length) setExisting({ ids, found, clean: true });
+      else await clean(ids);
+    } catch (e) {
+      setMessage({ text: String(e), error: true });
+    }
+  }
+
+  async function clean(ids: number[]) {
+    let done = 0;
+    let failed = 0;
+    await run("Removing metadata", ids, 2, async (id) => {
+      try {
+        await api.clean(id, cleaned(source));
+        update(id, { error: undefined });
+        done += 1;
+      } catch (e) {
+        failed += 1;
+        update(id, { error: String(e) });
+      }
+    });
+    if (failed) setMessage({ text: `Could not remove metadata from ${files(failed)}.`, error: true, folder: done ? cleaned(source) : undefined });
+    else setMessage({ text: `${stop.current ? "Stopped. " : ""}${files(done)} without metadata saved in “${nameOf(cleaned(source))}”.`, folder: cleaned(source) });
+  }
+  const cleanOne = useRef(askClean);
+  cleanOne.current = askClean;
+  const removeMetadata = useCallback((id: number) => void cleanOne.current([id]), []);
+
   const edit = useCallback((id: number, draft: Draft) => update(id, { draft, status: isBlank(draft) ? "ready" : "described", error: undefined }), [update]);
   /** Another license or place changes the description, so a saved file has to be saved again. */
   const set = useCallback((id: number, change: Pick<Item, "license" | "place">) => {
@@ -666,6 +714,7 @@ export function App() {
   const toLookAt = useMemo(() => new Set(parts.get("To check")), [parts]);
   const described = new Set(items.filter((i) => i.draft && !isBlank(i.draft)).map((i) => i.name));
   const texts = used.filter((i) => i.info && i.draft && !isBlank(i.draft));
+  const complete = texts.filter((i) => !problemOf(i, shared));
   const finished = used.filter((i) => i.status === "saved");
   const saved = finished.length > 0;
   const ids = (list: Item[]) => list.map((i) => i.id);
@@ -790,6 +839,13 @@ export function App() {
           )}
         </Section>
       )}
+
+      {used.length > 0 && (
+        <Section title="Metadata">
+          <p className="hint">Makes copies without any texts, camera, date and place. The originals stay as they are.</p>
+          <button disabled={!!work} onClick={() => askClean(ids(used))}>Remove from {files(used.length)}</button>
+        </Section>
+      )}
     </div>
   );
 
@@ -879,6 +935,7 @@ export function App() {
                         Show
                       </button>
                     )}
+                    {message.folder && <button className="link" onClick={() => api.openFolder(message.folder!).catch((e) => setMessage({ text: String(e), error: true }))}>Open folder</button>}
                     {message.upload && agencies.length > 0 && (
                       <span className="upload">
                         Upload to{" "}
@@ -912,6 +969,9 @@ export function App() {
                       {ready ? `Describe ${files(waiting.length)} with AI` : "Use AI"}
                     </button>
                   )}
+                  {complete.length > 0 && agenciesOf(agencies).some((agency) => agency.csv) && (
+                    <button title="Saves only the CSV files, next to the originals. No copies are made" onClick={saveCsv}>CSV only</button>
+                  )}
                   {unsaved.length > 0 && (
                     <button className={untouched.length ? "" : "primary"} onClick={() => askSave(ids(unsaved))}>Save {files(unsaved.length)}</button>
                   )}
@@ -930,7 +990,7 @@ export function App() {
                 <button role="tab" aria-selected={tab === "folder"} onClick={() => setTab("folder")}>Whole folder</button>
               </div>
               {tab === "file" && current ? (
-                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} canCheck={ready && maker !== "local"} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onLeaveOut={leaveOut} onUploaded={setUploaded} warning={warnings.get(current.id) ?? ""} />
+                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} canCheck={ready && maker !== "local"} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onRetouch={setRetouching} onCheck={setChecking} onClean={removeMetadata} onLeaveOut={leaveOut} onUploaded={setUploaded} warning={warnings.get(current.id) ?? ""} />
               ) : folderPanel}
             </aside>
           )}
@@ -1012,8 +1072,8 @@ export function App() {
           found={existing.found.length}
           rest={existing.ids.length - existing.found.length}
           onClose={() => setExisting(null)}
-          onReplace={() => save(existing.ids)}
-          onSkip={() => save(existing.ids.filter((id) => !existing.found.includes(id)))}
+          onReplace={() => (existing.clean ? clean : save)(existing.ids)}
+          onSkip={() => (existing.clean ? clean : save)(existing.ids.filter((id) => !existing.found.includes(id)))}
         />
       )}
     </div>
@@ -1022,6 +1082,8 @@ export function App() {
 
 /** Where the copies go unless the user picks another folder. */
 const besides = (path: string) => `${path.replace(/[\\/]+$/, "")} - tagged`;
+/** Where the copies without metadata go. */
+const cleaned = (path: string) => `${path.replace(/[\\/]+$/, "")} - clean`;
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 function NavButton(props: { icon: IconName; label: string; title?: string; current?: boolean; disabled?: boolean; onClick: () => void }) {

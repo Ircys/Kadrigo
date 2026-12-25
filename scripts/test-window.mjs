@@ -262,6 +262,13 @@ try {
   const csv = readdirSync(`${phone} - tagged`).filter((name) => name.endsWith(".csv"));
   assert.deepEqual(csv.sort(), ["pond5.csv", "shutterstock.csv"]);
   assert.match(readFileSync(`${phone} - tagged/pond5.csv`, "utf8"), /phone\.jpg,Green and orange,Two flat colors\.,"green, orange",,,no/);
+  await button("CSV only").click();
+  await text(/^CSV for 1 file saved next to the originals/);
+  assert.match(readFileSync(`${phone}/pond5.csv`, "utf8"), /phone\.heic,Green and orange/);
+  await (await pick("phone.heic")).getByRole("button", { name: "Remove metadata" }).click();
+  await text(/^1 file without metadata saved/);
+  assert.deepEqual(readdirSync(`${phone} - clean`), ["phone.heic"]);
+  await shot("without metadata");
   await open(`${phone} - tagged`);
   await text("1 file already had texts inside.");
   assert.match(await says("phone.jpg"), /1200 × 1800/);
