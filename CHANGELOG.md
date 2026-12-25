@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.0
+
+- **Folders load much faster.** A clip shows up after its first picture, and the rest is read in the background
+- **No more waiting for the last file.** You can write, describe and save while the other files are still loading
+- Known folders open at once also after an update of the app
+
 ## 0.20.0
 
 - A **What's new** window opens once after each update. It is also in Settings
