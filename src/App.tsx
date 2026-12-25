@@ -29,6 +29,7 @@ import { NAMES, timesMore, type Chosen } from "./makers";
 import { addKeywords, atOnce, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
 import { Tile } from "./Tile";
 import { TrimEditor } from "./TrimEditor";
+import { UpdateButton } from "./UpdateButton";
 import { Viewer } from "./Viewer";
 import { useModal } from "./modal";
 
@@ -838,6 +839,7 @@ export function App() {
       <aside className="side">
         <header>
           <h1><Logo /> <span>Kadrigo</span></h1>
+          <UpdateButton busy={!!work} onLeave={keepAll} onDownload={() => openPage("download")} />
         </header>
         <nav aria-label="Main">
           <NavButton icon="home" label="Home" current={!source && !inHistory} disabled={!!work} onClick={goHome} />
@@ -998,7 +1000,6 @@ export function App() {
           onSilent={(silent) => changeSaving({ silent }, (i) => i.info?.sound)}
           onKey={() => setKeyOpen(true)}
           onNews={() => setNews(latest())}
-          onDownload={() => openPage("download")}
           onAgencies={() => setAgenciesOpen(true)}
           onClose={() => setSettingsOpen(false)}
         />

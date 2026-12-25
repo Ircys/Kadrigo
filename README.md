@@ -194,7 +194,7 @@ is a **Donate** button in the app too.
 
 **Feedback** in the app helps with bug reports. It lists the version, the types of your files and the last errors, without
 names of files, and you decide whether to send it. The app collects nothing and sends us
-nothing. **Check for updates** in Settings asks GitHub for the latest version, only when you click it.
+nothing. **Update** asks GitHub for the latest version, only when you click it.
 
 ## Building
 

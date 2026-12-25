@@ -15,7 +15,7 @@ use kadrigo_core::history::{Entry, Folder, History, Original};
 use kadrigo_core::kept::{self, Kept};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::{Clip, Mark};
-use kadrigo_core::newer;
+use kadrigo_core::newer::{self, Newer};
 use kadrigo_core::preview::{self, Info, Preview};
 use kadrigo_core::retouch::{Area, Effect, Session, Shown};
 use kadrigo_core::scan::{self, Kind, MediaFile};
@@ -738,8 +738,27 @@ fn categories() -> Categories {
 }
 
 #[tauri::command]
-async fn check_update() -> Result<Option<String>, String> {
+async fn check_update() -> Result<Option<Newer>, String> {
     newer::newer(env!("CARGO_PKG_VERSION")).await
+}
+
+#[tauri::command]
+async fn download_update(app: tauri::AppHandle, progress: Channel<f64>) -> Result<(), String> {
+    // The window may already be gone.
+    newer::download(&update_folder(&app)?, |part| drop(progress.send(part))).await.map(|_| ())
+}
+
+/// Starts the downloaded installer, which waits until the app closes and opens it again.
+#[tauri::command]
+fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let installer = update_folder(&app)?.join(newer::INSTALLER);
+    std::process::Command::new(installer).arg("/UPDATE").spawn().map_err(|e| format!("Could not start the installer: {e}"))?;
+    app.exit(0);
+    Ok(())
+}
+
+fn update_folder(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("update"))
 }
 
 #[tauri::command]
@@ -856,6 +875,8 @@ fn main() {
             let previews = app.path().app_local_data_dir()?.join("kept");
             let old = Kept::new(previews.clone());
             std::thread::spawn(move || old.tidy(MOST_PREVIEWS));
+            // The installer of the last update. It cannot be removed while it still runs, so that waits for the next start.
+            let _ = update_folder(app.handle()).map(fs::remove_dir_all);
             app.manage(App {
                 tools: Tools::locate(exe.parent().unwrap_or(Path::new("."))),
                 // Roaming, so that uninstalling the app does not take the history with it.
@@ -874,7 +895,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, delete_past, folders, keep_folder,
-            copy_text, categories, check_update, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
+            copy_text, categories, check_update, download_update, install_update, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())
         .expect("could not open the application window");

@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { api, type Saving } from "./api";
+import type { Saving } from "./api";
 import { NAMES, type Chosen } from "./makers";
 import { limit, spent } from "./spending";
 import { dollars } from "./text";
@@ -18,7 +17,6 @@ type Props = {
   onKey: () => void;
   onAgencies: () => void;
   onNews: () => void;
-  onDownload: () => void;
   onClose: () => void;
 };
 
@@ -31,16 +29,6 @@ export function SettingsDialog(props: Props) {
     open();
   };
   const most = limit();
-  const [update, setUpdate] = useState<{ text: string; newer?: boolean; checking?: boolean }>({ text: "Connects to GitHub only when you click" });
-  async function check() {
-    setUpdate({ text: "Checking…", checking: true });
-    try {
-      const newer = await api.checkUpdate();
-      setUpdate(newer ? { text: `Version ${newer} is out`, newer: true } : { text: "You have the latest version" });
-    } catch (e) {
-      setUpdate({ text: String(e) });
-    }
-  }
 
   return (
     <dialog ref={dialog} className="settings" onClose={props.onClose}>
@@ -87,14 +75,13 @@ export function SettingsDialog(props: Props) {
         <div className="setting">
           <span>
             Kadrigo {props.version} beta
-            <span className="hint" aria-live="polite">{update.text}</span>
+            <span className="hint">Update it with the button next to the name, in the top left corner</span>
           </span>
-          {update.newer ? <button className="primary" onClick={props.onDownload}>Download</button> : <button disabled={update.checking} onClick={check}>Check for updates</button>}
+          <button onClick={instead(props.onNews)}>What's new</button>
         </div>
       </div>
       <p className="hint">Texts are kept on this computer while you work, also before you save the copies.</p>
       <div className="actions">
-        <button className="quiet" onClick={instead(props.onNews)}>What's new</button>
         <button data-first className="primary" onClick={props.onClose}>Done</button>
       </div>
     </dialog>

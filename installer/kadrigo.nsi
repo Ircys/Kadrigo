@@ -1,10 +1,14 @@
 ; Kadrigo installer, built by scripts/build-windows.sh.
 Unicode true
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 
 !define NAME "Kadrigo"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
 !define WEBVIEW_KEY "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+; "1" when the app updates itself: started with /UPDATE, no questions, and the app opens again at the end.
+Var Updating
 
 Name "${NAME}"
 OutFile "${OUT}"
@@ -19,9 +23,11 @@ SetCompressor /SOLID lzma
 !define MUI_FINISHPAGE_SHOWREADME ""
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Create a desktop shortcut"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION DesktopShortcut
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -42,11 +48,19 @@ SetCompressor /SOLID lzma
 ; Windows does not replace the file of a program that is open. Expects its folder in $0.
 !macro WaitUntilClosed UN
 Function ${UN}WaitUntilClosed
+  StrCpy $2 0
   check:
   IfFileExists "$0\kadrigo.exe" 0 done
   ClearErrors
   FileOpen $1 "$0\kadrigo.exe" a
   IfErrors 0 closed
+    ; The app that started the update is just closing.
+    StrCmp $Updating 1 0 ask
+    IntCmp $2 60 ask
+    IntOp $2 $2 + 1
+    Sleep 500
+    Goto check
+    ask:
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Kadrigo is open. Close it, then click Retry." /SD IDCANCEL IDRETRY check
     SetErrorLevel 2
     Abort "Kadrigo is open, so nothing was changed."
@@ -58,12 +72,27 @@ FunctionEnd
 !insertmacro WaitUntilClosed ""
 !insertmacro WaitUntilClosed "un."
 
+Function SkipInUpdate
+  StrCmp $Updating 1 0 +2
+    Abort
+FunctionEnd
+
+Function .onInstSuccess
+  StrCmp $Updating 1 0 +2
+    Exec '"$INSTDIR\kadrigo.exe"'
+FunctionEnd
+
 Function DesktopShortcut
   CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\kadrigo.exe"
 FunctionEnd
 
 ; An update suggests the place where the app already is.
 Function .onInit
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  IfErrors +2
+    StrCpy $Updating 1
   StrCmp $INSTDIR "$LOCALAPPDATA\Programs\${NAME}" 0 done
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
   IfFileExists "$0\kadrigo.exe" 0 done
@@ -122,6 +151,8 @@ Function CheckFolder
 FunctionEnd
 
 Section "Install"
+  StrCmp $Updating 1 0 +2
+    SetAutoClose true
   ; The folder page undoes the change made in CheckFolder.
   Call OwnFolder
 
