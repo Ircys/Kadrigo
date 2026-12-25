@@ -239,3 +239,39 @@ jobs:
           if (-not (Test-Path "$mine\ffmpeg\not ours.txt")) { throw "Uninstalling deleted a file it does not own" }
           if (cmdkey /list | Select-String -SimpleMatch api-key.Kadrigo) { throw "An API key is still there" }
           if (-not (Test-Path "$env:APPDATA\io.github.ircys.kadrigo\history.db")) { throw "The history was deleted without asking" }
+
+  # Puts the tested installer behind the download link in the README.
+  publish:
+    needs: [test, key, installer, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: installer-file
+      - run: |
+          version=$(node -p 'require("./package.json").version')
+          mv installer-file/*.exe Kadrigo-setup.exe
+          # The app reads this file to update itself.
+          echo "{\"version\": \"$version\", \"sha256\": \"$(sha256sum Kadrigo-setup.exe | cut -d' ' -f1)\"}" > update.json
+          {
+            echo "Download **Kadrigo-setup.exe** below. It is for Windows 10 and 11."
+            echo
+            # What is new in this version, without its heading.
+            awk '/^## /{n++; next} n==1' CHANGELOG.md
+            echo "SHA-256: \`$(sha256sum Kadrigo-setup.exe | cut -d' ' -f1)\`"
+          } > notes.md
+          if gh release view current > /dev/null 2>&1; then
+            gh release upload current Kadrigo-setup.exe update.json --clobber
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/current" -f sha="$GITHUB_SHA" -F force=true --silent
+            gh release edit current --title "Kadrigo $version alpha" --notes-file notes.md --prerelease
+          else
+            gh release create current Kadrigo-setup.exe update.json --target "$GITHUB_SHA" --title "Kadrigo $version alpha" --notes-file notes.md --prerelease
+          fi
