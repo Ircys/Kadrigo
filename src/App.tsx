@@ -562,7 +562,11 @@ export function App() {
     if (failed) setMessage({ text: `Could not save ${files(failed)}.`, error: true });
     else if (stopped) setMessage({ text: "Stopped." });
     else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a long, repeated or accented name: agencies may not match ${long === 1 ? "it" : "them"} with the CSV.` });
-    else setMessage({ text: `${files(ids.length)} saved${agenciesOf(agencies).some((agency) => agency.csv) ? ", with CSV files" : ""}.`, upload: true });
+    else {
+      const empty = agencies.includes("shutterstock") && ids.some((id) => byId.get(id)!.kind === "video");
+      const csv = agenciesOf(agencies).some((agency) => agency.csv) ? ", with CSV files" : "";
+      setMessage({ text: `${files(ids.length)} saved${csv}.${empty ? " Clips at Shutterstock need the CSV." : ""}`, upload: true });
+    }
   }
 
   const edit = useCallback((id: number, draft: Draft) => update(id, { draft, status: isBlank(draft) ? "ready" : "described", error: undefined }), [update]);
