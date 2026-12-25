@@ -47,7 +47,7 @@ function Rules({ agency }: { agency: Agency }) {
       </ul>
       <p>
         <button className="link" onClick={() => api.openPage({ rules: agency.id })}>Rules on its page</button>{" "}
-        <button className="link" onClick={() => api.openPage({ upload: agency.id })}>Upload page</button>
+        <button className="link" onClick={() => api.openPage({ upload: agency.id })}>Agency website</button>
       </p>
     </details>
   );
