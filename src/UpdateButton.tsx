@@ -51,7 +51,7 @@ export function UpdateButton({ busy, onLeave, onDownload }: { busy: boolean; onL
       >
         <Icon name={state.icon} /> <span>{state.label}</span>
       </button>
-      {state.hint && <p className="hint" aria-live="polite">{state.hint}</p>}
+      {state.hint && <p key={state.hint} className="hint" role="status">{state.hint}</p>}
     </>
   );
 }

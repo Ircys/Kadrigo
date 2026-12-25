@@ -193,6 +193,8 @@ jobs:
         run: |
           app="$LOCALAPPDATA/Programs/Kadrigo"
           mkdir -p screenshots
+          # Left open when the step before has failed.
+          taskkill //IM kadrigo.exe //F || true
           # The installer has to put this file back.
           echo old > "$app/LICENSE"
           KADRIGO_UPDATES=http://127.0.0.1:8123 "$app/kadrigo.exe" &
