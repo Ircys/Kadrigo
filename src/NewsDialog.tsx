@@ -1,5 +1,6 @@
 import { useModal } from "./modal";
 import type { News } from "./news";
+import { THANKS } from "./thanks";
 
 /** Opens once after an update, and from the settings. */
 export function NewsDialog({ news, onClose }: { news: News[]; onClose: () => void }) {
@@ -15,6 +16,7 @@ export function NewsDialog({ news, onClose }: { news: News[]; onClose: () => voi
           </section>
         ))}
       </div>
+      <p className="thanks">{THANKS}</p>
       <div className="actions">
         <button data-first className="primary" onClick={onClose}>Got it</button>
       </div>

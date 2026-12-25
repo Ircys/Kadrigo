@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { useModal } from "./modal";
+import { THANKS } from "./thanks";
 
 const PAGES = [
+  {
+    title: "Welcome to Kadrigo",
+    text: [THANKS, "The next pages show how to go from a folder of photos and clips to files ready for the agencies."],
+  },
   {
     title: "Choose your agencies",
     text: ["Click Agencies and tick the ones you sell on. The app then checks your files against their rules and prepares their CSV files. The same window shows what each agency wants."],

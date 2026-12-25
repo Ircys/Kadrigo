@@ -11,3 +11,6 @@ export function countSaved(more: number): number {
   const passed = [...FIRST, Math.floor(now / 1000) * 1000].filter((mark) => before < mark && mark <= now);
   return Math.max(0, ...passed);
 }
+
+/** For new users and after each update. */
+export const THANKS = "Thank you for downloading Kadrigo and for taking part in the alpha tests. If something does not work or is missing, write about it in Feedback.";
