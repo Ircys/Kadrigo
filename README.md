@@ -40,6 +40,13 @@ Copies come out in formats that agencies take. Photos become JPG in sRGB. Only a
 because Adobe Stock and Vecteezy take those. Clips other than MOV become MP4, H.265 becomes H.264, HDR ones get ordinary brightness, and a clip at 29.9 or 24.95 frames per
 second gets a round number. You can turn this off for files that agencies would take as they are.
 
+If you send your originals and only need the texts, **CSV only** puts the CSV files next to them and makes no copies.
+
+**Remove metadata** works the other way round: it makes a copy without any texts, camera, date and place, for one file or
+for the whole folder. These copies go to a folder with "- clean" in its name. The picture is not compressed again, and
+the color profile and rotation stay, since the photo would look different without them. The extra HDR layer in JPGs from some
+phones goes away with the rest.
+
 Clips can be saved without sound. Shutterstock refuses commercial clips with unnecessary sound, and voices need a model
 release.
 

@@ -607,10 +607,12 @@ async fn check_brands(app: tauri::AppHandle, id: u64, chosen: Chosen, quality: Q
 
 /// Checks the output folder and returns the files that are already in it.
 #[tauri::command]
-async fn prepare_save(app: tauri::AppHandle, ids: Vec<u64>, output: PathBuf, saving: Saving) -> Result<Vec<u64>, String> {
+async fn prepare_save(app: tauri::AppHandle, ids: Vec<u64>, output: PathBuf, saving: Option<Saving>) -> Result<Vec<u64>, String> {
     blocking(move || {
         let state = app.state::<App>();
-        let files = ids.iter().map(|&id| Ok((id, state.file_to_save(id, saving)?))).collect::<Result<Vec<_>, String>>()?;
+        // Copies without metadata keep the names and formats of the originals.
+        let file = |id| saving.map_or_else(|| state.file(id), |saving| state.file_to_save(id, saving));
+        let files = ids.iter().map(|&id| Ok((id, file(id)?))).collect::<Result<Vec<_>, String>>()?;
         let source = state.batch.lock().unwrap().source.clone();
         // H.264 needs more space than H.265, and a JPEG more than a HEIC.
         let size = |file: &MediaFile| if file.fix.is_some() { file.size * 4 } else { file.size };
@@ -620,18 +622,21 @@ async fn prepare_save(app: tauri::AppHandle, ids: Vec<u64>, output: PathBuf, sav
     .await
 }
 
+/// The texts the way they go to a file, with the place and date in front of the description.
+fn tidy(entry: &Entry) -> Result<Metadata, String> {
+    if entry.meta.description.trim().is_empty() {
+        return Err("Not saved: the description is missing.".into());
+    }
+    let meta = Metadata { description: entry.full_description(), ..entry.meta.clone() }.cleaned();
+    meta.problem().map_or(Ok(meta), |problem| Err(format!("Not saved: {problem}.")))
+}
+
 /// Writes the finished copy. The entry comes back tidied up, the way it is in the file.
 #[tauri::command]
 async fn save_file(app: tauri::AppHandle, id: u64, output: PathBuf, saving: Saving, entry: Entry) -> Result<Entry, String> {
     blocking(move || {
         let state = app.state::<App>();
-        if entry.meta.description.trim().is_empty() {
-            return Err("Not saved: the description is missing.".into());
-        }
-        let meta = Metadata { description: entry.full_description(), ..entry.meta.clone() }.cleaned();
-        if let Some(problem) = meta.problem() {
-            return Err(format!("Not saved: {problem}."));
-        }
+        let meta = tidy(&entry)?;
         let file = state.file_to_save(id, saving)?;
         let copy = write::write(&state.tools, &file, &output, &meta)?;
         let description = meta.description.strip_prefix(&entry.dateline).unwrap_or(&meta.description).to_string();
@@ -662,6 +667,31 @@ async fn set_uploaded(app: tauri::AppHandle, id: u64, agencies: Vec<Agency>) -> 
 #[tauri::command]
 async fn write_csv(app: tauri::AppHandle, output: PathBuf, agencies: Vec<Agency>) -> Result<(), String> {
     blocking(move || agency::write_csv(&output, &app.state::<App>().history.saved_in(&output)?, &agencies)).await
+}
+
+/// Writes only the CSV files, next to the originals and with their names.
+#[tauri::command]
+async fn write_csv_only(app: tauri::AppHandle, texts: Vec<(u64, Entry)>, agencies: Vec<Agency>) -> Result<(), String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let source = state.batch.lock().unwrap().source.clone();
+        let entries = texts.into_iter().map(|(id, entry)| {
+            let name = state.file(id)?.rel.to_string_lossy().into_owned();
+            Ok(Entry { name, saved: None, meta: tidy(&entry)?, dateline: String::new(), ..entry })
+        });
+        agency::write_csv(&source, &entries.collect::<Result<Vec<_>, String>>()?, &agencies)
+    })
+    .await
+}
+
+/// Saves a copy with nothing but the picture and the sound.
+#[tauri::command]
+async fn clean_file(app: tauri::AppHandle, id: u64, output: PathBuf) -> Result<(), String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        write::clean(&state.tools, &state.file(id)?, &output).map(|_| ())
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -845,7 +875,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             scan_folder, other_files, make_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
-            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, set_uploaded, write_csv, history, delete_past, folders, keep_folder,
+            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, set_uploaded, write_csv, write_csv_only, clean_file, history, delete_past, folders, keep_folder,
             copy_text, categories, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())

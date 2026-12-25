@@ -90,10 +90,14 @@ export const api = {
   describe: (id: number, chosen: Chosen, quality: Quality, note: string, about: string, editorial: { dateline: string } | null, many: boolean) =>
     invoke<{ meta: Meta; brands: string[]; person: boolean; cost: number } & Picked>("describe", { id, chosen, quality, note, about, editorial, many }),
   checkBrands: (id: number, chosen: Chosen, quality: Quality) => invoke<{ brands: string[]; check: Check; cost: number }>("check_brands", { id, chosen, quality }),
-  prepareSave: (ids: number[], output: string, saving: Saving) => invoke<number[]>("prepare_save", { ids, output, saving }),
+  prepareSave: (ids: number[], output: string, saving?: Saving) => invoke<number[]>("prepare_save", { ids, output, saving }),
   save: (id: number, output: string, saving: Saving, entry: Entry) => invoke<Entry>("save_file", { id, output, saving, entry }),
   remember: (id: number, entry: Entry) => invoke<void>("remember", { id, entry }),
   writeCsv: (output: string, agencies: AgencyId[]) => invoke<void>("write_csv", { output, agencies }),
+  /** The CSV files alone, next to the originals. */
+  writeCsvOnly: (texts: [number, Entry][], agencies: AgencyId[]) => invoke<void>("write_csv_only", { texts, agencies }),
+  /** A copy without any metadata. */
+  clean: (id: number, output: string) => invoke<void>("clean_file", { id, output }),
   setUploaded: (id: number, agencies: AgencyId[]) => invoke<void>("set_uploaded", { id, agencies }),
   history: (search: string, limit: number, offset: number) =>
     invoke<(PastEntry & { thumb: string })[]>("history", { search, limit, offset }),

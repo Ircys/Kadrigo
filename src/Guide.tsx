@@ -41,6 +41,8 @@ const PAGES = [
       "Tagged copies go to a new folder next to the old one, with “- tagged” in its name. The originals are not touched.",
       "Photos and clips in formats that agencies refuse are converted on the way, for example HEIC to JPG or MKV to MP4. A PNG with an empty background stays a PNG. The panel on the right shows what the copy will be.",
       "The same folder gets a CSV file for each chosen agency that takes one. Agencies read the texts from the files. Upload the CSV too, after the files, for the categories and for clips at Shutterstock, which come up empty without it.",
+      "Need only the texts? CSV only puts the CSV files next to the originals and makes no copies.",
+      "Remove metadata makes a clean copy of a file, without texts, camera, date and place. Whole folder has the same button for all files. These copies go to a folder with “- clean” in its name.",
       "History keeps every text you made, with a Copy button.",
     ],
   },

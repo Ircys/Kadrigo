@@ -38,6 +38,7 @@ type Props = {
   onTrim: (id: number, part?: [number, number]) => void;
   onRetouch: (id: number) => void;
   onCheck: (id: number) => void;
+  onClean: (id: number) => void;
   onLeaveOut: (id: number, out: boolean) => void;
   onUploaded: (ids: number[], agency: AgencyId, on: boolean) => void;
   /** About other files on the list that agencies could take for the same one. */
@@ -46,7 +47,7 @@ type Props = {
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, canCheck, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onLeaveOut, onUploaded, warning, onCopy }: Props) {
+export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, canCheck, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onRetouch, onCheck, onClean, onLeaveOut, onUploaded, warning, onCopy }: Props) {
   const { draft, status } = item;
   const locked = status === "describing" || status === "saving";
   const problem = draft && !isBlank(draft) && (status === "ready" || status === "described") ? problemOf(item, shared) : "";
@@ -117,6 +118,7 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
             {canCheck && !editorial && <button onClick={() => onCheck(item.id)}><Icon name="search" /> Check for brands</button>}
             {item.kind === "video" && <button onClick={() => onTrim(item.id)}><Icon name="trim" /> Trim</button>}
             <button onClick={() => onRetouch(item.id)}><Icon name="retouch" /> Retouch</button>
+            <button title="Saves a copy without any texts, camera, date and place. The original stays as it is" onClick={() => onClean(item.id)}><Icon name="clean" /> Remove metadata</button>
             <button aria-label={`Leave out ${item.name}`} title="The file stays in its folder" onClick={() => onLeaveOut(item.id, true)}><Icon name="leave" /> Leave out</button>
           </fieldset>
         )}
