@@ -1,5 +1,14 @@
 Polska wersja okna „Co nowego”. Wersje, których tu nie ma, program pokazuje po angielsku.
 
+## 0.24.0
+
+- **Nowe pliki** dodane do otwartego folderu same pojawiają się na liście
+- **Wyszukiwanie** w otwartym folderze: po nazwie, tytule, opisie i słowach kluczowych. Otwiera je też Ctrl+F
+- Opisy po polsku: ze słów kluczowych znikają zgadnięte miejsca, pory roku i pochodzenie ludzi, tak jak w angielskich, a AI dostaje przypomnienie o języku przy każdym pliku
+- **Porównywanie**: kliknij zdjęcie, aby powiększyć to miejsce, albo użyj przycisków − i +
+- **Ustawienia** zostają otwarte po zmianie języka, a po zamknięciu Agencji, AI lub „Co nowego” program do nich wraca
+- **Wesprzyj** otwiera też buycoffee.to, a w angielskiej wersji Ko-fi, i pokazuje kod QR do wpłaty telefonem
+
 ## 0.23.0
 
 - **Zaznaczanie wielu plików.** Zaznacz je na liście, także z klawiszem Shift, i zmień wspólnie tylko te: licencję, miejsce, wskazówkę, słowa kluczowe i kategorie. Zapis, opisywanie, pomijanie i pozostałe narzędzia na dole też działają wtedy tylko na nich
