@@ -4,6 +4,7 @@
 
 - **Compare**: click a picture to zoom in on that spot, or use the new buttons
 - **Settings** stay open after a change of language, and closing Agencies, AI or What's new leads back to them
+- **Donate** opens buycoffee.to when the app is in Polish
 
 ## 0.23.0
 

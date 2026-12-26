@@ -824,6 +824,13 @@ async fn local_models() -> Result<Vec<String>, AiError> {
     ask::local_models().await
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Language {
+    En,
+    Pl,
+}
+
 /// Pages that the app opens in the browser.
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -834,7 +841,8 @@ enum Page {
     Upload(Agency),
     /// Where the agency describes its rules.
     Rules(Agency),
-    Donate,
+    /// Where people can support the app, by the language of the window.
+    Donate(Language),
     /// How to get the latest version.
     Download,
     /// Where testers say how it went.
@@ -844,7 +852,8 @@ enum Page {
 #[tauri::command]
 fn open_page(app: tauri::AppHandle, page: Page) -> Result<(), String> {
     let address = match page {
-        Page::Donate => "https://github.com/sponsors/Ircys",
+        Page::Donate(Language::En) => "https://github.com/sponsors/Ircys",
+        Page::Donate(Language::Pl) => "https://buycoffee.to/ircys",
         Page::Download => "https://github.com/Ircys/Kadrigo#download",
         Page::Feedback => "https://github.com/Ircys/Kadrigo/issues/new/choose",
         Page::Keys(maker) => match maker {
