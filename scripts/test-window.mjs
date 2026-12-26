@@ -363,9 +363,10 @@ try {
   await page.locator("dialog").getByRole("radio", { name: "Local" }).check();
   await page.getByLabel("Model").waitFor();
   await page.locator("dialog option", { hasText: "seeing:4b" }).waitFor({ state: "attached" });
-  assert.equal(await page.locator("dialog option").count(), 1, "a model that cannot see is on the list");
+  assert.equal(await page.getByLabel("Model").locator("option").count(), 1, "a model that cannot see is on the list");
   await shot("local model");
   await button("Use this model").click();
+  await button("Done").click();
   await (await pick("photo.jpg")).getByRole("button", { name: "Describe again" }).click();
   await page.waitForFunction(() => document.querySelector(".card input")?.value === "Red box on a gray wall");
   assert.equal(asked[0].model, "seeing:4b");
