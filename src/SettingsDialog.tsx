@@ -22,14 +22,10 @@ type Props = {
   onClose: () => void;
 };
 
-/** Settings of the whole app. Those of one folder are in the panel next to its files. */
+/** Settings of the whole app. What opens from here lies on top, so closing it leads back here. Those of one folder are in the panel next to its files. */
 export function SettingsDialog(props: Props) {
   const dialog = useModal();
   const { chosen, ready, agencies, busy, saving } = props;
-  const instead = (open: () => void) => () => {
-    props.onClose();
-    open();
-  };
   const most = limit();
 
   return (
@@ -56,14 +52,14 @@ export function SettingsDialog(props: Props) {
                   : [NAMES[chosen.maker].name, t("{price} spent this month", { price: dollars(spent()) }), most === null ? t("no limit") : t("limit {price}", { price: dollars(most) })].join(", ")}
             </span>
           </span>
-          <button onClick={instead(props.onKey)}>{ready ? t("Change") : t("Set up")}</button>
+          <button onClick={props.onKey}>{ready ? t("Change") : t("Set up")}</button>
         </div>
         <div className="setting">
           <span>
             {t("Agencies")}
             <span className="hint">{agencies || t("None selected")}</span>
           </span>
-          <button disabled={busy} onClick={instead(props.onAgencies)}>{t("Change")}</button>
+          <button disabled={busy} onClick={props.onAgencies}>{t("Change")}</button>
         </div>
       </div>
       <h3>{t("Copies")}</h3>
@@ -79,7 +75,7 @@ export function SettingsDialog(props: Props) {
             Kadrigo {props.version} alpha
             <span className="hint">{t("To update, click the button in the top left corner")}</span>
           </span>
-          <button onClick={instead(props.onNews)}>{t("What's new")}</button>
+          <button onClick={props.onNews}>{t("What's new")}</button>
         </div>
       </div>
       <p className="hint">{t("Kadrigo keeps your descriptions on this computer, even before you save the copies.")}</p>

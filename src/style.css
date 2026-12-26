@@ -344,6 +344,8 @@ button.dim { color: var(--dim); font-size: 13px; }
 .drop { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; font-size: 22px; background: rgb(0 0 0 / .85); border: 3px solid var(--accent); }
 
 dialog { height: fit-content; background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 14px; padding: 24px; width: min(520px, 92vw); box-shadow: 0 24px 64px rgb(0 0 0 / .5); }
+/* Settings wait out of sight until what was opened from them is closed. */
+.shell:has(> dialog:not(.settings)) > dialog.settings { opacity: 0; }
 dialog[open] { align-content: start; display: grid; gap: 14px; }
 dialog::backdrop { background: rgb(0 0 0 / .6); }
 dialog[open]:not(.editor) { animation: rise 180ms cubic-bezier(.2, 0, 0, 1); }

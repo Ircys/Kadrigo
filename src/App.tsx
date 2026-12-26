@@ -47,7 +47,13 @@ const AT_ONCE = Math.min(4, Math.max(2, Math.floor(navigator.hardwareConcurrency
 
 const stored = (name: string) => localStorage.getItem(name) ?? "";
 
+/** What the language was changed from. The window starts again then, and should look the same. */
+type Before = { source?: string; position?: Position; inHistory?: boolean; dialog?: "settings" | "guide" };
+/** The open file and the first tile on the screen. */
+type Position = { name?: string; top?: { name: string; at: number } };
+
 export function App() {
+  const [before] = useState<Before>(() => JSON.parse(sessionStorage.getItem("before") ?? "{}"));
   const [chosen, setChosen] = useState<Chosen>(() => read("ai", { maker: "claude", model: "" }));
   // Whether the chosen AI can be asked: it has a key, or a local model.
   const [ready, setReady] = useState(false);
@@ -80,7 +86,7 @@ export function App() {
   const [existing, setExisting] = useState<{ ids: number[]; found: number[]; clean?: boolean } | null>(null);
   const [news, setNews] = useState(unread);
   useEffect(markRead, []);
-  const [guideOpen, setGuideOpen] = useState(!stored("guide"));
+  const [guideOpen, setGuideOpen] = useState(!stored("guide") || before.dialog === "guide");
   const [inHistory, setInHistory] = useState(false);
   /** Without a file, the tools of the whole folder. */
   const [menu, setMenu] = useState<{ at: Spot; id?: number } | null>(null);
@@ -114,8 +120,8 @@ export function App() {
   const foldersNow = useRef(folders);
   /** The folder on the screen, once its files are known. Before that there is nothing to keep. */
   const [opened, setOpened] = useState("");
-  const positions = useRef(new Map<string, { name?: string; top?: { name: string; at: number } }>());
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const positions = useRef(new Map<string, Position>());
+  const [settingsOpen, setSettingsOpen] = useState(before.dialog === "settings");
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   /** Everything that went wrong since the app was opened, for a bug report. */
   const errors = useRef<string[]>([]);
@@ -124,14 +130,15 @@ export function App() {
   }, [message]);
 
   useEffect(() => {
+    sessionStorage.removeItem("before");
     chooseAi(chosen);
     api.categories().then(setCategories);
     readFolders().then(changeFolders, (e) => setMessage({ text: String(e), error: true })).then(() => {
-      // The folder that was open before the language changed.
-      const again = sessionStorage.getItem("open");
-      sessionStorage.removeItem("open");
-      if (again) return openSource(again);
-    });
+      // What was on the screen before the language changed.
+      if (!before.source) return;
+      if (before.position) positions.current.set(before.source, before.position);
+      return openSource(before.source);
+    }).then(() => before.inHistory && setInHistory(true));
   }, []);
   function changeFolders(list: Folder[]) {
     foldersNow.current = list;
@@ -471,7 +478,9 @@ export function App() {
 
   async function speak(next: Language) {
     await keepAll();
-    if (source) sessionStorage.setItem("open", source);
+    leave();
+    const now: Before = { source, position: positions.current.get(source), inHistory, dialog: settingsOpen ? "settings" : "guide" };
+    sessionStorage.setItem("before", JSON.stringify(now));
     changeLanguage(next);
   }
 
