@@ -4,8 +4,10 @@ import { useEffect, useRef } from "react";
 export function useModal() {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
     dialog.current?.showModal();
     dialog.current?.querySelector<HTMLElement>("[data-first]")?.focus();
+    return () => before?.focus({ preventScroll: true });
   }, []);
   return dialog;
 }

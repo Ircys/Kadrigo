@@ -338,13 +338,14 @@ try {
   await shot("settings");
   // The folder opens again in the other language.
   await page.locator("dialog").getByLabel("Language").selectOption("pl");
+  await page.getByRole("heading", { name: "Ustawienia" }).waitFor();
+  await button("Gotowe").click();
   await pick("photo.jpg");
   await text("Do zapisania");
   await shot("in Polish");
   await button("Ustawienia").click();
   await page.locator("dialog").getByLabel("Język").selectOption("en");
-  await pick("photo.jpg");
-  await button("Settings").click();
+  await page.getByRole("heading", { name: "Settings" }).waitFor();
   await page.locator("dialog").getByRole("button", { name: /^(Change|Set up)$/ }).first().click();
   await page.locator("dialog").getByRole("radio", { name: "Gemini" }).check();
   await page.getByLabel("Gemini API key").fill("not-a-real-key");
