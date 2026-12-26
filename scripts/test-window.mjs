@@ -3,7 +3,7 @@
 // node scripts/test-window.mjs <folder with test files> <folder for screenshots>
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { chromium } from "playwright-core";
 
 const [folder, pictures] = process.argv.slice(2);
@@ -332,6 +332,14 @@ try {
   assert.equal(await (await pick("photo.jpg")).getByLabel("Title").inputValue(), "Kept without saving");
   assert.deepEqual(keptPreviews(), before, "previews were made again");
   await shot("folders");
+
+  copyFileSync(`${folder}\\photo.jpg`, `${folder}\\added later.jpg`);
+  await text("1 new file in the folder.");
+  await page.getByLabel("Search files").fill("kept box");
+  assert.deepEqual(await page.locator(".tile .name").allInnerTexts(), ["photo.jpg"]);
+  await shot("search");
+  await page.getByLabel("Search files").fill("");
+  assert.match(await says("added later.jpg"), /2560 × 1440/);
   await button("Check for updates").click();
   await text(/^(You have the latest version|Version [\d.]+ is available)$/);
   await button("Settings").click();

@@ -211,6 +211,8 @@ export const pl = {
   "Could not remove metadata from {n} {n:file|files}.": "Nie udało się usunąć metadanych z {n} {n:pliku|plików|plików}.",
   "{n} {n:copy|copies} without metadata saved in “{folder}”.": "Zapisano {n} {n:kopię|kopie|kopii} bez metadanych w folderze „{folder}”.",
   "{n} new {n:file|files} in the folder.": "{n} {n:nowy plik|nowe pliki|nowych plików} w folderze.",
+  "Search files": "Szukaj w plikach",
+  "Finds names, titles, descriptions and keywords": "Szuka w nazwach, tytułach, opisach i słowach kluczowych",
   "Copied. Make sure it still fits this file.": "Skopiowano. Sprawdź, czy opis pasuje do tego pliku.",
 
   // Questions
