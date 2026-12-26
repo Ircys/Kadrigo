@@ -151,7 +151,7 @@ pub async fn describe(
         .without_plurals()
         .shortened(room);
     // The photographer may have named the season or the place in any language.
-    if [notes.all, notes.file].concat().trim().is_empty() {
+    if says_nothing(notes.all) && says_nothing(notes.file) {
         meta = meta.without_guesses(editorial.is_some_and(|editorial| !editorial.dateline.is_empty()));
     }
     let adobe = agency::adobe_number(&answer.adobe_category);
@@ -169,6 +169,16 @@ pub async fn describe(
     }
     let brands = answer.brands.iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).take(5).collect();
     Ok(Described { meta, adobe, shutterstock, brands, person: answer.person, cost })
+}
+
+/// An empty note, or one that only asks for Polish: `Opisy i słowa kluczowe po polsku, proszę`.
+fn says_nothing(note: &str) -> bool {
+    const REQUEST: [&str; 36] = [
+        "po", "w", "i", "oraz", "a", "język", "języku", "polski", "polskim", "polsku", "polskie", "opis", "opisy", "opisz", "tytuł", "tytuły",
+        "słowa", "kluczowe", "tagi", "wszystko", "napisz", "pisz", "proszę", "in", "polish", "language", "and", "the", "write", "all",
+        "please", "title", "titles", "description", "descriptions", "keywords",
+    ];
+    note.to_lowercase().split(|c: char| !c.is_alphanumeric()).all(|word| word.is_empty() || REQUEST.contains(&word))
 }
 
 /// Small models forget the first letter. Names such as iPhone stay as they are.
@@ -219,6 +229,10 @@ fn question(file: &MediaFile, preview: &Preview, notes: Notes, editorial: Option
         if !note.trim().is_empty() {
             text.push_str(&format!("\n\nThe photographer's note about {about}, in any language:\n{}", note.trim()));
         }
+    }
+    // Without it one clip in a batch sometimes comes back in English although the others follow the note.
+    if !(notes.all.trim().is_empty() && notes.file.trim().is_empty()) {
+        text.push_str("\n\nIf a note asks for texts in a particular language, write the title, the description and every keyword in that language. Otherwise write them in English.");
     }
     parts.push(Part::Text(text));
 
@@ -302,7 +316,7 @@ mod tests {
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.iter().filter(|b| b["type"] == "image").count(), 2);
         let text = content.last().unwrap()["text"].as_str().unwrap();
-        assert!(text.contains("the whole batch, in any language:\nBałtyk") && text.ends_with("this clip, in any language:\nwydmy w Łebie"), "{text}");
+        assert!(text.contains("the whole batch, in any language:\nBałtyk") && text.contains("this clip, in any language:\nwydmy w Łebie\n\nIf a note asks"), "{text}");
         assert!(body["system"][0]["cache_control"].is_object() && body["system"][1]["cache_control"].is_null());
     }
 
@@ -322,6 +336,12 @@ mod tests {
         let got = describe(&Ai::Claude(api.client()), Quality::Fast, &file, &preview, Notes::default(), Some(&editorial), false).await.unwrap();
         let whole = format!("{}{}", editorial.dateline, got.meta.description);
         assert!(whole.chars().count() <= MAX_DESCRIPTION && whole.ends_with('.'), "{whole}");
+    }
+
+    #[test]
+    fn a_request_for_polish_names_no_place() {
+        assert!(["", "Opisy i słowa kluczowe po polsku, proszę.", "in Polish"].into_iter().all(says_nothing));
+        assert!(!["Tatry, opisy po polsku", "lato"].into_iter().any(says_nothing));
     }
 
     #[tokio::test]
