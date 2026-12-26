@@ -36,6 +36,17 @@ The app also tells you when a file does not meet the technical rules of your age
 almost the same, since agencies often refuse those. Right-click a file for more
 tools, such as trimming and retouching, or **Leave out** to skip it.
 
+Tick a few files to work only on them: change their keywords, license or place together, copy a description from one to the
+others, or save just those. **Templates** add the keywords, notes and places you use often with one click.
+
+![A few files selected](docs/selected.png)
+
+When shots look almost the same, **Compare** puts them side by side, and all of them zoom to the same spot.
+
+![Comparing similar shots](docs/compare.png)
+
+Keywords are tiles that you can drag into another order, because agencies weigh the first ones most.
+
 Kadrigo opens these files:
 
 - Photos: JPG, PNG, HEIC, TIFF, WebP, AVIF, BMP
@@ -72,8 +83,7 @@ metadata.
 
 ## Agencies
 
-Click **Agencies** and tick the ones you sell on. The same window shows what each of them wants. After an upload you can tick
-the files as sent, all at once or one by one, and find that in History later.
+Click **Agencies** and tick the ones you sell on. The same window shows what each of them wants.
 
 ![Choosing agencies](docs/agencies.png)
 
@@ -113,7 +123,7 @@ If only a part of a clip is clean, the app tells you which one, and **Trim** ope
 start and end at any frame. The part is then compressed again at high quality, or, if you prefer, it keeps the original
 compression and the start moves to the nearest key frame.
 
-Shot handheld? **Steady a shaky picture** in the same window evens the clip out, on your computer and without AI. It
+Shot handheld? **Stabilize** in the same window evens the clip out, on your computer and without AI. It
 enlarges the picture a little to hide the moving edges. For a crooked horizon there is **Straighten**: draw a line along it
 and the clip is turned until the line is level.
 

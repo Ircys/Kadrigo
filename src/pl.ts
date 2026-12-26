@@ -543,6 +543,7 @@ export const pl = {
   "Editorial files can show brands, events and people without a release. Fill in the city, country and date, and Kadrigo will add them to the description.": "Pliki redakcyjne mogą pokazywać marki, wydarzenia i osoby bez takiej zgody. Podaj miasto, kraj i datę, a Kadrigo doda je do opisu.",
   "Check the descriptions": "Sprawdź opisy",
   "Read the descriptions and correct them where needed. Put the most important keywords first.": "Przeczytaj opisy i popraw, co trzeba. Najważniejsze słowa kluczowe umieść na początku.",
+  "Select files with the checkbox in the corner to change several at once.": "Zaznacz pliki kwadracikiem w rogu, aby zmienić kilka naraz.",
   "Right-click a file to trim, retouch or leave it out. The changes are saved in a new file.": "Kliknij plik prawym przyciskiem myszy, aby go przyciąć, wyretuszować lub pominąć. Zmiany zapiszą się w nowym pliku.",
   "Save the copies": "Zapisz kopie",
   "Copies with descriptions go to a new folder with “- tagged” in its name. The originals stay unchanged.": "Kopie z opisami trafią do nowego folderu z dopiskiem „- tagged”. Oryginały się nie zmienią.",

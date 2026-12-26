@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.0
+
+- **Select many files.** Tick them, or use Shift, and change only those together: license, place, note, keywords and categories. Save, describe, leave out and the other tools at the bottom also work only on them
+- **Copy a description** from one file to the selected ones, with Undo
+- **Keywords as tiles.** Drag them into another order, or edit them as text like before
+- **Templates** add your usual keywords, notes for the AI and places with one click
+- **Compare** similar shots side by side. Zoom in on one and all of them zoom to the same spot
+- Fixed: a change typed while other files were being saved or described could get lost
+- Fixed: upright clips from phones showed up small and with swapped dimensions in the trimming window
+- Fixed: pressing Esc twice closed Retouch without asking, and F5 reloaded the app in the middle of the work
+- Fixed: an update could close the app while a photo was open in Retouch
+
 ## 0.22.0
 
 - **Kadrigo in Polish.** Choose the language in Settings or in the guide. The app remembers it, also after an update
