@@ -58,6 +58,8 @@ export const api = {
   others: (source: string, output: string) => invoke<Record<string, number>>("other_files", { source, output }),
   preview: (id: number) => invoke<Seen>("make_preview", { id }),
   finishPreview: (id: number) => invoke<Seen>("finish_preview", { id }),
+  /** A picture large enough to judge the focus. */
+  closeup: (id: number) => invoke<string>("closeup", { id }),
   frames: (id: number) => invoke<{ at: number; url: string }[]>("frames", { id }),
   cuts: (id: number) => invoke<Cuts>("cuts", { id }),
   playable: (id: number) => invoke<ArrayBuffer>("playable", { id }),

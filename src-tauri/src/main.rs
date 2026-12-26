@@ -300,6 +300,18 @@ async fn frames(app: tauri::AppHandle, id: u64) -> Result<Vec<Shot>, String> {
     .await
 }
 
+#[tauri::command]
+async fn closeup(app: tauri::AppHandle, id: u64) -> Result<String, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let duration = state.batch.lock().unwrap().infos.get(&id).map_or(0.0, |(info, _)| info.duration);
+        // The window can ask again before the first picture is ready, so each request has its own folder.
+        let work = state.cache.join(format!("closeup-{id}-{:?}", std::thread::current().id()));
+        preview::closeup(&state.tools, &state.file(id)?, duration, &work).map(|jpeg| jpeg_url(&jpeg))
+    })
+    .await
+}
+
 /// The frames of a clip and the places to cut it.
 #[tauri::command]
 async fn cuts(app: tauri::AppHandle, id: u64) -> Result<Cuts, String> {
@@ -922,7 +934,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, other_files, make_preview, finish_preview, frames, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
+            scan_folder, other_files, make_preview, finish_preview, frames, closeup, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, delete_past, folders, keep_folder,
             copy_text, categories, check_update, download_update, install_update, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
         ])

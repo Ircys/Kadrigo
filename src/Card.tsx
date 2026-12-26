@@ -1,8 +1,9 @@
 import { memo, useState } from "react";
 import type { Categories, Picked, Saving } from "./api";
 import { Icon } from "./Icons";
+import { Keywords } from "./Keywords";
 import { said, t, type Text } from "./language";
-import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefixOf, problemOf, releaseOf, tooFew, type Draft, type Item, type Shared, type Status } from "./item";
+import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefixOf, problemOf, releaseOf, tooFew, type Draft, type Item, type Shared, type Warning, type Status } from "./item";
 import { under, type Spot } from "./Menu";
 import { NOWHERE, type License, type Place } from "./license";
 import { details, parseKeywords, shortClock, size } from "./text";
@@ -39,12 +40,13 @@ type Props = {
   onMenu: (id: number, at: Spot) => void;
   onLeaveOut: (id: number, out: boolean) => void;
   /** About other files on the list that agencies could take for the same one. */
-  warning: string;
+  warning?: Warning;
+  onCompare: (ids: number[]) => void;
   /** Only when the file was made from another one that has texts. */
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onMenu, onLeaveOut, warning, onCopy }: Props) {
+export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onMenu, onLeaveOut, warning, onCompare, onCopy }: Props) {
   const { draft, status } = item;
   const [unfolded] = useState(licenseOf(item, shared) === "editorial" || !!item.license || !!item.note);
   const locked = status === "describing" || status === "saving";
@@ -118,7 +120,12 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
         )}
         {(warning || limits.length > 0 || brands.length > 0 || releaseOf(item, shared)) && (
           <div className="warnings">
-            {warning && <p className="limit">{warning}</p>}
+            {warning && (
+              <div className="brands">
+                <p>{warning.text}</p>
+                {warning.near.length > 0 && <button className="link" onClick={() => onCompare([item.id, ...warning.near])}>{t("Compare")}</button>}
+              </div>
+            )}
             {limits.map((limit) => <p key={limit} className="limit">{limit}</p>)}
             {brands.length > 0 && (
               <div className="brands">
@@ -150,8 +157,8 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
               {prefix && <span className="prefix">{prefix}</span>}
               <textarea value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
             </Field>
-            <Field label={t("Keywords")} used={parseKeywords(draft.keywords).length} max={LIMITS.keywords} few={few?.keywords}>
-              <textarea value={draft.keywords} onChange={(e) => edit({ keywords: e.target.value })} />
+            <Field group label={t("Keywords")} used={parseKeywords(draft.keywords).length} max={LIMITS.keywords} few={few?.keywords}>
+              <Keywords value={draft.keywords} max={LIMITS.keywords} onChange={(keywords) => edit({ keywords })} />
             </Field>
             <CategoryPicker
               draft={draft}
@@ -190,10 +197,12 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
   );
 });
 
-function Field(props: { label: string; used: number; max: number; few?: string; children: React.ReactNode }) {
+/** With `group` it holds more than one field, so a click on its name does not go to the first of them. */
+function Field(props: { group?: boolean; label: string; used: number; max: number; few?: string; children: React.ReactNode }) {
   const over = props.used > props.max;
+  const Box = props.group ? "div" : "label";
   return (
-    <label className="field">
+    <Box className="field">
       <span>
         {props.label}
         <span className={over ? "over" : "hint"}>
@@ -203,7 +212,7 @@ function Field(props: { label: string; used: number; max: number; few?: string; 
         </span>
       </span>
       {props.children}
-    </label>
+    </Box>
   );
 }
 

@@ -477,6 +477,22 @@ pub fn details(tools: &Tools, file: &MediaFile, work: &Path) -> Result<(f64, Vec
     if frames.len() == count as usize { Ok((duration, frames)) } else { Err(unreadable()) }
 }
 
+/// Longer side of the pictures that the user compares.
+const CLOSEUP_SIDE: u32 = 2560;
+
+/// A photo, or the middle of a clip, large enough to judge the focus.
+pub fn closeup(tools: &Tools, file: &MediaFile, duration: f64, work: &Path) -> Result<Vec<u8>, String> {
+    let (_, before) = read_info(tools, &file.path)?;
+    fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
+    let shown = if file.kind == Kind::Photo {
+        unpacked(tools, &file.path, work).and_then(|source| render(open_photo(tools, &source), &before, CLOSEUP_SIDE, work, false))
+    } else {
+        frame(tools, &file.path, convert::bright(tools, &file.path), duration / 2.0, CLOSEUP_SIDE, work, false)
+    };
+    let _ = fs::remove_dir_all(work);
+    Ok(shown?.jpeg)
+}
+
 fn thumbnail(tools: &Tools, jpeg: &[u8], work: &Path) -> Result<Vec<u8>, String> {
     let input = work.join("in.jpg");
     fs::write(&input, jpeg).map_err(|e| format!("Working folder: {e}"))?;

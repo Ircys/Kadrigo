@@ -14,6 +14,7 @@ type Props = {
   busy: boolean;
   /** The AI is set up. */
   ready: boolean;
+  templates: React.ReactNode;
   keywords: React.ReactNode;
   onNote: (note: string) => void;
   onCopy: (from: Item) => void;
@@ -29,7 +30,7 @@ function common<T>(values: T[]): T | undefined {
 }
 
 /** Changes the ticked files together. It takes the place of a single file on the right. */
-export function Several({ items, source, shared, categories, busy, ready, keywords, onNote, onCopy, onCategories, onLicense, onPlace, onClear }: Props) {
+export function Several({ items, source, shared, categories, busy, ready, templates, keywords, onNote, onCopy, onCategories, onLicense, onPlace, onClear }: Props) {
   const described = items.filter((i) => i.info && i.draft && !isBlank(i.draft));
   const kind = common(items.map((i) => i.kind));
   const license = common(items.map((i) => licenseOf(i, shared)));
@@ -76,6 +77,7 @@ export function Several({ items, source, shared, categories, busy, ready, keywor
           </label>
         </section>
       )}
+      {templates}
       {described.length > 0 && keywords}
       {described.length > 0 && shared.agencies.some((agency) => agency === "adobe" || agency === "shutterstock") && (
         <section className="section">

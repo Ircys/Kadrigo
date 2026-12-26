@@ -217,7 +217,7 @@ try {
   await open(`${folder} - tagged`);
   await text("2 files already had a title, description and keywords.");
   assert.equal(await (await pick("clip.mp4")).getByLabel("Title").inputValue(), "Ściana");
-  assert.equal(await (await pick("clip.mp4")).getByLabel("Keywords").inputValue(), "wall, żółty");
+  assert.deepEqual(await card.locator(".word").allInnerTexts(), ["wall", "żółty"]);
   assert.doesNotMatch(await says("clip.mp4"), /sound/);
   await shot("saved copies");
 

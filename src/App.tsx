@@ -28,7 +28,10 @@ import { read } from "./stored";
 import { changeLanguage, said, t, type Language, type Text } from "./language";
 import { NAMES, timesMore, type Chosen } from "./makers";
 import { addKeywords, atOnce, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
+import { CompareDialog, MOST } from "./CompareDialog";
 import { Several } from "./Several";
+import { joinNotes, readTemplates, storeTemplates, type Template } from "./templates";
+import { TemplatesDialog } from "./TemplatesDialog";
 import { Tile } from "./Tile";
 import { TrimEditor } from "./TrimEditor";
 import { UpdateButton } from "./UpdateButton";
@@ -90,6 +93,9 @@ export function App() {
   const looks = useRef(new Map<number, Float32Array>());
   /** The shown part of the list. A file stays there until the next click, also when it no longer belongs. */
   const [view, setView] = useState<{ name: View; ids: Set<number> } | null>(null);
+  const [templates, setTemplates] = useState(readTemplates);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [comparing, setComparing] = useState<number[]>([]);
   /** Ticked files. While there are any, the tools at the bottom work only on them. */
   const [ticks, setTicks] = useState<ReadonlySet<number>>(new Set());
   const lastTick = useRef<number | null>(null);
@@ -184,6 +190,7 @@ export function App() {
       license,
       place,
       notes: Object.fromEntries([...Object.entries(before.notes).filter(([name]) => !listed.has(name)), ...items.flatMap((i) => (i.note ? [[i.name, i.note]] : []))]),
+      extras: Object.fromEntries([...Object.entries(before.extras).filter(([name]) => !listed.has(name)), ...items.flatMap((i) => (i.extra ? [[i.name, i.extra]] : []))]),
       out: [...before.out.filter((name) => !listed.has(name)), ...items.filter((i) => i.out).map((i) => i.name)],
       unsaved: items.filter((i) => !i.out && i.draft && !isBlank(i.draft) && i.status !== "saved").length,
     });
@@ -278,7 +285,7 @@ export function App() {
       };
       const list = found.map((file): Item => {
         const { past: _, seen, ...rest } = file;
-        return { ...rest, status: "loading", out: folder.out.includes(file.name), note: folder.notes[file.name], ...(seen && complete(file, seen)) };
+        return { ...rest, status: "loading", out: folder.out.includes(file.name), note: folder.notes[file.name], extra: folder.extras[file.name], ...(seen && complete(file, seen)) };
       });
       setItems(list);
       const last = before && list.find((item) => item.name === before.name);
@@ -511,7 +518,7 @@ export function App() {
         const { person } = result;
         const item = { ...known, brands: known.check ? known.brands : result.brands, person };
         if (brandsOf(item, shared).length || releaseOf(item, shared)) risky.push(id);
-        update(id, { status: "described", brands: item.brands, person, draft: toDraft({ ...result.meta, adobe: result.adobe, shutterstock: result.shutterstock }) });
+        update(id, { status: "described", brands: item.brands, person, draft: withExtra(toDraft({ ...result.meta, adobe: result.adobe, shutterstock: result.shutterstock }), known.extra) });
       } catch (e) {
         const error = e as AiError;
         pay(error.cost ?? 0);
@@ -604,7 +611,7 @@ export function App() {
     setMessage(null);
     if (untouched[0]) showFile(untouched[0].id);
     const blank = new Set(ids(untouched));
-    setItems((all) => all.map((item) => (blank.has(item.id) ? { ...item, draft: BLANK, error: undefined, ...(item.info && { status: "ready" as const }) } : item)));
+    setItems((all) => all.map((item) => (blank.has(item.id) ? { ...item, draft: withExtra(BLANK, item.extra), error: undefined, ...(item.info && { status: "ready" as const }) } : item)));
   }
 
   async function askSave(ids: number[]) {
@@ -727,7 +734,7 @@ export function App() {
     );
   }
   /** Changes many files in one go. The message about it can take it back. */
-  function changeMany(list: Item[], change: (item: Item) => Partial<Item> | undefined, tell: (count: number) => string) {
+  function changeMany(list: Item[], change: (item: Item) => Partial<Item> | undefined, tell: (count: number) => string, alsoUndo?: () => void) {
     const changed = new Map<number, { before: Item; after: Item }>();
     for (const before of list) {
       const next = change(before);
@@ -739,13 +746,14 @@ export function App() {
           const pair = changed.get(item.id);
           // What the user has changed since then stays.
           if (!pair || item.draft !== pair[from].draft || item.license !== pair[from].license) return item;
-          const { draft, license, person, status, error } = pair[to];
-          return { ...item, draft, license, person, status, error };
+          const { draft, extra, license, note, place, person, status, error } = pair[to];
+          return { ...item, draft, extra, license, note, place, person, status, error };
         }),
       );
     swap("before", "after");
     const undo = () => {
       swap("after", "before");
+      alsoUndo?.();
       setMessage({ text: t("Undone.") });
     };
     setMessage({ text: tell(changed.size), undo: changed.size ? undo : undefined });
@@ -754,7 +762,10 @@ export function App() {
   function changeKeywords(list: Item[], change: (text: string) => string) {
     const next = (item: Item) => {
       const keywords = change(item.draft!.keywords);
-      if (keywords !== parseKeywords(item.draft!.keywords).join(", ")) return { draft: { ...item.draft!, keywords }, status: "described" as const, error: undefined };
+      // What is removed must not come back with the next description.
+      const left = parseKeywords(change(item.extra ?? ""));
+      const extra = parseKeywords(item.extra ?? "").filter((word) => left.includes(word)).join(", ");
+      if (keywords !== parseKeywords(item.draft!.keywords).join(", ")) return { extra, draft: { ...item.draft!, keywords }, status: "described" as const, error: undefined };
     };
     changeMany(withTexts(list), next, (n) => (n ? t("Keywords changed in {n} {n:file|files}.", { n }) : t("No keywords to change.")));
   }
@@ -769,6 +780,36 @@ export function App() {
     };
     changeMany(ticked.filter((i) => i.info && i.id !== from.id), next, (n) => t("Description copied to {n} {n:file|files}. Change the titles, because agencies may refuse identical ones.", { n }));
   }
+  /** Without ticked files the place and the note go to the whole folder. */
+  function applyTemplate({ name, keywords, note: added, city, country }: Template) {
+    const words = parseKeywords(keywords);
+    const list = ticked.length ? ticked : used;
+    const spot = { ...(city.trim() && { city: city.trim() }), ...(country.trim() && { country: country.trim() }) };
+    const next = (item: Item): Partial<Item> => {
+      const draft = words.length && item.draft ? { ...item.draft, keywords: addKeywords(item.draft.keywords, words, LIMITS.keywords) } : item.draft;
+      return {
+        draft,
+        extra: words.length ? addKeywords(item.extra ?? "", words, LIMITS.keywords) : item.extra,
+        ...(ticked.length > 0 && { note: joinNotes(item.note ?? "", added), place: Object.keys(spot).length ? { ...NOWHERE, ...item.place, ...spot } : item.place }),
+      };
+    };
+    const before = { note, place };
+    if (!ticked.length) {
+      setNote(joinNotes(note, added));
+      setPlace({ ...place, ...spot });
+    }
+    const later = words.length > 0 && list.some((i) => !i.draft);
+    const tell = (n: number) => [t("Template “{name}” added to {n} {n:file|files}.", { name, n }), ...(later ? [t("Files without a description get the keywords once they are described.")] : [])].join(" ");
+    changeMany(list, next, tell, () => {
+      if (ticked.length) return;
+      setNote(before.note);
+      setPlace(before.place);
+    });
+  }
+  function changeTemplates(list: Template[]) {
+    setTemplates(list);
+    storeTemplates(list);
+  }
   function licenseTicked(license: License) {
     changeMany(ticked, () => ({ license }), (n) => t("License changed in {n} {n:file|files}.", { n }));
   }
@@ -780,8 +821,8 @@ export function App() {
     const all = new Set(ids(ticked));
     setItems((list) => list.map((i) => (all.has(i.id) ? { ...i, note } : i)));
   }
-  function leaveOutTicked(out: boolean) {
-    const all = new Set(ids(ticked));
+  function leaveOutMany(list: number[], out: boolean) {
+    const all = new Set(list);
     setItems((list) => list.map((i) => (all.has(i.id) ? { ...i, out } : i)));
   }
   const describeOne = useRef(describe);
@@ -830,6 +871,7 @@ export function App() {
     if (!ticksNow.current.has(id)) select(id);
     setMenu({ at, id });
   }, [select]);
+  const compareThese = useCallback((list: number[]) => setComparing(list.slice(0, MOST)), []);
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
@@ -897,9 +939,10 @@ export function App() {
         ...(complete.length && agenciesOf(agencies).some((agency) => agency.csv) ? [{ icon: "agency" as const, label: t("Save only the CSV"), title: t("Puts the CSV files next to the originals. No copies are made."), disabled: busy, run: saveCsv }] : []),
         ...(scope.length ? [{ icon: "clean" as const, label: t("Remove metadata from {n} {n:file|files}", { n: scope.length }), title: t("Saves copies without descriptions, camera data, date and place. The originals stay as they are."), disabled: busy, run: () => askClean(ids(scope)) }] : []),
       ],
+      n > 1 && n <= MOST ? [{ icon: "search", label: t("Compare"), run: () => setComparing(ids(ticked)) }] : [],
       n ? [
-        ...(scope.length ? [{ icon: "leave" as const, label: t("Leave out {n} {n:file|files}", { n: scope.length }), title: t("The files stay in their folder"), disabled: busy, run: () => leaveOutTicked(true) }] : []),
-        ...(scope.length < n ? [{ icon: "undo" as const, label: t("Put back {n} {n:file|files}", { n: n - scope.length }), disabled: busy, run: () => leaveOutTicked(false) }] : []),
+        ...(scope.length ? [{ icon: "leave" as const, label: t("Leave out {n} {n:file|files}", { n: scope.length }), title: t("The files stay in their folder"), disabled: busy, run: () => leaveOutMany(ids(ticked), true) }] : []),
+        ...(scope.length < n ? [{ icon: "undo" as const, label: t("Put back {n} {n:file|files}", { n: n - scope.length }), disabled: busy, run: () => leaveOutMany(ids(ticked), false) }] : []),
       ] : [
         ...(saved ? [{ icon: "folder" as const, label: t("Open folder with copies"), run: () => showFolder(output) }] : []),
         { icon: "undo", label: t("Reload files"), disabled: busy, run: () => openSource(source) },
@@ -933,6 +976,17 @@ export function App() {
     if (inGrid) grid.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
   }
 
+  const templatePicker = (
+    <Section title={t("Templates")} action={<button className="link" onClick={() => setTemplatesOpen(true)}>{templates.length ? t("Edit") : t("Add")}</button>}>
+      {templates.length ? (
+        <fieldset className="presets" disabled={!!work || !!loading}>
+          {templates.map((one) => <button key={one.id} title={[one.keywords, one.note, one.city, one.country].filter(Boolean).join("\n")} onClick={() => applyTemplate(one)}>{one.name}</button>)}
+        </fieldset>
+      ) : (
+        <p className="hint">{t("Keywords, notes and places that you use often, added with one click.")}</p>
+      )}
+    </Section>
+  );
   const folderPanel = (
     <div className="panel">
       <Section title={t("Folders")}>
@@ -988,6 +1042,8 @@ export function App() {
           )}
         </Section>
       )}
+
+      {items.length > 0 && templatePicker}
 
       {withTexts(used).length > 1 && <BulkKeywords title={t("Keywords in all files")} disabled={!!work || !!loading} onChange={(change) => changeKeywords(used, change)} />}
 
@@ -1155,6 +1211,7 @@ export function App() {
                   categories={categories}
                   busy={!!work}
                   ready={ready}
+                  templates={templatePicker}
                   keywords={<BulkKeywords title={t("Keywords in the selected files")} disabled={!!work} onChange={(change) => changeKeywords(ticked, change)} />}
                   onNote={noteTicked}
                   onCopy={copyToTicked}
@@ -1164,7 +1221,7 @@ export function App() {
                   onClear={() => tick(new Set())}
                 />
               ) : tab === "file" && current ? (
-                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onMenu={openMenu} onLeaveOut={leaveOut} warning={warnings.get(current.id) ?? ""} />
+                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onMenu={openMenu} onLeaveOut={leaveOut} warning={warnings.get(current.id)} onCompare={compareThese} />
               ) : folderPanel}
             </aside>
           )}
@@ -1242,6 +1299,8 @@ export function App() {
           onSave={(crop) => addMade("Saving the photo", toRetouch, () => api.retouch.save(toRetouch.id, crop, output).finally(() => api.retouch.close(toRetouch.id)))}
         />
       )}
+      {comparing.length > 0 && <CompareDialog items={items.filter((i) => comparing.includes(i.id))} busy={!!work} onLeaveOut={leaveOutMany} onClose={() => setComparing([])} />}
+      {templatesOpen && <TemplatesDialog list={templates} onChange={changeTemplates} onClose={() => setTemplatesOpen(false)} />}
       {inView && <Viewer item={inView} onClose={() => setViewed(null)} />}
       {closing && work && <CloseDialog work={work} onLeave={async () => (await keepAll(), api.close())} onClose={() => setClosing(false)} />}
       {replacing.length > 0 && (
@@ -1343,6 +1402,9 @@ const ODD_NAMES = "{n} {n:file has|files have} a long, repeated or accented name
 /** `done` files were described before the limit. */
 const overLimit = (done: number) =>
   [...(done ? [t("{n} {n:file|files} described.", { n: done })] : []), t("Going on would exceed your monthly limit of {price}.", { price: dollars(limit()!) })].join(" ");
+
+/** Keywords from templates come with the description. */
+const withExtra = (draft: Draft, extra?: string): Draft => (extra ? { ...draft, keywords: addKeywords(draft.keywords, parseKeywords(extra), LIMITS.keywords) } : draft);
 
 /** Ready for texts now or in a moment. */
 const isWaiting = (item: Item) => !!item.info || item.status === "loading";

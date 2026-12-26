@@ -129,6 +129,33 @@ export const pl = {
   "The files stay in their folder": "Pliki zostaną w swoim folderze",
   "More options for the selected files": "Więcej opcji dla zaznaczonych plików",
 
+  // Keywords as tiles
+  "Remove {name}": "Usuń {name}",
+  "Drag to change the order. The first 10 matter most.": "Przeciągnij, aby zmienić kolejność. Najważniejszych jest pierwszych 10.",
+  "Edit as text": "Edytuj jako tekst",
+  "Show as tiles": "Pokaż jako kafelki",
+
+  // Templates
+  "Templates": "Szablony",
+  "Template": "Szablon",
+  "New template": "Nowy szablon",
+  "Edit": "Edytuj",
+  "Add": "Dodaj",
+  "Name": "Nazwa",
+  "Delete": "Usuń",
+  "Note for the AI": "Wskazówka dla AI",
+  "Keywords, notes and places that you use often, added with one click.": "Często używane słowa kluczowe, wskazówki i miejsca, dodawane jednym kliknięciem.",
+  "Save what you enter often, for example the keywords and the note for a place you photograph regularly.": "Zapisz to, co często wpisujesz, na przykład słowa kluczowe i wskazówkę do miejsca, w którym regularnie robisz zdjęcia.",
+  "The city and country are used only in editorial files.": "Miasto i kraj trafiają tylko do plików redakcyjnych.",
+  "Template “{name}” added to {n} {n:file|files}.": "Dodano szablon „{name}” do {n} {n:pliku|plików|plików}.",
+  "Files without a description get the keywords once they are described.": "Pliki bez opisu dostaną słowa kluczowe razem z opisem.",
+
+  // Comparing
+  "Compare": "Porównaj",
+  "Compare similar files": "Porównaj podobne pliki",
+  "Zoom with the wheel and drag to move. All the pictures move together.": "Kółkiem myszy powiększasz, przeciąganiem przesuwasz. Wszystkie obrazy poruszają się razem.",
+  "Keep only this one": "Zostaw tylko ten",
+
   // Bottom bar and menus
   "Files": "Pliki",
   "File": "Plik",
@@ -231,7 +258,7 @@ export const pl = {
   "Only Adobe Stock and Shutterstock read categories from the CSV": "Tylko Adobe Stock i Shutterstock odczytują kategorie z CSV",
   "None": "Brak",
   "Looks almost the same as {name}. Agencies may accept only one of them.": "Prawie taki sam jak {name}. Agencja może przyjąć tylko jeden z nich.",
-  "Looks almost the same as {name} and {n} more. Agencies may accept only one of them.": "Prawie taki sam jak {name} i jeszcze {n}. Agencja może przyjąć tylko jeden z nich.",
+  "Looks almost the same as {name} and {n} more. Agencies may accept only one of them.": "Prawie taki sam jak {name} i {n} {n:inny plik|inne pliki|innych plików}. Agencja może przyjąć tylko jeden z nich.",
   "Has the same title as {name}. Agencies may refuse files with identical descriptions.": "Ma ten sam tytuł co {name}. Agencje mogą odrzucać pliki z identycznymi opisami.",
   "Shutterstock needs at least {n} words": "Shutterstock wymaga co najmniej {n} słów",
   "at least {n} for {names}": "co najmniej {n} dla {names}",
