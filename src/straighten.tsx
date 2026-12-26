@@ -1,3 +1,4 @@
+import { number } from "./language";
 import { clamp } from "./player";
 
 const MAX = 15;
@@ -32,7 +33,7 @@ export function Angle(props: { label: string; value: number; disabled?: boolean;
         // In the Trim window the arrows also move through the clip.
         onKeyDown={(e) => e.key.startsWith("Arrow") && e.stopPropagation()}
       />
-      <span className="angle">{props.value.toFixed(1)}°</span>
+      <span className="angle">{number(props.value, 1, 1)}°</span>
     </label>
   );
 }

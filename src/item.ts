@@ -1,6 +1,7 @@
 import { agenciesOf, agencyLimits, namesOf, type AgencyId } from "./agencies";
 import type { Check, Entry, Info, Kind, Meta, PastEntry, Picked, Saving, ScanItem } from "./api";
 import { dateline, mergePlace, missingPlace, NOWHERE, type License, type Place } from "./license";
+import { said, t, type Text } from "./language";
 import { parseKeywords } from "./text";
 
 /** The same limits as in crates/core/src/meta.rs. */
@@ -93,17 +94,17 @@ export function repeats(items: Item[], alikes: Record<number, number[]>) {
     const alike = (alikes[id] ?? []).flatMap((other) => byId.get(other) ?? []).filter((other) => other.kind === kind);
     const near = [...new Set([...named(kind, item.origin), ...made(kind, item.name), ...alike])];
     const twin = titled(kind, title(item)).find((other) => other !== item);
-    if (near.length === 1) warnings.set(id, `Almost the same as ${near[0].name}. Agencies may refuse one of them.`);
-    else if (near.length) warnings.set(id, `Almost the same as ${near[0].name} and ${near.length - 1} more. Agencies may refuse them.`);
-    else if (twin) warnings.set(id, `The same title as ${twin.name}. Agencies may refuse files with identical texts.`);
+    if (near.length === 1) warnings.set(id, t("Looks almost the same as {name}. Agencies may accept only one of them.", { name: near[0].name }));
+    else if (near.length) warnings.set(id, t("Looks almost the same as {name} and {n} more. Agencies may accept only one of them.", { name: near[0].name, n: near.length - 1 }));
+    else if (twin) warnings.set(id, t("Has the same title as {name}. Agencies may refuse files with identical descriptions.", { name: twin.name }));
   }
   return warnings;
 }
 
 export const missing = (draft: Draft) => [
-  ...(draft.title.trim() ? [] : ["title"]),
-  ...(draft.description.trim() ? [] : ["description"]),
-  ...(parseKeywords(draft.keywords).length ? [] : ["keywords"]),
+  ...(draft.title.trim() ? [] : [t("title")]),
+  ...(draft.description.trim() ? [] : [t("description")]),
+  ...(parseKeywords(draft.keywords).length ? [] : [t("keywords")]),
 ];
 /** Shutterstock refuses shorter descriptions. */
 const LEAST_WORDS = 5;
@@ -114,8 +115,8 @@ export function tooFew(draft: Draft, ids: AgencyId[]) {
   const strict = agenciesOf(ids).filter((agency) => keywords < agency.keywords[0]);
   const least = Math.max(...strict.map((agency) => agency.keywords[0]));
   return {
-    description: words > 0 && words < LEAST_WORDS && ids.includes("shutterstock") ? `Shutterstock wants at least ${LEAST_WORDS} words` : "",
-    keywords: keywords > 0 && strict.length ? `${namesOf(strict)} ${strict.length > 1 ? "want" : "wants"} at least ${least}` : "",
+    description: words > 0 && words < LEAST_WORDS && ids.includes("shutterstock") ? t("Shutterstock needs at least {n} words", { n: LEAST_WORDS }) : "",
+    keywords: keywords > 0 && strict.length ? t("at least {n} for {names}", { n: least, names: namesOf(strict) }) : "",
   };
 }
 export const isBlank = (draft: Draft) => missing(draft).length === 3;
@@ -127,17 +128,17 @@ export const releaseOf = (item: Item, shared: Shared) => licenseOf(item, shared)
 /** Why the file cannot be saved yet, or an empty text. */
 export function problemOf(item: Item, shared: Shared) {
   const draft = item.draft ?? BLANK;
-  const lacks = [...missing(draft), ...(licenseOf(item, shared) === "editorial" ? missingPlace(placeOf(item, shared)) : [])];
-  if (lacks.length) return `Missing: ${lacks.join(", ")}`;
+  const lacks = [...missing(draft), ...(licenseOf(item, shared) === "editorial" ? missingPlace(placeOf(item, shared)).map((name) => t(name)) : [])];
+  if (lacks.length) return t("Missing: {list}", { list: lacks.join(", ") });
   const long = [
-    ...(draft.title.trim().length > LIMITS.title ? ["title"] : []),
-    ...((prefixOf(item, shared) + draft.description.trim()).length > LIMITS.description ? ["description"] : []),
+    ...(draft.title.trim().length > LIMITS.title ? [t("title")] : []),
+    ...((prefixOf(item, shared) + draft.description.trim()).length > LIMITS.description ? [t("description")] : []),
   ];
-  return long.length ? `Too long: ${long.join(", ")}` : "";
+  return long.length ? t("Too long: {list}", { list: long.join(", ") }) : "";
 }
 
 /** What the copy will be converted to, if anything. */
-export const fixOf = ({ info }: Item, convert: boolean) => (info?.fix && (convert || info.fix.must) ? info.fix.label : "");
+export const fixOf = ({ info }: Item, convert: boolean) => (info?.fix && (convert || info.fix.must) ? said(info.fix.label) : "");
 /** Name and format of the copy, when they differ from the original. */
 export const copyOf = (item: Item, { short, convert }: Saving) => {
   const fix = fixOf(item, convert);
@@ -145,13 +146,13 @@ export const copyOf = (item: Item, { short, convert }: Saving) => {
   return [name, fix].filter(Boolean).join(" · ");
 };
 export const limitsOf = (item: Item, shared: Shared, convert: boolean) => [
-  ...(item.info?.damaged ? [`Looks damaged. A part of the ${item.kind === "photo" ? "photo" : "clip"} cannot be read`] : []),
-  ...(item.info?.blurred ? ["Looks out of focus. Agencies refuse such files"] : []),
+  ...(item.info?.damaged ? [item.kind === "photo" ? t("Looks damaged. Part of the photo cannot be read") : t("Looks damaged. Part of the clip cannot be read")] : []),
+  ...(item.info?.blurred ? [t("Looks out of focus. Agencies refuse such files")] : []),
   ...(item.info ? agencyLimits(shared.agencies, item.info, item.kind, item.size, item.name, !!fixOf(item, convert)) : []),
 ];
 
 /** Parts of a long list that can be shown on their own. */
-export const VIEWS = ["All", "Not described", "To check", "Ready to save", "Saved", "Left out"] as const;
+export const VIEWS = ["All", "Not described", "To check", "Ready to save", "Saved", "Left out"] as const satisfies Text[];
 export type View = (typeof VIEWS)[number];
 export function viewsOf(item: Item, shared: Shared, convert: boolean, warning?: string): View[] {
   if (item.out) return ["All", "Left out"];

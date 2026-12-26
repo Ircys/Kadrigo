@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { Item } from "./item";
+import { number, said, t } from "./language";
 
 type Frames = Awaited<ReturnType<typeof api.frames>>;
 
@@ -25,15 +26,15 @@ export function Viewer({ item, onClose }: { item: Item; onClose: () => void }) {
     <dialog ref={dialog} className="viewer" aria-label={item.name} onClose={onClose} onKeyDown={keys} onClick={(e) => e.target === dialog.current && onClose()}>
       <header>
         <h3>{item.name}</h3>
-        <button onClick={onClose}>Close</button>
+        <button onClick={onClose}>{t("Close")}</button>
       </header>
-      {error ? <p className="error" role="alert">{error}</p> : <img src={frames[index]?.url ?? item.thumb} alt="" />}
+      {error ? <p className="error" role="alert">{said(error)}</p> : <img src={frames[index]?.url ?? item.thumb} alt="" />}
       {frames.length > 1 && (
         <div className="strip">
           {frames.map((frame, i) => (
-            <button key={frame.at} aria-label={`Frame at ${frame.at.toFixed(1)} s`} aria-pressed={i === index} onClick={() => setIndex(i)}>
+            <button key={frame.at} aria-label={t("Frame at {time} s", { time: number(frame.at, 1, 1) })} aria-pressed={i === index} onClick={() => setIndex(i)}>
               <img src={frame.url} alt="" />
-              <span>{frame.at.toFixed(1)} s</span>
+              <span>{number(frame.at, 1, 1)} s</span>
             </button>
           ))}
         </div>

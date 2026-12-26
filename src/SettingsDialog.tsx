@@ -1,4 +1,5 @@
 import type { Saving } from "./api";
+import { language, LANGUAGES, t, type Language } from "./language";
 import { NAMES, type Chosen } from "./makers";
 import { limit, spent } from "./spending";
 import { dollars } from "./text";
@@ -14,6 +15,7 @@ type Props = {
   onShort: (on: boolean) => void;
   onConvert: (on: boolean) => void;
   onSilent: (on: boolean) => void;
+  onLanguage: (language: Language) => void;
   onKey: () => void;
   onAgencies: () => void;
   onNews: () => void;
@@ -32,15 +34,15 @@ export function SettingsDialog(props: Props) {
 
   return (
     <dialog ref={dialog} className="settings" onClose={props.onClose}>
-      <h2>Settings</h2>
+      <h2>{t("Settings")}</h2>
       <div>
         <label className="setting">
           <span>
-            Language
-            <span className="hint">More European languages are planned</span>
+            {t("Language")}
+            <span className="hint">{t("AI descriptions stay in English")}</span>
           </span>
-          <select defaultValue="en">
-            <option value="en">English</option>
+          <select value={language} disabled={busy} onChange={(e) => props.onLanguage(e.target.value as Language)}>
+            {LANGUAGES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
         <div className="setting">
@@ -48,41 +50,41 @@ export function SettingsDialog(props: Props) {
             AI
             <span className="hint">
               {!ready
-                ? "Not set up yet"
+                ? t("Not set up yet")
                 : chosen.maker === "local"
-                  ? `${chosen.model} on this computer, free`
-                  : `${NAMES[chosen.maker].name}, ${dollars(spent())} spent this month, ${most === null ? "no limit" : `limit $${most}`}`}
+                  ? t("{model} on this computer, free", { model: chosen.model })
+                  : [NAMES[chosen.maker].name, t("{price} spent this month", { price: dollars(spent()) }), most === null ? t("no limit") : t("limit {price}", { price: dollars(most) })].join(", ")}
             </span>
           </span>
-          <button onClick={instead(props.onKey)}>{ready ? "Change" : "Set up"}</button>
+          <button onClick={instead(props.onKey)}>{ready ? t("Change") : t("Set up")}</button>
         </div>
         <div className="setting">
           <span>
-            Agencies
-            <span className="hint">{agencies || "None chosen"}</span>
+            {t("Agencies")}
+            <span className="hint">{agencies || t("None selected")}</span>
           </span>
-          <button disabled={busy} onClick={instead(props.onAgencies)}>Change</button>
+          <button disabled={busy} onClick={instead(props.onAgencies)}>{t("Change")}</button>
         </div>
       </div>
-      <h3>Copies</h3>
+      <h3>{t("Copies")}</h3>
       <div>
-        <Switch name="Simple names" hint="Up to 30 characters, no accents" on={saving.short} disabled={busy} onChange={props.onShort} />
-        <Switch name="Convert to JPG in sRGB and H.264" hint="Only files that agencies do not take as they are" on={saving.convert} disabled={busy} onChange={props.onConvert} />
-        <Switch name="Clips without sound" hint="Shutterstock takes sound only if it adds something" on={saving.silent} disabled={busy} onChange={props.onSilent} />
+        <Switch name={t("Simple names")} hint={t("Up to 30 characters, no accents")} on={saving.short} disabled={busy} onChange={props.onShort} />
+        <Switch name={t("Convert to JPG in sRGB and H.264")} hint={t("Only files in formats that agencies refuse")} on={saving.convert} disabled={busy} onChange={props.onConvert} />
+        <Switch name={t("Clips without sound")} hint={t("Shutterstock accepts sound only when it matters")} on={saving.silent} disabled={busy} onChange={props.onSilent} />
       </div>
-      <h3>Version</h3>
+      <h3>{t("Version")}</h3>
       <div>
         <div className="setting">
           <span>
             Kadrigo {props.version} alpha
-            <span className="hint">Update it with the button next to the name, in the top left corner</span>
+            <span className="hint">{t("To update, click the button in the top left corner")}</span>
           </span>
-          <button onClick={instead(props.onNews)}>What's new</button>
+          <button onClick={instead(props.onNews)}>{t("What's new")}</button>
         </div>
       </div>
-      <p className="hint">Texts are kept on this computer while you work, also before you save the copies.</p>
+      <p className="hint">{t("Kadrigo keeps your descriptions on this computer, even before you save the copies.")}</p>
       <div className="actions">
-        <button data-first className="primary" onClick={props.onClose}>Done</button>
+        <button data-first className="primary" onClick={props.onClose}>{t("Done")}</button>
       </div>
     </dialog>
   );

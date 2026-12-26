@@ -1,20 +1,22 @@
 import type { Info, Kind, Quality } from "./api";
+import { number, t } from "./language";
 import { pictureTokens, PRICES, type Maker } from "./makers";
 
-export const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+export const files = (n: number) => t("{n} {n:file|files}", { n });
 
 export function size(bytes: number) {
   const [value, unit] = bytes >= 1e9 ? [bytes / 1e9, "GB"] : [bytes / 1e6, "MB"];
-  return `${value.toLocaleString("en", { maximumFractionDigits: 1 })} ${unit}`;
+  return `${number(value)} ${unit}`;
 }
 
 export function dollars(value: number) {
-  if (value > 0 && value < 0.01) return "under $0.01";
-  return `$${value.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (value > 0 && value < 0.01) return t("under {price}", { price: money(0.01) });
+  return money(value);
 }
+const money = (value: number) => t("${amount}", { amount: number(value, 2, 2) });
 
 /** `about $0.12`, for prices known only roughly. */
-export const roughly = (value: number) => (value < 0.01 ? "less than $0.01" : `about ${dollars(value)}`);
+export const roughly = (value: number) => (value < 0.01 ? dollars(0.005) : t("about {price}", { price: dollars(value) }));
 
 /** 38.04 becomes 0:38.0. */
 export function clock(seconds: number) {
@@ -28,9 +30,9 @@ export const shortClock = (seconds: number) => clock(Math.floor(seconds)).slice(
 export function details(info: Info, kind: Kind) {
   const parts = [`${info.width} × ${info.height}`];
   if (kind === "video") {
-    parts.push(`${info.duration.toLocaleString("en", { maximumFractionDigits: 1 })} s`);
+    parts.push(`${number(info.duration)} s`);
     if (info.fps) parts.push(`${Math.round(info.fps)} fps`);
-    if (info.sound) parts.push("sound");
+    if (info.sound) parts.push(t("sound"));
   }
   return parts.join(" · ");
 }
@@ -73,5 +75,3 @@ const includes = (words: string[], word: string) => words.some((w) => w.toLowerC
 
 export const parseKeywords = (text: string) =>
   text.split(/[,;\n]/).map((k) => k.trim()).filter(Boolean);
-
-export const count = (number: number, what: string) => `${number} ${what}${number === 1 ? "" : "s"}`;

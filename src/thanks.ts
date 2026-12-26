@@ -1,3 +1,4 @@
+import { t } from "./language";
 import { read } from "./stored";
 
 /** The app asks for support after this many saved files, and then after every thousand. */
@@ -13,4 +14,4 @@ export function countSaved(more: number): number {
 }
 
 /** For new users and after each update. */
-export const THANKS = "Thank you for downloading Kadrigo and for taking part in the alpha tests. If something does not work or is missing, write about it in Feedback.";
+export const THANKS = t("Thank you for downloading Kadrigo and helping to test the alpha version. If something does not work or you miss a feature, let us know through Feedback.");

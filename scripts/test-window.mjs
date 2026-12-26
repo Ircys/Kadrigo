@@ -99,7 +99,7 @@ async function trim(name) {
 }
 async function steady() {
   await trim("clip.mp4");
-  await page.getByLabel("Steady a shaky picture").check();
+  await page.getByLabel("Stabilize").check();
   await button("Save as new clip").click();
 }
 
@@ -159,7 +159,7 @@ try {
   await text("Saved Trimmed");
 
   await steady();
-  await text("Steadying: ");
+  await text("Stabilizing: ");
   await text(/^Saved Trimmed.clip-steady1\.mp4/);
 
   await trim("clip.mp4");
@@ -173,7 +173,7 @@ try {
   await page.waitForTimeout(500);
   assert((await red(".paper video")) > 100, "no red box in the clip");
   await drag([0.42, 0.42], [0.5, 0.5], [0.6, 0.625]);
-  await text("Following it");
+  await text("Following the selected area");
   await shot("following");
   await idle();
   await page.waitForTimeout(1500);
@@ -203,7 +203,7 @@ try {
   await shot("photo");
   await button("Save as new photo").click();
   await text("Saved Retouched");
-  await text("Almost the same as");
+  await text("Looks almost the same as");
   await shot("list");
 
   assert.match(await says("clip.mp4"), /25 fps · sound/);
@@ -214,7 +214,7 @@ try {
   await button("Save 1 file").click();
   await text("1 file saved, with CSV files");
   await open(`${folder} - tagged`);
-  await text("2 files already had texts inside.");
+  await text("2 files already had a title, description and keywords.");
   assert.equal(await (await pick("clip.mp4")).getByLabel("Title").inputValue(), "Ściana");
   assert.equal(await (await pick("clip.mp4")).getByLabel("Keywords").inputValue(), "wall, żółty");
   assert.doesNotMatch(await says("clip.mp4"), /sound/);
@@ -226,7 +226,7 @@ try {
   await button("Write myself").click();
   await trim("phone fast.mp4");
   await page.getByLabel("Speed").selectOption({ label: "2× slower, 25 fps" });
-  await text("3.0 s selected, 6.0 s in slow motion");
+  await text("Selected: 3.0 s, 6.0 s in slow motion");
   await page.getByLabel("Straighten").fill("-2");
   await shot("slow motion");
   await button("Save as new clip").click();
@@ -236,7 +236,7 @@ try {
   await tool("phone sky.jpg", "Retouch");
   await idle();
   await button("Dust").click();
-  await text("Found 1 small dark spot.");
+  await text("Found 1 dark spot.");
   await shot("dust");
   await button("Remove 1 spot").click();
   await text("No dust found");
@@ -245,10 +245,10 @@ try {
   await tool("phone dusty.mp4", "Retouch");
   await idle();
   await button("Dust").click();
-  await text("Found 1 small dark spot.");
+  await text("Found 1 dark spot.");
   await shot("dust in a clip");
   await button("Remove 1 spot").click();
-  await text("The dust is gone.");
+  await text("The dust has been removed.");
   await button("Save as new clip").click();
   await text(/^Saved Retouched.phone dusty-edit1\.mp4/);
   assert.match(await says("logo.png"), /empty background does not go to Shutterstock/);
@@ -285,7 +285,7 @@ try {
   assert.deepEqual(readdirSync(`${phone} - clean`), ["phone.heic"]);
   await shot("without metadata");
   await open(`${phone} - tagged`);
-  await text("1 file already had texts inside.");
+  await text("1 file already had a title, description and keywords.");
   assert.match(await says("phone.jpg"), /1200 × 1800/);
   await shot("photo from a phone");
 
@@ -331,7 +331,7 @@ try {
 
   await open(folder);
   await steady();
-  await text("Steadying: ");
+  await text("Stabilizing: ");
   await happen("Window", "tauri://close-requested", null);
   await text("Close Kadrigo now?");
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "Keep working", "Enter would close the app");

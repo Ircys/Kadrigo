@@ -1,4 +1,5 @@
 import type { Spot } from "./api";
+import { t } from "./language";
 
 /** A spot found in the picture. Those that stay are not dust. */
 export type Found = Spot & { stays?: boolean };
@@ -11,7 +12,7 @@ export function Spots({ spots, size, disabled, onClick }: Props) {
     <button
       key={i}
       className="spot"
-      aria-label={`Spot ${i + 1}`}
+      aria-label={t("Spot {n}", { n: i + 1 })}
       aria-pressed={!spot.stays}
       disabled={disabled}
       style={{ left: percent(spot.x, size.width), top: percent(spot.y, size.height), width: `max(24px, ${percent(spot.radius * 5, size.width)})` }}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./Icons";
+import { t } from "./language";
 
 const MAX = 12;
 
@@ -52,8 +53,8 @@ export function useZoom(size: { width: number; height: number } | null) {
 
   const buttons = (
     <>
-      <button className="quiet square" disabled={zoom <= 1} aria-label="Zoom out" title="Ctrl + wheel" onClick={() => zoomBy(1 / 1.5)}><Icon name="minus" /></button>
-      <button className="quiet square" disabled={zoom >= MAX} aria-label="Zoom in" title="Ctrl + wheel" onClick={() => zoomBy(1.5)}><Icon name="plus" /></button>
+      <button className="quiet square" disabled={zoom <= 1} aria-label={t("Zoom out")} title={t("Ctrl + wheel")} onClick={() => zoomBy(1 / 1.5)}><Icon name="minus" /></button>
+      <button className="quiet square" disabled={zoom >= MAX} aria-label={t("Zoom in")} title={t("Ctrl + wheel")} onClick={() => zoomBy(1.5)}><Icon name="plus" /></button>
     </>
   );
   const frame = { ref: stage, style: { overflow: zoom > 1 ? "auto" : "hidden" } as const };
