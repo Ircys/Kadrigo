@@ -25,7 +25,7 @@ import { countSaved } from "./thanks";
 import { NewsDialog } from "./NewsDialog";
 import { latest, markRead, unread } from "./news";
 import { read } from "./stored";
-import { changeLanguage, said, t, type Language, type Text } from "./language";
+import { changeLanguage, language, said, t, type Language, type Text } from "./language";
 import { NAMES, timesMore, type Chosen } from "./makers";
 import { addKeywords, atOnce, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
 import { CompareDialog, MOST } from "./CompareDialog";
@@ -1122,7 +1122,7 @@ export function App() {
           <NavButton icon="settings" label={t("Settings")} onClick={() => setSettingsOpen(true)} />
           <div className="last">
             <span className="hint version">{version} alpha</span>
-            <button className="donate" aria-label={t("Donate")} title={t("Kadrigo is free. If you find it useful, you can support it.")} onClick={() => openPage("donate")}>
+            <button className="donate" aria-label={t("Donate")} title={t("Kadrigo is free. If you find it useful, you can support it.")} onClick={() => openPage({ donate: language })}>
               <Icon name="heart" /> <span>{t("Donate")}</span>
             </button>
           </div>
@@ -1189,7 +1189,7 @@ export function App() {
                     )}
                     {message.folder && <button className="link" onClick={() => showFolder(message.folder!)}>{t("Open folder")}</button>}
                     {message.undo && !work && <button className="link" onClick={message.undo}>{t("Undo")}</button>}
-                    {message.thanks && <button className="link" onClick={() => openPage("donate")}>{t("Support Kadrigo")}</button>}
+                    {message.thanks && <button className="link" onClick={() => openPage({ donate: language })}>{t("Support Kadrigo")}</button>}
                     {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>{t("Change the limit")}</button>}
                   </>
                 ) : (

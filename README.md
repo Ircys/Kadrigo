@@ -203,8 +203,8 @@ Missing something, or found a bug? [Open an issue](../../issues/new/choose).
 
 ## Support
 
-Kadrigo is free, with all its features. If it saves you time, you can [support it](https://github.com/sponsors/Ircys). There
-is a **Donate** button in the app too.
+Kadrigo is free, with all its features. If it saves you time, you can support it on [GitHub Sponsors](https://github.com/sponsors/Ircys)
+or, from Poland, on [buycoffee.to](https://buycoffee.to/ircys). There is a **Donate** button in the app too.
 
 **Feedback** in the app helps with bug reports. It lists the version, the types of your files and the last errors, without
 names of files, and you decide whether to send it. The app collects nothing and sends us

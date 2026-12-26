@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
+import type { Language } from "./language";
 import type { License } from "./license";
 import type { Chosen, Maker } from "./makers";
 
@@ -122,7 +123,7 @@ export const api = {
   },
   /** Closes the app and opens the new version. */
   installUpdate: () => invoke<void>("install_update"),
-  openPage: (page: { keys: Maker } | { upload: AgencyId } | { rules: AgencyId } | "donate" | "download" | "feedback") => invoke<void>("open_page", { page }),
+  openPage: (page: { keys: Maker } | { upload: AgencyId } | { rules: AgencyId } | { donate: Language } | "download" | "feedback") => invoke<void>("open_page", { page }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   onDrag: (act: (drag: DragDropEvent) => void) => getCurrentWebview().onDragDropEvent((event) => act(event.payload)),
   /** `allow` decides if the window can close now. */
