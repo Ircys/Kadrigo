@@ -76,6 +76,9 @@ Folders stay in the side bar until you remove them. Your descriptions and notes 
 cut does not take them away, even before you save the copies. Previews
 stay on your disk too, so a folder opens at once the next time.
 
+New files that you put into the open folder join the list within a few seconds. In a long list, **Search** (Ctrl+F) finds files
+by name, title, description and keywords.
+
 Everything you describe is also kept in History, where you can search it and copy it by hand if an upload form ignores the
 metadata.
 
