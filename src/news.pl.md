@@ -1,5 +1,17 @@
 Polska wersja okna „Co nowego”. Wersje, których tu nie ma, program pokazuje po angielsku.
 
+## 0.23.0
+
+- **Zaznaczanie wielu plików.** Zaznacz je na liście, także z klawiszem Shift, i zmień wspólnie tylko te: licencję, miejsce, wskazówkę, słowa kluczowe i kategorie. Zapis, opisywanie, pomijanie i pozostałe narzędzia na dole też działają wtedy tylko na nich
+- **Kopiowanie opisu** z jednego pliku na zaznaczone, z możliwością cofnięcia
+- **Słowa kluczowe jako kafelki.** Przeciągnij je, aby zmienić kolejność, albo edytuj jako tekst, tak jak dotąd
+- **Szablony** dodają jednym kliknięciem słowa kluczowe, wskazówki dla AI i miejsca, których często używasz
+- **Porównywanie** podobnych ujęć obok siebie. Powiększasz jedno, a wszystkie pokazują to samo miejsce
+- Poprawka: zmiana wpisana w czasie zapisywania lub opisywania innych plików mogła przepaść
+- Poprawka: pionowe klipy z telefonu były w oknie przycinania małe i miały zamienione wymiary
+- Poprawka: dwukrotne naciśnięcie Esc zamykało retusz bez pytania, a F5 wczytywał program od nowa w trakcie pracy
+- Poprawka: aktualizacja mogła zamknąć program, gdy w retuszu było otwarte zdjęcie
+
 ## 0.22.0
 
 - **Kadrigo po polsku.** Język wybierzesz w Ustawieniach i w przewodniku, a program zapamięta go także po aktualizacji

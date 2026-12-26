@@ -38,6 +38,7 @@ const PAGES = [
     title: t("Check the descriptions"),
     text: [
       t("Read the descriptions and correct them where needed. Put the most important keywords first."),
+      t("Select files with the checkbox in the corner to change several at once."),
       t("Right-click a file to trim, retouch or leave it out. The changes are saved in a new file."),
     ],
   },
