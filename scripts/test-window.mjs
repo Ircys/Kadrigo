@@ -251,7 +251,7 @@ try {
   await text("The dust has been removed.");
   await button("Save as new clip").click();
   await text(/^Saved Retouched.phone dusty-edit1\.mp4/);
-  assert.match(await says("logo.png"), /empty background does not go to Shutterstock/);
+  assert.match(await says("logo.png"), /empty background is not accepted by Shutterstock/);
   assert.match(await says("old camera.avi"), /Copy: old camera\.mp4 · MP4 in H\.264/);
   await trim("old camera.avi");
   await button("Next frame").click();
@@ -275,13 +275,13 @@ try {
   const csv = readdirSync(`${phone} - tagged`).filter((name) => name.endsWith(".csv"));
   assert.deepEqual(csv.sort(), ["pond5.csv", "shutterstock.csv"]);
   assert.match(readFileSync(`${phone} - tagged/pond5.csv`, "utf8"), /phone\.jpg,Green and orange,Two flat colors\.,"green, orange",,,no/);
-  await button("More for the whole folder").click();
+  await button("More options for the folder").click();
   await shot("menu of the folder");
   await page.getByRole("menuitem", { name: "Save only the CSV" }).click();
   await text(/^CSV for 1 file saved next to the originals/);
   assert.match(readFileSync(`${phone}/pond5.csv`, "utf8"), /phone\.heic,Green and orange/);
   await tool("phone.heic", "Remove metadata");
-  await text(/^1 file without metadata saved/);
+  await text(/^1 copy without metadata saved/);
   assert.deepEqual(readdirSync(`${phone} - clean`), ["phone.heic"]);
   await shot("without metadata");
   await open(`${phone} - tagged`);
@@ -303,9 +303,18 @@ try {
   assert.deepEqual(keptPreviews(), before, "previews were made again");
   await shot("folders");
   await button("Check for updates").click();
-  await text(/^(You have the latest version|Version [\d.]+ is out)$/);
+  await text(/^(You have the latest version|Version [\d.]+ is available)$/);
   await button("Settings").click();
   await shot("settings");
+  // The folder opens again in the other language.
+  await page.locator("dialog").getByLabel("Language").selectOption("pl");
+  await pick("photo.jpg");
+  await text("Do zapisania");
+  await shot("in Polish");
+  await button("Ustawienia").click();
+  await page.locator("dialog").getByLabel("Język").selectOption("en");
+  await pick("photo.jpg");
+  await button("Settings").click();
   await page.locator("dialog").getByRole("button", { name: /^(Change|Set up)$/ }).first().click();
   await page.locator("dialog").getByRole("radio", { name: "Gemini" }).check();
   await page.getByLabel("Gemini API key").fill("not-a-real-key");
