@@ -21,7 +21,7 @@ SetCompressor /SOLID lzma
 !define MUI_UNICON "..\src-tauri\icons\icon.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\kadrigo.exe"
 !define MUI_FINISHPAGE_SHOWREADME ""
-!define MUI_FINISHPAGE_SHOWREADME_TEXT "Create a desktop shortcut"
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(TextShortcut)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION DesktopShortcut
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
@@ -32,6 +32,23 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Polish"
+
+; Windows decides which one is shown.
+LangString TextShortcut ${LANG_ENGLISH} "Create a desktop shortcut"
+LangString TextShortcut ${LANG_POLISH} "Utwórz skrót na pulpicie"
+LangString TextOpen ${LANG_ENGLISH} "Kadrigo is open. Close it, then click Retry."
+LangString TextOpen ${LANG_POLISH} "Kadrigo jest otwarte. Zamknij program i kliknij Ponów próbę."
+LangString TextStillOpen ${LANG_ENGLISH} "Kadrigo is open, so nothing was changed."
+LangString TextStillOpen ${LANG_POLISH} "Kadrigo jest otwarte, więc nic nie zostało zmienione."
+LangString TextNoAccess ${LANG_ENGLISH} "Windows does not allow saving in this folder:$\r$\n$INSTDIR$\r$\n$\r$\nChoose another one."
+LangString TextNoAccess ${LANG_POLISH} "Windows nie pozwala zapisywać w tym folderze:$\r$\n$INSTDIR$\r$\n$\r$\nWybierz inny."
+LangString TextBadName ${LANG_ENGLISH} "This folder name has letters that Kadrigo cannot use here:$\r$\n$INSTDIR$\r$\n$\r$\nChoose a folder with a simpler name."
+LangString TextBadName ${LANG_POLISH} "Nazwa folderu zawiera znaki, których Kadrigo nie może tu użyć:$\r$\n$INSTDIR$\r$\n$\r$\nWybierz folder o prostszej nazwie."
+LangString TextWebView ${LANG_ENGLISH} "Kadrigo also needs the free Microsoft Edge WebView2 component.$\r$\nOpen the Microsoft download page?"
+LangString TextWebView ${LANG_POLISH} "Kadrigo potrzebuje jeszcze darmowego składnika Microsoft Edge WebView2.$\r$\nOtworzyć stronę Microsoftu z plikiem do pobrania?"
+LangString TextHistory ${LANG_ENGLISH} "Delete your description history too?"
+LangString TextHistory ${LANG_POLISH} "Usunąć także historię opisów?"
 
 ; Program files only, without settings and the API key.
 !macro RemoveProgram DIR EXE
@@ -61,9 +78,9 @@ Function ${UN}WaitUntilClosed
     Sleep 500
     Goto check
     ask:
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Kadrigo is open. Close it, then click Retry." /SD IDCANCEL IDRETRY check
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(TextOpen)" /SD IDCANCEL IDRETRY check
     SetErrorLevel 2
-    Abort "Kadrigo is open, so nothing was changed."
+    Abort "$(TextStillOpen)"
   closed:
   FileClose $1
   done:
@@ -133,7 +150,7 @@ Function CheckFolder
   CreateDirectory "$INSTDIR"
   FileOpen $0 "$INSTDIR\.write-test" w
   IfErrors 0 writable
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Windows does not allow saving in this folder:$\r$\n$INSTDIR$\r$\n$\r$\nChoose another one."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(TextNoAccess)"
     Abort
   writable:
   FileClose $0
@@ -145,7 +162,7 @@ Function CheckFolder
   System::Call 'kernel32::WideCharToMultiByte(i 0, i 0x400, w r1, i -1, p 0, i 0, p 0, *i .r2)'
   RMDir "$INSTDIR"
   StrCmp $2 0 done
-    MessageBox MB_OK|MB_ICONEXCLAMATION "This folder name has letters that Kadrigo cannot use here:$\r$\n$INSTDIR$\r$\n$\r$\nChoose a folder with a simpler name."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(TextBadName)"
     Abort
   done:
 FunctionEnd
@@ -194,7 +211,7 @@ Section "Install"
   StrCmp $0 "" 0 webview_ok
   ReadRegStr $0 HKCU "Software\${WEBVIEW_KEY}" "pv"
   StrCmp $0 "" 0 webview_ok
-  MessageBox MB_YESNO|MB_ICONINFORMATION "Kadrigo also needs the free Microsoft Edge WebView2 component.$\r$\nOpen the Microsoft download page?" /SD IDNO IDNO webview_ok
+  MessageBox MB_YESNO|MB_ICONINFORMATION "$(TextWebView)" /SD IDNO IDNO webview_ok
   ExecShell "open" "https://developer.microsoft.com/microsoft-edge/webview2/"
   webview_ok:
 SectionEnd
@@ -211,7 +228,7 @@ Section "Uninstall"
   nsExec::Exec 'cmdkey /delete:gemini-api-key.Kadrigo'
   nsExec::Exec 'cmdkey /delete:openai-api-key.Kadrigo'
   IfFileExists "$APPDATA\io.github.ircys.kadrigo\history.db" 0 no_history
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete your description history too?" /SD IDNO IDNO no_history
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(TextHistory)" /SD IDNO IDNO no_history
     RMDir /r "$APPDATA\io.github.ircys.kadrigo"
   no_history:
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
