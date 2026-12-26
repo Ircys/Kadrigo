@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.0
+
+- **Kadrigo in Polish.** Choose the language in Settings or in the guide. The app remembers it, also after an update
+- **AI descriptions are always in English**, whatever the language of the app. To get another one, ask for it in the notes for the AI
+- Shorter and simpler wording in the whole app
+
 ## 0.21.0
 
 - **Folders load much faster.** A clip shows up after its first picture, and the rest is read in the background
