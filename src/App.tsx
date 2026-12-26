@@ -7,6 +7,7 @@ import { api, pool, type AiError, type Categories, type Changes, type Entry, typ
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
 import { ClipEditor } from "./ClipEditor";
+import { DonateDialog } from "./DonateDialog";
 import { FeedbackDialog } from "./FeedbackDialog";
 import { fresh, keep, readFolders, type Folder } from "./folders";
 import { Guide } from "./Guide";
@@ -123,6 +124,7 @@ export function App() {
   const positions = useRef(new Map<string, Position>());
   const [settingsOpen, setSettingsOpen] = useState(before.dialog === "settings");
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [donateOpen, setDonateOpen] = useState(false);
   /** Everything that went wrong since the app was opened, for a bug report. */
   const errors = useRef<string[]>([]);
   useEffect(() => {
@@ -457,6 +459,10 @@ export function App() {
   }
 
   const openPage = (page: Parameters<typeof api.openPage>[0]) => api.openPage(page).catch((e) => setMessage({ text: String(e), error: true }));
+  function donate() {
+    setDonateOpen(true);
+    openPage({ donate: language });
+  }
 
   function closeGuide() {
     localStorage.setItem("guide", "seen");
@@ -1122,7 +1128,7 @@ export function App() {
           <NavButton icon="settings" label={t("Settings")} onClick={() => setSettingsOpen(true)} />
           <div className="last">
             <span className="hint version">{version} alpha</span>
-            <button className="donate" aria-label={t("Donate")} title={t("Kadrigo is free. If you find it useful, you can support it.")} onClick={() => openPage({ donate: language })}>
+            <button className="donate" aria-label={t("Donate")} title={t("Kadrigo is free. If you find it useful, you can support it.")} onClick={donate}>
               <Icon name="heart" /> <span>{t("Donate")}</span>
             </button>
           </div>
@@ -1189,7 +1195,7 @@ export function App() {
                     )}
                     {message.folder && <button className="link" onClick={() => showFolder(message.folder!)}>{t("Open folder")}</button>}
                     {message.undo && !work && <button className="link" onClick={message.undo}>{t("Undo")}</button>}
-                    {message.thanks && <button className="link" onClick={() => openPage({ donate: language })}>{t("Support Kadrigo")}</button>}
+                    {message.thanks && <button className="link" onClick={donate}>{t("Support Kadrigo")}</button>}
                     {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>{t("Change the limit")}</button>}
                   </>
                 ) : (
@@ -1305,6 +1311,7 @@ export function App() {
           onClose={() => setFeedbackOpen(false)}
         />
       )}
+      {donateOpen && <DonateDialog onClose={() => setDonateOpen(false)} />}
       {news.length > 0 && <NewsDialog news={news} onClose={() => setNews([])} />}
       {guideOpen && <Guide onLanguage={speak} onClose={closeGuide} />}
       {toCheck && (

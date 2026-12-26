@@ -347,6 +347,8 @@ dialog { height: fit-content; background: var(--panel); color: inherit; border: 
 /* Settings wait out of sight until what was opened from them is closed. */
 .shell:has(> dialog:not(.settings)) > dialog.settings { opacity: 0; }
 dialog[open] { align-content: start; display: grid; gap: 14px; }
+.support figure { margin: 0; display: grid; justify-items: center; gap: 8px; user-select: text; }
+.support img { width: 220px; height: 220px; border-radius: 10px; }
 dialog::backdrop { background: rgb(0 0 0 / .6); }
 dialog[open]:not(.editor) { animation: rise 180ms cubic-bezier(.2, 0, 0, 1); }
 dialog[open]::backdrop, .editor[open] { animation: appear 160ms ease-out; }

@@ -521,6 +521,11 @@ export const pl = {
   "Got it": "Rozumiem",
   "Thank you for downloading Kadrigo and helping to test the alpha version. If something does not work or you miss a feature, let us know through Feedback.": "Dziękujemy za pobranie Kadrigo i udział w testach wersji alfa. Jeśli coś nie działa albo czegoś brakuje, daj nam znać w zakładce Opinie.",
 
+  // Donate
+  "GitHub Sponsors and {name} have opened in your browser. You can also scan this code with your phone.": "GitHub Sponsors i {name} otworzyły się w przeglądarce. Możesz też zeskanować ten kod telefonem.",
+  "QR code for {address}": "Kod QR do {address}",
+  "Kadrigo is free with or without a donation. Thank you!": "Kadrigo jest darmowe, także bez wpłaty. Dziękujemy!",
+
   // Feedback
   "Send feedback": "Podziel się opinią",
   "Tell us whether the agencies accepted your files, what did not work and what you miss in the app.": "Napisz, czy agencje przyjęły Twoje pliki, co nie zadziałało i czego brakuje w programie.",
