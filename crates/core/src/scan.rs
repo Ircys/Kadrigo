@@ -179,6 +179,21 @@ pub fn others(source: &Path, skip: Option<&Path>) -> BTreeMap<String, usize> {
 /// Returns files sorted by name. `skip` is the output folder, which may lie
 /// inside the source folder.
 pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String> {
+    let mut files = find(source, skip)?;
+    name_copies(&mut files);
+    Ok(files)
+}
+
+/// Files that are not among the `known` ones yet. Copies of the known ones keep their names.
+pub fn added(source: &Path, skip: Option<&Path>, known: &HashSet<PathBuf>) -> Result<Vec<MediaFile>, String> {
+    let mut files = find(source, skip)?;
+    files.sort_by_key(|file| !known.contains(&file.path));
+    name_copies(&mut files);
+    files.retain(|file| !known.contains(&file.path));
+    Ok(files)
+}
+
+fn find(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String> {
     if !source.is_dir() {
         return Err("This folder does not exist or cannot be opened.".into());
     }
@@ -201,7 +216,6 @@ pub fn scan(source: &Path, skip: Option<&Path>) -> Result<Vec<MediaFile>, String
             fix: None,
         });
     }
-    name_copies(&mut files);
     Ok(files)
 }
 
@@ -364,6 +378,22 @@ mod tests {
         assert_eq!(short("day 2/DJI_0001.MP4"), Some("day 2/DJI_0001-3.MP4".into()));
         assert_eq!(short("day 3/dji_0001.mp4"), Some("day 3/dji_0001-4.mp4".into()));
         assert_eq!(short("day 3/DJI_0001.JPG"), None);
+    }
+
+    #[test]
+    fn a_file_added_later_does_not_take_the_name_of_a_known_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for f in ["a/1.jpg", "b/1.jpg", "b/done/1.jpg"] {
+            fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
+            fs::write(root.join(f), b"x").unwrap();
+        }
+        let new = |known: &[&str]| -> Vec<_> {
+            let known = known.iter().map(|rel| root.join(rel)).collect();
+            added(root, Some(&root.join("b/done")), &known).unwrap().into_iter().map(|f| (f.rel, f.short)).collect()
+        };
+        assert_eq!(new(&["b/1.jpg"]), [("a/1.jpg".into(), Some("a/1-2.jpg".into()))]);
+        assert_eq!(new(&["a/1.jpg", "b/1.jpg"]), []);
     }
 
     #[test]

@@ -55,6 +55,8 @@ function channel(onProgress: OnProgress) {
 
 export const api = {
   scan: (source: string, output: string) => invoke<ScanItem[]>("scan_folder", { source, output }),
+  /** Files that came to the open folder since the last call. */
+  newFiles: (source: string, output: string) => invoke<ScanItem[]>("new_files", { source, output }),
   /** Photos and clips of types that the app does not open, such as `{ HEIC: 3 }`. */
   others: (source: string, output: string) => invoke<Record<string, number>>("other_files", { source, output }),
   preview: (id: number) => invoke<Seen>("make_preview", { id }),

@@ -12,7 +12,7 @@ import { FeedbackDialog } from "./FeedbackDialog";
 import { fresh, keep, readFolders, type Folder } from "./folders";
 import { Guide } from "./Guide";
 import { History } from "./History";
-import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, releaseOf, repeats, restore, toDraft, toEntry, VIEWS, viewsOf, type Draft, type Item, type View } from "./item";
+import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, releaseOf, repeats, restore, toDraft, toEntry, VIEWS, viewsOf, type Draft, type Item, type Shared, type View } from "./item";
 import { Icon, Logo, type IconName } from "./Icons";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
@@ -43,6 +43,8 @@ import { useModal } from "./modal";
 type Work = { label: Text; done: number; total: number; part?: number };
 
 const EDIT_PAUSE = 400;
+/** How often the open folder is checked for new files. */
+const LOOK_EVERY = 3000;
 /** Files that are read at the same time. More of them would slow down everything else on a weaker computer. */
 const AT_ONCE = Math.min(4, Math.max(2, Math.floor(navigator.hardwareConcurrency / 2)));
 
@@ -251,6 +253,104 @@ export function App() {
     setLoading(null);
   }
 
+  /** Reads the files of one folder: their previews and the texts they already have. */
+  function readerOf(folder: Folder, kept: Shared) {
+    const here = looks.current;
+    const gone = () => here !== looks.current;
+    const written: number[] = [];
+    const unfinished: number[] = [];
+    /** A file with its preview and the texts it already has. */
+    const complete = (file: ScanItem, { whole, ...seen }: Seen): Partial<Item> => {
+      const { past } = file;
+      const texts = past ? null : seen.info.texts;
+      if (!whole) unfinished.push(file.id);
+      if (!past && !texts) return { ...seen, status: "ready" };
+      if (texts) written.push(file.id);
+      const item: Partial<Item> = past
+        ? { ...seen, ...restore(past), status: past.saved ? "saved" : "described" }
+        : { ...seen, draft: toDraft({ ...texts!, adobe: null, shutterstock: [] }), status: "described" };
+      if (!item.draft) item.status = "ready";
+      known.current.set(file.id, JSON.stringify(toEntry(item as Item, kept)));
+      return item;
+    };
+    const toItem = (file: ScanItem): Item => {
+      const { past: _, seen, ...rest } = file;
+      return { ...rest, status: "loading", out: folder.out.includes(file.name), note: folder.notes[file.name], extra: folder.extras[file.name], ...(seen && complete(file, seen)) };
+    };
+    const prepare = async (file: ScanItem) => {
+      let change: Partial<Item>;
+      try {
+        const seen = await api.preview(file.id);
+        change = complete(file, seen);
+        await compare(file.id, seen.thumb);
+      } catch (e) {
+        change = { status: "error", error: String(e) };
+      }
+      update(file.id, change);
+      return change;
+    };
+    /** The rest of the list can be used in the meantime. */
+    const bring = async (files: ScanItem[]) => {
+      const arrived = new Map<number, (change: Partial<Item>) => void>();
+      arriving.current = new Map(files.map(({ id }) => [id, new Promise((resolve) => arrived.set(id, resolve))]));
+      if (files.length) setLoading({ done: 0, total: files.length });
+      await pool(
+        files,
+        AT_ONCE,
+        async (file) => {
+          arrived.get(file.id)!(await prepare(file));
+          if (!gone()) setLoading((now) => now && { ...now, done: now.done + 1 });
+        },
+        gone,
+      );
+      if (!gone()) setLoading(null);
+    };
+    /** The AI also asks for these pictures, so a file that cannot be read says so then. */
+    const finish = () =>
+      pool(
+        unfinished,
+        2,
+        async (id) => {
+          const seen = await api.finishPreview(id).catch(() => null);
+          if (seen) update(id, { info: seen.info, thumb: seen.thumb });
+        },
+        gone,
+      );
+    return { toItem, prepare, bring, finish, gone, written };
+  }
+
+  /** Files that somebody put into the open folder go to the end of the list. */
+  const watch = useRef<() => Promise<void>>(undefined);
+  watch.current = async () => {
+    if (!opened || work || loading) return;
+    const here = looks.current;
+    const found = await api.newFiles(opened, output);
+    if (!found.length || here !== looks.current) return;
+    const { toItem, bring, finish } = readerOf(folderOf(opened), shared);
+    const list = found.map(toItem);
+    const added = new Set(ids(list));
+    const join = (shown: Set<number>) => new Set([...shown, ...added]);
+    setItems((all) => [...all, ...list]);
+    setView((now) => now && { ...now, ids: join(now.ids) });
+    const message = { text: t("{n} new {n:file|files} in the folder.", { n: list.length }), show: list[0].id };
+    setMessage((now) => (now && items.length ? now : message));
+    list.forEach((item) => item.thumb && compare(item.id, item.thumb));
+    await bring(found.filter((file) => !file.seen));
+    await finish();
+  };
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const look = async () => {
+      const start = Date.now();
+      // The folder can be on a disk that is no longer there.
+      await watch.current!().catch(() => {});
+      // A slow disk gets longer breaks.
+      timer = setTimeout(look, Math.max(LOOK_EVERY, 10 * (Date.now() - start)));
+    };
+    timer = setTimeout(look, LOOK_EVERY);
+    return () => clearTimeout(timer);
+  }, []);
+
   async function load(folder: Folder) {
     const from = folder.path;
     const to = folder.output || besides(from);
@@ -274,47 +374,17 @@ export function App() {
       api.others(from, to).then((others) => here === looks.current && setOthers(others), () => {});
       if (found.length === 0) {
         setWork(null);
+        setOpened(from);
         setMessage({ text: t("This folder has no photos or clips that Kadrigo can open."), error: true });
         return;
       }
-      const written: number[] = [];
-      const unfinished: number[] = [];
-      /** A file with its preview and the texts it already has. */
-      const complete = (file: ScanItem, { whole, ...seen }: Seen): Partial<Item> => {
-        const { past } = file;
-        const texts = past ? null : seen.info.texts;
-        if (!whole) unfinished.push(file.id);
-        if (!past && !texts) return { ...seen, status: "ready" };
-        if (texts) written.push(file.id);
-        const item: Partial<Item> = past
-          ? { ...seen, ...restore(past), status: past.saved ? "saved" : "described" }
-          : { ...seen, draft: toDraft({ ...texts!, adobe: null, shutterstock: [] }), status: "described" };
-        if (!item.draft) item.status = "ready";
-        known.current.set(file.id, JSON.stringify(toEntry(item as Item, kept)));
-        return item;
-      };
-      const list = found.map((file): Item => {
-        const { past: _, seen, ...rest } = file;
-        return { ...rest, status: "loading", out: folder.out.includes(file.name), note: folder.notes[file.name], extra: folder.extras[file.name], ...(seen && complete(file, seen)) };
-      });
+      const { toItem, prepare, bring, finish, gone, written } = readerOf(folder, kept);
+      const list = found.map(toItem);
       setItems(list);
       const last = before && list.find((item) => item.name === before.name);
       if (last) select(last.id);
       const top = before?.top && list.find((item) => item.name === before.top!.name);
       if (top) scrollBack(top.id, before!.top!.at);
-      const gone = () => here !== looks.current;
-      const prepare = async (file: ScanItem) => {
-        let change: Partial<Item>;
-        try {
-          const seen = await api.preview(file.id);
-          change = complete(file, seen);
-          await compare(file.id, seen.thumb);
-        } catch (e) {
-          change = { status: "error", error: String(e) };
-        }
-        update(file.id, change);
-        return change;
-      };
       const compared = pool(list.filter((item) => item.thumb), 4, (item) => compare(item.id, item.thumb!), gone);
       const fresh = found.filter((file) => !file.seen);
       // A choice for the whole folder changes the texts from before too, so they all have to be there first.
@@ -331,33 +401,11 @@ export function App() {
       setWork(null);
 
       // Everything else can already be used while the rest of the files comes in.
-      const rest = fresh.filter((file) => !file.past);
-      const arrived = new Map<number, (change: Partial<Item>) => void>();
-      arriving.current = new Map(rest.map(({ id }) => [id, new Promise((resolve) => arrived.set(id, resolve))]));
-      if (rest.length) setLoading({ done: 0, total: rest.length });
-      await pool(
-        rest,
-        AT_ONCE,
-        async (file) => {
-          arrived.get(file.id)!(await prepare(file));
-          if (!gone()) setLoading((now) => now && { ...now, done: now.done + 1 });
-        },
-        gone,
-      );
+      await bring(fresh.filter((file) => !file.past));
       if (gone()) return;
-      setLoading(null);
       if (written.length) setMessage((now) => now ?? { text: t("{n} {n:file|files} already had a title, description and keywords.", { n: written.length }), show: Math.min(...written) });
       await compared;
-      // The AI also asks for these pictures, so a file that cannot be read says so then.
-      await pool(
-        unfinished,
-        2,
-        async (id) => {
-          const seen = await api.finishPreview(id).catch(() => null);
-          if (seen) update(id, { info: seen.info, thumb: seen.thumb });
-        },
-        gone,
-      );
+      await finish();
     } catch (e) {
       setWork(null);
       setMessage({ text: String(e), error: true });
