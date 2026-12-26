@@ -12,7 +12,7 @@ import { FeedbackDialog } from "./FeedbackDialog";
 import { fresh, keep, readFolders, type Folder } from "./folders";
 import { Guide } from "./Guide";
 import { History } from "./History";
-import { BLANK, brandsOf, isBlank, licenseOf, LIMITS, prefixOf, problemOf, releaseOf, repeats, restore, toDraft, toEntry, VIEWS, viewsOf, type Draft, type Item, type Shared, type View } from "./item";
+import { BLANK, brandsOf, finds, isBlank, licenseOf, LIMITS, prefixOf, problemOf, releaseOf, repeats, restore, toDraft, toEntry, VIEWS, viewsOf, type Draft, type Item, type Shared, type View } from "./item";
 import { Icon, Logo, type IconName } from "./Icons";
 import { KeyDialog } from "./KeyDialog";
 import { NOWHERE, type License, type Place } from "./license";
@@ -102,6 +102,9 @@ export function App() {
   const looks = useRef(new Map<number, Float32Array>());
   /** The shown part of the list. A file stays there until the next click, also when it no longer belongs. */
   const [view, setView] = useState<{ name: View; ids: Set<number> } | null>(null);
+  /** Found files stay on the list until the next letter too, also when a new description no longer has the words. */
+  const [search, setSearch] = useState<{ text: string; ids: Set<number> } | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const [templates, setTemplates] = useState(readTemplates);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [comparing, setComparing] = useState<number[]>([]);
@@ -332,6 +335,7 @@ export function App() {
     const join = (shown: Set<number>) => new Set([...shown, ...added]);
     setItems((all) => [...all, ...list]);
     setView((now) => now && { ...now, ids: join(now.ids) });
+    setSearch((now) => now && { ...now, ids: join(now.ids) });
     const message = { text: t("{n} new {n:file|files} in the folder.", { n: list.length }), show: list[0].id };
     setMessage((now) => (now && items.length ? now : message));
     list.forEach((item) => item.thumb && compare(item.id, item.thumb));
@@ -360,6 +364,7 @@ export function App() {
     const before = positions.current.get(from);
     setAlikes({});
     setView(null);
+    setSearch(null);
     setSelected(null);
     setTicks(new Set());
     setMenu(null);
@@ -636,6 +641,7 @@ export function App() {
         added = { ...made, status: "loading", license: from.license, place: from.place, note: from.note, extra: from.extra, origin: from.name };
         setItems((all) => all.flatMap((i) => (i.id === from.id ? [i, added!] : [i])));
         setView((now) => now && { ...now, ids: new Set([...now.ids, made.id]) });
+        setSearch((now) => now && { ...now, ids: new Set([...now.ids, made.id]) });
         const seen = await api.preview(made.id);
         await compare(made.id, seen.thumb);
         const { info, thumb } = await api.finishPreview(made.id);
@@ -954,6 +960,7 @@ export function App() {
   function showFile(id: number) {
     flushSync(() => {
       if (view && !view.ids.has(id)) setView(null);
+      if (search && !search.ids.has(id)) setSearch(null);
       select(id);
     });
     document.getElementById(`file-${id}`)?.scrollIntoView({ block: "center" });
@@ -969,7 +976,7 @@ export function App() {
   // Empty fields opened for typing can still go to the AI.
   const used = useMemo(() => items.filter((i) => !i.out), [items]);
   const warnings = useMemo(() => repeats(used, alikes), [used, alikes]);
-  const listed = items.filter((item) => !view || view.ids.has(item.id));
+  const listed = items.filter((item) => (!view || view.ids.has(item.id)) && (!search || search.ids.has(item.id)));
   /** Files outside the shown part of the list do not count, so nothing happens to a file that is not on the screen. */
   const ticked = ticks.size ? listed.filter((i) => ticks.has(i.id)) : [];
   const ticksNow = useRef(ticks);
@@ -1049,12 +1056,17 @@ export function App() {
     select(next.id);
     document.getElementById(`file-${next.id}`)?.scrollIntoView({ block: "nearest" });
   }
+  const find = (text: string) => setSearch(text.trim() ? { text, ids: new Set(ids(items.filter(finds(text)))) } : null);
   /** Arrows move between the pictures, Page Up and Page Down also work while typing. */
   function onKeys(e: React.KeyboardEvent) {
     const typing = (e.target as Element).closest("input:not([type=checkbox], [type=radio]), textarea, select, dialog");
     if (e.key.toLowerCase() === "a" && e.ctrlKey && !typing) {
       e.preventDefault();
       return tick(new Set(ids(listed)));
+    }
+    if (e.key.toLowerCase() === "f" && e.ctrlKey) {
+      e.preventDefault();
+      return searchBox.current?.select();
     }
     if (e.key === "Escape" && ticked.length && !typing) return tick(new Set());
     const inGrid = grid.current?.contains(e.target as Node);
@@ -1194,6 +1206,9 @@ export function App() {
           <header className="title">
             <h2 title={source}>{nameOf(source)}</h2>
             {items.length > 1 && (
+              <input ref={searchBox} type="search" aria-label={t("Search files")} placeholder={t("Search")} title={t("Finds names, titles, descriptions and keywords")} value={search?.text ?? ""} onChange={(e) => find(e.target.value)} />
+            )}
+            {items.length > 1 && (
               <label className="tick-all">
                 <input
                   type="checkbox"
@@ -1220,6 +1235,7 @@ export function App() {
           </header>
 
           <section className="tiles" aria-label={t("Files")} ref={grid} onContextMenu={(e) => (e.preventDefault(), setMenu({ at: { x: e.clientX, y: e.clientY } }))}>
+            {search && !listed.length && <p className="hint">{t("Nothing found.")}</p>}
             {listed.map((item) => (
               <Tile key={item.id} item={item} current={tab === "file" && item.id === selected} ticked={ticks.has(item.id)} check={toLookAt.has(item.id)} onSelect={select} onTick={tickOne} onView={setViewed} onMenu={openMenu} />
             ))}

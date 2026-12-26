@@ -155,6 +155,17 @@ export const limitsOf = (item: Item, shared: Shared, convert: boolean) => [
   ...(item.info ? agencyLimits(shared.agencies, item.info, item.kind, item.size, item.name, !!fixOf(item, convert)) : []),
 ];
 
+/** Without accents and capital letters. The Polish ł is not an l with an accent. */
+const plain = (text: string) => text.toLowerCase().replaceAll("ł", "l").normalize("NFD").replace(/\p{M}/gu, "");
+/** Whether a file has all the words, in its name or in its texts. */
+export function finds(text: string) {
+  const words = plain(text).split(/\s+/).filter(Boolean);
+  return ({ name, draft }: Item) => {
+    const all = plain([name, draft?.title, draft?.description, draft?.keywords].join(" "));
+    return words.every((word) => all.includes(word));
+  };
+}
+
 /** Parts of a long list that can be shown on their own. */
 export const VIEWS = ["All", "Not described", "To check", "Ready to save", "Saved", "Left out"] as const satisfies Text[];
 export type View = (typeof VIEWS)[number];
