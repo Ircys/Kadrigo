@@ -16,11 +16,11 @@ pub enum Quality {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct Answer {
-    /// Short, specific title in English, at most 60 characters, complete on its own.
+    /// Short, specific title in the language given in the instructions, at most 60 characters, complete on its own.
     title: String,
-    /// Complete factual sentences in English, within the length given in the instructions.
+    /// Complete factual sentences in the same language, within the length given in the instructions.
     description: String,
-    /// Up to 45 English keywords, most important first.
+    /// Up to 45 keywords in the same language, most important first.
     keywords: Vec<String>,
     /// One name from the Adobe Stock category list.
     adobe_category: String,
@@ -84,7 +84,7 @@ const TYPICAL_DATELINE: usize = 45;
 const BASE: &str = "You write metadata for stock photo and video agencies such as Adobe Stock and Shutterstock. \
 You receive a downscaled photo, or frames from one video clip in chronological order.
 
-Write everything in English.
+Write the title, the description and every keyword in English, also when the note is in another language. Only when the note explicitly asks for a particular language, for example \"descriptions in German\" or \"opisy po polsku\", write all three in that language. Brands are always in English.
 - title: what a buyer would search for, natural phrase in sentence case (capitalize only the first word and proper names), at most 60 characters, no commas, no trailing period. It must read as finished: drop the least important detail rather than run long.
 - keywords: usually 30 to 45 single words or short phrases, most important first, because agencies weigh the first ten most. Cover subject, action, setting and concepts. Every keyword must be something a buyer would type to find this exact shot: leave out vague words such as light, mood or human. No duplicates, no singular and plural of the same word, no commas inside a keyword. Never use suggestive words about people, such as flirting or seductive.
 - description: complete factual sentences. For a clip, also name the action. Mention camera movement only when the framing clearly changes from frame to frame. When it does not change, write nothing about the camera at all, not even that it is still. Never mention the clip length or technical data. Write plainly, like a photographer captioning their own work: no filler such as \"creating a calm mood\", \"evoking\", \"capturing the essence\" or \"the scene\".
@@ -181,7 +181,7 @@ fn capitalized(title: &str) -> String {
 async fn shorten(ai: &Ai, quality: Quality, text: &str, room: usize) -> (Option<String>, f64) {
     // The AI counts characters poorly, so it gets a lower limit.
     let prompt = format!(
-        "Shorten this photo description to one complete sentence of at most {} characters. \
+        "Shorten this photo description to one complete sentence of at most {} characters, in the language it is written in. \
          Keep the subject and the action, drop the least important details, add nothing new.\n\n{text}",
         room * 4 / 5
     );
@@ -212,7 +212,7 @@ fn question(file: &MediaFile, preview: &Preview, notes: Notes, editorial: Option
     };
     for (about, note) in [("the whole batch", notes.all), (if file.kind == Kind::Photo { "this photo" } else { "this clip" }, notes.file)] {
         if !note.trim().is_empty() {
-            text.push_str(&format!("\n\nThe photographer's note about {about}, possibly in Polish:\n{}", note.trim()));
+            text.push_str(&format!("\n\nThe photographer's note about {about}, in any language:\n{}", note.trim()));
         }
     }
     parts.push(Part::Text(text));
@@ -297,7 +297,7 @@ mod tests {
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.iter().filter(|b| b["type"] == "image").count(), 2);
         let text = content.last().unwrap()["text"].as_str().unwrap();
-        assert!(text.contains("the whole batch, possibly in Polish:\nBałtyk") && text.ends_with("this clip, possibly in Polish:\nwydmy w Łebie"), "{text}");
+        assert!(text.contains("the whole batch, in any language:\nBałtyk") && text.ends_with("this clip, in any language:\nwydmy w Łebie"), "{text}");
         assert!(body["system"][0]["cache_control"].is_object() && body["system"][1]["cache_control"].is_null());
     }
 
