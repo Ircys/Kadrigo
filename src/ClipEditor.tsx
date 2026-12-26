@@ -156,7 +156,11 @@ export function ClipEditor({ item, editorial, onClose, onSave }: Props) {
   const leave = () => (marks.length > 0 || busy ? setLeaving(true) : onClose());
   function onKey(e: React.KeyboardEvent) {
     const step = e.shiftKey ? Math.max(1, Math.round(count / total)) : 1;
-    if (e.ctrlKey && e.key.toLowerCase() === "z") {
+    if (e.key === "Escape") {
+      // The browser lets a page stop only the first Escape, and the second one would throw the work away.
+      e.preventDefault();
+      leave();
+    } else if (e.ctrlKey && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (free && marks.length > 0) void drop(marks.length - 1);
     } else if (ready && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {

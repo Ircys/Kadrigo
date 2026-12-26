@@ -190,7 +190,11 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
   const dirty = changes > 0 || !!crop;
   const leave = () => (dirty ? setLeaving(true) : onClose());
   function onKey(e: React.KeyboardEvent) {
-    if (e.ctrlKey && e.key.toLowerCase() === "z") {
+    if (e.key === "Escape") {
+      // The browser lets a page stop only the first Escape, and the second one would throw the work away.
+      e.preventDefault();
+      leave();
+    } else if (e.ctrlKey && e.key.toLowerCase() === "z") {
       e.preventDefault();
       void undo();
     } else if (e.key === "[") setBrush((b) => Math.max(BRUSH.min, b - BRUSH.step));
