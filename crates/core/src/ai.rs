@@ -16,11 +16,16 @@ pub enum Quality {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct Answer {
-    /// Short, specific title in the language given in the instructions, at most 60 characters, complete on its own.
+    /// The language that the photographer's note asks for, for example Polish for "opisy po polsku" and German for
+    /// "descriptions in German". English when no note asks for a language, whatever language the note is written in.
+    // Comes first, because small models overlook such a request unless they have to name the language.
+    #[expect(dead_code, reason = "only makes the AI decide before it writes")]
+    language: String,
+    /// Short, specific title in that language, at most 60 characters, complete on its own.
     title: String,
-    /// Complete factual sentences in the same language, within the length given in the instructions.
+    /// Complete factual sentences in that language, within the length given in the instructions.
     description: String,
-    /// Up to 45 keywords in the same language, most important first.
+    /// Up to 45 keywords in that language, most important first.
     keywords: Vec<String>,
     /// One name from the Adobe Stock category list.
     adobe_category: String,
@@ -84,7 +89,7 @@ const TYPICAL_DATELINE: usize = 45;
 const BASE: &str = "You write metadata for stock photo and video agencies such as Adobe Stock and Shutterstock. \
 You receive a downscaled photo, or frames from one video clip in chronological order.
 
-Write the title, the description and every keyword in English, also when the note is in another language. Only when the note explicitly asks for a particular language, for example \"descriptions in German\" or \"opisy po polsku\", write all three in that language. Brands are always in English.
+First name the language to write in: English, also when the note is in another language. Only when the note explicitly asks for a particular language, for example \"descriptions in German\" or \"opisy po polsku\", it is that one. Write the title, the description and every keyword in it. Brands are always in English.
 - title: what a buyer would search for, natural phrase in sentence case (capitalize only the first word and proper names), at most 60 characters, no commas, no trailing period. It must read as finished: drop the least important detail rather than run long.
 - keywords: usually 30 to 45 single words or short phrases, most important first, because agencies weigh the first ten most. Cover subject, action, setting and concepts. Every keyword must be something a buyer would type to find this exact shot: leave out vague words such as light, mood or human. No duplicates, no singular and plural of the same word, no commas inside a keyword. Never use suggestive words about people, such as flirting or seductive.
 - description: complete factual sentences. For a clip, also name the action. Mention camera movement only when the framing clearly changes from frame to frame. When it does not change, write nothing about the camera at all, not even that it is still. Never mention the clip length or technical data. Write plainly, like a photographer captioning their own work: no filler such as \"creating a calm mood\", \"evoking\", \"capturing the essence\" or \"the scene\".
@@ -215,10 +220,6 @@ fn question(file: &MediaFile, preview: &Preview, notes: Notes, editorial: Option
             text.push_str(&format!("\n\nThe photographer's note about {about}, in any language:\n{}", note.trim()));
         }
     }
-    // Next to the note, because the small model overlooks a request for a language more often than not.
-    if ![notes.all, notes.file].concat().trim().is_empty() {
-        text.push_str("\n\nLanguage: if a note above asks for descriptions in a particular language, write the title, the description and all keywords in it. A note that is only written in another language does not ask for that: then write in English.");
-    }
     parts.push(Part::Text(text));
 
     // The part that is the same for every photo or every clip. The place and date can differ, so they come after it.
@@ -272,7 +273,7 @@ mod tests {
     async fn reads_a_structured_answer() {
         let api = MockHttpClient::new();
         api.push_message(Message::mock(
-            r#"{"title":"Calm sea at sunset","description":"Waves roll in.","keywords":["sea","Sea","sunset"],
+            r#"{"language":"English","title":"Calm sea at sunset","description":"Waves roll in.","keywords":["sea","Sea","sunset"],
                 "adobe_category":"Landscapes","shutterstock_categories":["nature","Parks/Outdoor"],
                 "brands":[" SEKONIC logo on the meter ",""],"person":true}"#,
         ));
@@ -301,7 +302,7 @@ mod tests {
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.iter().filter(|b| b["type"] == "image").count(), 2);
         let text = content.last().unwrap()["text"].as_str().unwrap();
-        assert!(text.contains("the whole batch, in any language:\nBałtyk") && text.contains("this clip, in any language:\nwydmy w Łebie\n\nLanguage: "), "{text}");
+        assert!(text.contains("the whole batch, in any language:\nBałtyk") && text.ends_with("this clip, in any language:\nwydmy w Łebie"), "{text}");
         assert!(body["system"][0]["cache_control"].is_object() && body["system"][1]["cache_control"].is_null());
     }
 
@@ -316,7 +317,7 @@ mod tests {
         let api = MockHttpClient::new();
         let long = "People walk past market stalls. ".repeat(6);
         api.push_message(Message::mock(format!(
-            r#"{{"title":"Market","description":"{long}","keywords":["market"],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}}"#
+            r#"{{"language":"English","title":"Market","description":"{long}","keywords":["market"],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}}"#
         )));
         let got = describe(&Ai::Claude(api.client()), Quality::Fast, &file, &preview, Notes::default(), Some(&editorial), false).await.unwrap();
         let whole = format!("{}{}", editorial.dateline, got.meta.description);
@@ -328,7 +329,7 @@ mod tests {
         let api = MockHttpClient::new();
         let long = format!("An old man sits by the river {}and smiles.", "with a long gray beard ".repeat(9));
         let answer = format!(
-            r#"{{"title":"Old man","description":"{long}","keywords":["man"],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}}"#
+            r#"{{"language":"English","title":"Old man","description":"{long}","keywords":["man"],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}}"#
         );
         let (file, preview) = clip();
         api.push_message(Message::mock(answer.clone()));
@@ -346,7 +347,7 @@ mod tests {
     #[tokio::test]
     async fn incomplete_answer_is_an_error_for_one_file() {
         let api = MockHttpClient::new();
-        api.push_message(Message::mock(r#"{"title":"","description":"x","keywords":[],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}"#));
+        api.push_message(Message::mock(r#"{"language":"English","title":"","description":"x","keywords":[],"adobe_category":"","shutterstock_categories":[],"brands":[],"person":false}"#));
         let (file, preview) = clip();
         let error = describe(&Ai::Claude(api.client()), Quality::Fast, &file, &preview, Notes::default(), None, false).await.unwrap_err();
         assert!(!error.fatal);

@@ -109,6 +109,7 @@ const ollama = createServer(async (request, response) => {
   let body = "";
   for await (const part of request) body += part;
   const texts = {
+    language: "English",
     title: "Red box on a gray wall",
     description: "A plain red box stands in front of a gray wall in even light, seen from the front.",
     keywords: ["box", "red", "wall"],
