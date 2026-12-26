@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type PastEntry } from "./api";
 import { language, said, t } from "./language";
 
@@ -8,6 +8,8 @@ type Row = PastEntry & { thumb: string };
 export function History() {
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
+  const rowsNow = useRef(rows);
+  rowsNow.current = rows;
   const [more, setMore] = useState(false);
   const [error, setError] = useState("");
 
@@ -34,6 +36,8 @@ export function History() {
 
   async function showMore() {
     const page = await api.history(search, PAGE, rows!.length);
+    // The search may have changed in the meantime.
+    if (rowsNow.current !== rows) return;
     setRows([...rows!, ...page]);
     setMore(page.length === PAGE);
   }

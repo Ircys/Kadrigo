@@ -29,7 +29,8 @@ export function UpdateButton({ busy, onLeave, onDownload }: { busy: boolean; onL
     show(0);
     try {
       await api.downloadUpdate(show);
-      while (working.current) {
+      // An open window can hold a retouched photo that is not saved yet.
+      while (working.current || document.querySelector("dialog[open]")) {
         setState({ icon: "download", label: t("Waiting"), hint: t("Kadrigo will update as soon as the current task is finished."), busy: true });
         await new Promise((done) => setTimeout(done, 500));
       }
