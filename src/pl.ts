@@ -103,6 +103,32 @@ export const pl = {
   "Keywords changed in {n} {n:file|files}.": "Zmieniono słowa kluczowe w {n} {n:pliku|plikach|plikach}.",
   "No keywords to change.": "Nie ma słów kluczowych do zmiany.",
 
+  "Not on the list:": "Poza listą:",
+
+  // Ticked files
+  "Select": "Zaznacz",
+  "Select {name}": "Zaznacz {name}",
+  "Select all": "Zaznacz wszystkie",
+  "Selected: {n}": "Zaznaczone: {n}",
+  "Clear selection": "Odznacz",
+  "The changes and the tools at the bottom apply only to the selected files.": "Zmiany i narzędzia na dole dotyczą tylko zaznaczonych plików.",
+  "Keywords in the selected files": "Słowa kluczowe w zaznaczonych plikach",
+  "Categories": "Kategorie",
+  "Different": "Różne",
+  "Different notes. Typing replaces them.": "Pliki mają różne wskazówki. Wpisanie nowej je zastąpi.",
+  "Note for the AI about these files": "Wskazówka dla AI do tych plików",
+  "Copy the description from {name} to the others": "Skopiuj opis z {name} do pozostałych",
+  "Copies the title, description, keywords and categories": "Kopiuje tytuł, opis, słowa kluczowe i kategorie",
+  "Description copied to {n} {n:file|files}. Change the titles, because agencies may refuse identical ones.": "Skopiowano opis do {n} {n:pliku|plików|plików}. Zmień tytuły, bo agencje mogą odrzucać identyczne.",
+  "Categories changed in {n} {n:file|files}.": "Zmieniono kategorie w {n} {n:pliku|plikach|plikach}.",
+  "License changed in {n} {n:file|files}.": "Zmieniono licencję w {n} {n:pliku|plikach|plikach}.",
+  "Undone.": "Cofnięto.",
+  "Describe {n} {n:file|files} again": "Opisz ponownie {n} {n:plik|pliki|plików}",
+  "Leave out {n} {n:file|files}": "Pomiń {n} {n:plik|pliki|plików}",
+  "Put back {n} {n:file|files}": "Przywróć {n} {n:plik|pliki|plików}",
+  "The files stay in their folder": "Pliki zostaną w swoim folderze",
+  "More options for the selected files": "Więcej opcji dla zaznaczonych plików",
+
   // Bottom bar and menus
   "Files": "Pliki",
   "File": "Plik",

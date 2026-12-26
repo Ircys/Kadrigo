@@ -115,6 +115,13 @@ main[hidden] { display: none; }
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 6px 6px 8px; background: none; text-align: left; border-radius: 12px;
   content-visibility: auto; contain-intrinsic-size: auto 190px;
 }
+.cell { position: relative; min-width: 0; display: grid; }
+.tick { position: absolute; right: 8px; top: 8px; padding: 6px; display: flex; cursor: pointer; }
+.tick input, .tick-all input { width: 18px; height: 18px; cursor: pointer; }
+.tick input { box-shadow: 0 0 0 1px rgb(0 0 0 / .4), 0 1px 6px rgb(0 0 0 / .5); border-radius: 4px; opacity: .75; }
+.cell:hover .tick input, .tick input:checked, .tick input:focus-visible { opacity: 1; }
+.cell.ticked .tile { background: var(--raised); }
+.tick-all { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); cursor: pointer; white-space: nowrap; }
 .tile:hover:not(:disabled) { background: var(--panel); }
 .tile[aria-pressed="true"] { background: var(--raised); border-color: var(--accent); }
 .tile:focus-visible { outline-offset: -2px; }
@@ -152,6 +159,7 @@ main[hidden] { display: none; }
 .place { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .place [type="date"] { grid-column: 1 / 3; }
 .bulk { display: flex; flex-wrap: wrap; gap: 8px; }
+.panel .copy { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .segments, .choice { display: flex; padding: 3px; background: var(--field); border-radius: 9px; }
 .segments label { flex: 1; display: flex; justify-content: center; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; cursor: pointer; transition: background var(--quick); position: relative; }
 .segments input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
