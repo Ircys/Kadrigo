@@ -3,7 +3,7 @@
 Kadrigo fills in titles, descriptions and keywords for stock photos and footage. You give it a folder, it gives you back
 copies with the metadata inside, ready for Adobe Stock, Shutterstock and other agencies.
 
-The texts can come from AI, from Claude, Gemini, OpenAI or a free model on your own computer, or you can type them in yourself. The app is free and open
+The descriptions can come from AI, from Claude, Gemini, OpenAI or a free model on your own computer, or you can type them in yourself. The app is free and open
 source, and it runs on Windows 10 and 11.
 
 It's an alpha: new versions come out often, and some things will still change. Read what it wrote before you upload.
@@ -19,15 +19,17 @@ changed is in the [changelog](CHANGELOG.md).
 
 The app isn't signed yet, so Windows may warn you about it. Click "More info", then "Run anyway".
 
+The app is in English and Polish. You can switch the language in Settings.
+
 ## How it works
 
-Choose a folder with photos or clips, then click **Describe** or **Write myself**. When the texts look right,
+Choose a folder with photos or clips, then click **Describe** or **Write myself**. When the descriptions look right,
 click **Save**. Copies land in a new folder next to the original one, along with CSV files for your
-agencies. The originals stay as they were. If a file already has texts inside, from Lightroom for example, you start
+agencies. The originals stay as they were. If a file already has a description inside, from Lightroom for example, you start
 with those.
 
-The AI does not guess places, so tell it where you were: once for the whole folder, or for a single file. Any
-language will do.
+The AI does not guess places, so tell it where you were: once for the whole folder, or for a single file. Write in any
+language. The descriptions are always in English, unless you ask for another language there.
 
 The app also tells you when a file does not meet the technical rules of your agencies, for example when a photo is under
 4 MP or a clip is longer than 60 seconds. It points out files that look out of focus, and shots that look
@@ -43,10 +45,10 @@ Copies come out in formats that agencies take. Photos become JPG in sRGB. Only a
 because Adobe Stock and Vecteezy take those. Clips other than MOV become MP4, H.265 becomes H.264, HDR ones get ordinary brightness, and a clip at 29.9 or 24.95 frames per
 second gets a round number. You can turn this off for files that agencies would take as they are.
 
-If you send your originals and only need the texts, choose **Save only the CSV** from the **…** menu at the
+If you send your originals and only need the descriptions, choose **Save only the CSV** from the **…** menu at the
 bottom. The CSV files land next to the originals and no copies are made.
 
-**Remove metadata** works the other way round: it makes a copy without any texts, camera, date and place, for one file or
+**Remove metadata** works the other way round: it makes a copy without descriptions, camera data, date and place, for one file or
 for the whole folder. These copies go to a folder with "- clean" in its name. The picture is not compressed again, and
 the color profile and rotation stay, since the photo would look different without them. The extra HDR layer in JPGs from some
 phones goes away with the rest.
@@ -59,7 +61,7 @@ Shooting editorial? Set the city, country and date once and they go in front of 
 
 ![License, place and notes for a whole folder](docs/folder.png)
 
-Folders stay in the side bar until you remove them. Your texts and notes are kept as you work, so closing the app or a power
+Folders stay in the side bar until you remove them. Your descriptions and notes are kept as you work, so closing the app or a power
 cut does not take them away, even before you save the copies. Previews
 stay on your disk too, so a folder opens at once the next time.
 
@@ -85,8 +87,8 @@ the files as sent, all at once or one by one, and find that in History later.
 | Depositphotos | photos, clips | unconfirmed |
 | 123RF | photos, clips | unconfirmed |
 | Vecteezy | photos, clips | unconfirmed |
-| Dreamstime | photos | none, texts go inside the files |
-| Alamy | photos | none, texts go inside the files |
+| Dreamstime | photos | none, descriptions go inside the files |
+| Alamy | photos | none, descriptions go inside the files |
 
 Unconfirmed means that the agency does not describe the format openly, so it comes from descriptions by other contributors. Try
 those with one file first. If one fails, please [open an issue](../../issues/new/choose).
@@ -168,12 +170,12 @@ The prices are from December 2026. For Claude they were measured, for Gemini and
 The instructions for the AI were written and tested with Claude, so other models may follow them less closely. If you use
 Gemini or OpenAI, please [say how it went](../../issues/new/choose).
 
-For a local model, install Ollama, type `ollama pull gemma3:4b` in the Terminal and pick the model in the app. Its texts are
+For a local model, install Ollama, type `ollama pull gemma3:4b` in the Terminal and pick the model in the app. Its descriptions are
 simpler and need more corrections: expect 10 to 15 keywords, and sometimes a missing category. **Check for brands** needs a paid AI.
 
 ## What leaves your computer
 
-Nothing, if you write the texts yourself or use a local model. Otherwise the company behind the AI you chose gets a photo scaled down to 1024 px or six frames from a
+Nothing, if you write the descriptions yourself or use a local model. Otherwise the company behind the AI you chose gets a photo scaled down to 1024 px or six frames from a
 clip, with GPS and camera data removed. **Check for brands** sends more and larger pictures, only for the file you
 click. Your API keys are stored in Windows Credential Manager.
 

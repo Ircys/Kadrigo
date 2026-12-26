@@ -25,6 +25,7 @@ import { countSaved } from "./thanks";
 import { NewsDialog } from "./NewsDialog";
 import { latest, markRead, unread } from "./news";
 import { read } from "./stored";
+import { changeLanguage, said, t, type Language, type Text } from "./language";
 import { NAMES, timesMore, type Chosen } from "./makers";
 import { addKeywords, atOnce, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
 import { Tile } from "./Tile";
@@ -34,7 +35,7 @@ import { Viewer } from "./Viewer";
 import { useModal } from "./modal";
 
 /** `part` from 0 to 1 is for long work on one file. */
-type Work = { label: string; done: number; total: number; part?: number };
+type Work = { label: Text; done: number; total: number; part?: number };
 
 const EDIT_PAUSE = 400;
 /** Files that are read at the same time. More of them would slow down everything else on a weaker computer. */
@@ -114,7 +115,12 @@ export function App() {
   useEffect(() => {
     chooseAi(chosen);
     api.categories().then(setCategories);
-    readFolders().then(changeFolders, (e) => setMessage({ text: String(e), error: true }));
+    readFolders().then(changeFolders, (e) => setMessage({ text: String(e), error: true })).then(() => {
+      // The folder that was open before the language changed.
+      const again = sessionStorage.getItem("open");
+      sessionStorage.removeItem("open");
+      if (again) return openSource(again);
+    });
   }, []);
   function changeFolders(list: Folder[]) {
     foldersNow.current = list;
@@ -196,7 +202,7 @@ export function App() {
   }
 
   /** One batch: progress counter, a few files at a time, can be stopped. */
-  async function run(label: string, ids: number[], parallel: number, one: (id: number) => Promise<void>) {
+  async function run(label: Text, ids: number[], parallel: number, one: (id: number) => Promise<void>) {
     stop.current = false;
     setMessage(null);
     setWork({ label, done: 0, total: ids.length });
@@ -245,7 +251,7 @@ export function App() {
       api.others(from, to).then((others) => here === looks.current && setOthers(others), () => {});
       if (found.length === 0) {
         setWork(null);
-        setMessage({ text: "No photos or clips that Kadrigo can open in this folder.", error: true });
+        setMessage({ text: t("This folder has no photos or clips that Kadrigo can open."), error: true });
         return;
       }
       const written: number[] = [];
@@ -316,7 +322,7 @@ export function App() {
       );
       if (gone()) return;
       setLoading(null);
-      if (written.length) setMessage((now) => now ?? { text: `${files(written.length)} already had texts inside.`, show: Math.min(...written) });
+      if (written.length) setMessage((now) => now ?? { text: t("{n} {n:file|files} already had a title, description and keywords.", { n: written.length }), show: Math.min(...written) });
       await compared;
       // The AI also asks for these pictures, so a file that cannot be read says so then.
       await pool(
@@ -335,7 +341,7 @@ export function App() {
   }
 
   async function pickSource() {
-    const picked = await api.pickFolder("Folder with originals", source);
+    const picked = await api.pickFolder(t("Folder with originals"), source);
     if (picked) await openSource(picked);
   }
 
@@ -423,7 +429,7 @@ export function App() {
   }
 
   async function pickOutput() {
-    const picked = await api.pickFolder("Folder for finished files", output);
+    const picked = await api.pickFolder(t("Folder for the copies"), output);
     if (!picked) return;
     setOutput(picked);
     // The copies were saved somewhere else, so the new folder needs its own.
@@ -433,6 +439,12 @@ export function App() {
   function pay(price: number) {
     setCost((c) => c + price);
     spend(price);
+  }
+
+  async function speak(next: Language) {
+    await keepAll();
+    if (source) sessionStorage.setItem("open", source);
+    changeLanguage(next);
   }
 
   function chooseAi(next: Chosen) {
@@ -508,19 +520,19 @@ export function App() {
       underway -= price;
     });
     if (fatal) setMessage({ text: fatal, error: true });
-    else if (limited) setMessage({ text: `${done ? `${files(done)} described. The rest` : "This"} would go over your limit of $${limit()} a month.`, error: true, limit: true });
-    else if (failed) setMessage({ text: `Could not describe ${files(failed)}.`, error: true });
-    else if (stop.current) setMessage({ text: "Stopped." });
+    else if (limited) setMessage({ text: overLimit(done), error: true, limit: true });
+    else if (failed) setMessage({ text: t("Could not describe {n} {n:file|files}.", { n: failed }), error: true });
+    else if (stop.current) setMessage({ text: t("Stopped.") });
     else if (risky.length) {
-      const text = `${files(done)} described, ${risky.length} with a brand, a text or a person.`;
+      const text = t("{n} {n:file|files} described. Check for brands, readable text or people: {risky}.", { n: done, risky: risky.length });
       setMessage({ text, show: ids.find((id) => risky.includes(id)) });
-    } else setMessage({ text: `${files(done)} described. Check the text, then save.` });
+    } else setMessage({ text: t("{n} {n:file|files} described. Read them through, then save.", { n: done }) });
     // The next thing to do is to read what came back.
     if (done && tabNow.current === "folder") select(ids.find((id) => risky.includes(id)) ?? ids[0]);
   }
 
   /** Adds a file made by the app right after the one it was made from. */
-  async function addMade(label: string, from: Item, make: (onProgress: (part: number) => void) => Promise<ScanItem>) {
+  async function addMade(label: Text, from: Item, make: (onProgress: (part: number) => void) => Promise<ScanItem>) {
     let added: Item | undefined;
     let failed = "";
     await run(label, [from.id], 1, async () => {
@@ -539,14 +551,14 @@ export function App() {
         if (added) update(added.id, { status: "error", error: failed });
       }
     });
-    if (!added && stop.current) setMessage({ text: "Stopped. Nothing was saved." });
-    else setMessage(failed ? { text: failed, error: true } : { text: `Saved ${added!.name}.`, show: added!.id });
+    if (!added && stop.current) setMessage({ text: t("Stopped. Nothing was saved.") });
+    else setMessage(failed ? { text: failed, error: true } : { text: t("Saved {name}.", { name: added!.name }), show: added!.id });
   }
 
   function trim(item: Item, start: number, end: number, changes: Changes) {
     // The AI sees only single frames, so it could not know.
     const from = changes.slower > 1 ? { ...item, note: [item.note, "slow motion"].filter(Boolean).join(", ") } : item;
-    return addMade(changes.steady ? "Steadying" : changes.degrees ? "Straightening" : "Trimming", from, (onProgress) => api.trim(item.id, start, end, changes, output, onProgress));
+    return addMade(changes.steady ? "Stabilizing" : changes.degrees ? "Straightening" : "Trimming", from, (onProgress) => api.trim(item.id, start, end, changes, output, onProgress));
   }
 
   /** The folder with finished files gets the CSV files of the new choice right away. */
@@ -564,7 +576,7 @@ export function App() {
 
   async function checkBrands({ id, info, kind }: Item) {
     if (!fits(checkPrice(info!, kind, maker, quality))) {
-      setMessage({ text: `This check would go over your limit of $${limit()} a month.`, error: true, limit: true });
+      setMessage({ text: overLimit(0), error: true, limit: true });
       return;
     }
     await run("Checking for brands", [id], 1, async () => {
@@ -573,7 +585,7 @@ export function App() {
         pay(price);
         update(id, found);
         const count = found.brands.length;
-        const text = count === 0 ? "No brands found." : count === 1 ? "Found 1 brand or text." : `Found ${count} brands or texts.`;
+        const text = count ? t("Found {n} {n:brand or label|brands or labels}.", { n: count }) : t("No brands found.");
         setMessage({ text, show: id });
       } catch (e) {
         pay((e as AiError).cost ?? 0);
@@ -622,15 +634,19 @@ export function App() {
       return;
     }
     const long = saving.short ? 0 : ids.filter((id) => byId.get(id)!.short).length;
-    if (failed) setMessage({ text: `Could not save ${files(failed)}.`, error: true });
-    else if (stopped) setMessage({ text: "Stopped." });
-    else if (long) setMessage({ text: `${files(ids.length)} saved. ${files(long)} with a long, repeated or accented name: agencies may not match ${long === 1 ? "it" : "them"} with the CSV.` });
+    if (failed) setMessage({ text: t("Could not save {n} {n:file|files}.", { n: failed }), error: true });
+    else if (stopped) setMessage({ text: t("Stopped.") });
+    else if (long) setMessage({ text: `${t("{n} {n:file|files} saved.", { n: ids.length })} ${t(ODD_NAMES, { n: long })}` });
     else {
       const empty = agencies.includes("shutterstock") && ids.some((id) => byId.get(id)!.kind === "video");
-      const csv = agenciesOf(agencies).some((agency) => agency.csv) ? ", with CSV files" : "";
+      const csv = agenciesOf(agencies).some((agency) => agency.csv);
       const total = countSaved(ids.length);
-      const thanks = total ? ` That makes ${total} with Kadrigo.` : "";
-      setMessage({ text: `${files(ids.length)} saved${csv}.${empty ? " Clips at Shutterstock need the CSV." : ""}${thanks}`, thanks: !!total, folder: output });
+      const text = [
+        t(csv ? "{n} {n:file|files} saved, with CSV files." : "{n} {n:file|files} saved.", { n: ids.length }),
+        ...(empty ? [t("Clips on Shutterstock need the CSV.")] : []),
+        ...(total ? [t("That makes {n} files done with Kadrigo.", { n: total })] : []),
+      ].join(" ");
+      setMessage({ text, thanks: !!total, folder: output });
     }
   }
 
@@ -642,10 +658,10 @@ export function App() {
       await api.writeCsvOnly(texts, agencies);
       const [short, convert] = [complete.filter((i) => i.short).length, complete.filter((i) => i.info?.fix).length];
       const notes = [
-        ...(short ? [`${files(short)} with a long, repeated or accented name: agencies may not match ${short === 1 ? "it" : "them"} with the CSV.`] : []),
-        ...(convert ? [`${files(convert)} in a format that agencies may not take. Save makes a converted copy.`] : []),
+        ...(short ? [t(ODD_NAMES, { n: short })] : []),
+        ...(convert ? [t("Agencies may refuse the format of {n} {n:file|files}. Save makes converted copies.", { n: convert })] : []),
       ];
-      setMessage({ text: [`CSV for ${files(texts.length)} saved next to the originals.`, ...notes].join(" "), folder: source });
+      setMessage({ text: [t("CSV for {n} {n:file|files} saved next to the originals.", { n: texts.length }), ...notes].join(" "), folder: source });
     } catch (e) {
       setMessage({ text: String(e), error: true });
     }
@@ -675,8 +691,8 @@ export function App() {
         update(id, { error: String(e) });
       }
     });
-    if (failed) setMessage({ text: `Could not remove metadata from ${files(failed)}.`, error: true, folder: done ? cleaned(source) : undefined });
-    else setMessage({ text: `${stop.current ? "Stopped. " : ""}${files(done)} without metadata saved in “${nameOf(cleaned(source))}”.`, folder: cleaned(source) });
+    if (failed) setMessage({ text: t("Could not remove metadata from {n} {n:file|files}.", { n: failed }), error: true, folder: done ? cleaned(source) : undefined });
+    else setMessage({ text: `${stop.current ? `${t("Stopped.")} ` : ""}${t("{n} {n:copy|copies} without metadata saved in “{folder}”.", { n: done, folder: nameOf(cleaned(source)) })}`, folder: cleaned(source) });
   }
 
   const edit = useCallback((id: number, draft: Draft) => update(id, { draft, status: isBlank(draft) ? "ready" : "described", error: undefined }), [update]);
@@ -713,7 +729,7 @@ export function App() {
       return { ...item, draft: { ...item.draft, keywords }, status: "described" as const, error: undefined };
     });
     setItems(next);
-    setMessage({ text: changed ? `Keywords changed in ${files(changed)}.` : "No keywords to change." });
+    setMessage({ text: changed ? t("Keywords changed in {n} {n:file|files}.", { n: changed }) : t("No keywords to change.") });
   }
   const describeOne = useRef(describe);
   describeOne.current = describe;
@@ -722,7 +738,7 @@ export function App() {
       const from = all.find((i) => i.name === all.find((item) => item.id === id)?.origin);
       return from?.draft ? all.map((i) => (i.id === id ? { ...i, draft: { ...from.draft! }, person: from.person, status: "described" } : i)) : all;
     });
-    setMessage({ text: "Copied. Check that the text still fits.", show: id });
+    setMessage({ text: t("Copied. Make sure it still fits this file."), show: id });
   }, []);
   const leaveOut = useCallback(
     (id: number, out: boolean) => {
@@ -778,33 +794,33 @@ export function App() {
   function fileTools(item: Item): Action[][] {
     const busy = !!work;
     const { id } = item;
-    if (item.out) return [[{ icon: "undo", label: "Put back", disabled: busy, run: () => leaveOut(id, false) }]];
+    if (item.out) return [[{ icon: "undo", label: t("Put back"), disabled: busy, run: () => leaveOut(id, false) }]];
     const empty = !item.draft || isBlank(item.draft);
     const commercial = licenseOf(item, shared) === "commercial";
     return [
       item.info ? [
-        ...(ready ? [{ icon: "again" as const, label: empty ? "Describe with AI" : "Describe again", disabled: busy, run: () => again(id) }] : []),
-        ...(ready && maker !== "local" && commercial ? [{ icon: "search" as const, label: "Check for brands", disabled: busy, run: () => setChecking(id) }] : []),
+        ...(ready ? [{ icon: "again" as const, label: empty ? t("Describe with AI") : t("Describe again"), disabled: busy, run: () => again(id) }] : []),
+        ...(ready && maker !== "local" && commercial ? [{ icon: "search" as const, label: t("Check for brands"), disabled: busy, run: () => setChecking(id) }] : []),
       ] : [],
       item.info ? [
-        ...(item.kind === "video" ? [{ icon: "trim" as const, label: "Trim", disabled: busy, run: () => openTrim(id) }] : []),
-        { icon: "retouch", label: "Retouch", disabled: busy, run: () => setRetouching(id) },
-        { icon: "clean", label: "Remove metadata", title: "Saves a copy without any texts, camera, date and place. The original stays as it is", disabled: busy, run: () => askClean([id]) },
+        ...(item.kind === "video" ? [{ icon: "trim" as const, label: t("Trim"), disabled: busy, run: () => openTrim(id) }] : []),
+        { icon: "retouch", label: t("Retouch"), disabled: busy, run: () => setRetouching(id) },
+        { icon: "clean", label: t("Remove metadata"), title: t("Saves a copy without descriptions, camera data, date and place. The original stays as it is."), disabled: busy, run: () => askClean([id]) },
       ] : [],
-      [{ icon: "leave", label: "Leave out", title: "The file stays in its folder", disabled: busy, run: () => leaveOut(id, true) }],
+      [{ icon: "leave", label: t("Leave out"), title: t("The file stays in its folder"), disabled: busy, run: () => leaveOut(id, true) }],
     ];
   }
   function folderTools(): Action[][] {
     const busy = !!work;
     return [
       [
-        ...(ready && texts.length > 1 ? [{ icon: "again" as const, label: "Describe all again", disabled: busy, run: () => setAgainOpen(true) }] : []),
-        ...(complete.length && agenciesOf(agencies).some((agency) => agency.csv) ? [{ icon: "agency" as const, label: "Save only the CSV", title: "Puts the CSV files next to the originals. No copies are made", disabled: busy, run: saveCsv }] : []),
-        ...(used.length ? [{ icon: "clean" as const, label: `Remove metadata from ${files(used.length)}`, title: "Saves copies without any texts, camera, date and place. The originals stay as they are", disabled: busy, run: () => askClean(ids(used)) }] : []),
+        ...(ready && texts.length > 1 ? [{ icon: "again" as const, label: t("Describe all again"), disabled: busy, run: () => setAgainOpen(true) }] : []),
+        ...(complete.length && agenciesOf(agencies).some((agency) => agency.csv) ? [{ icon: "agency" as const, label: t("Save only the CSV"), title: t("Puts the CSV files next to the originals. No copies are made."), disabled: busy, run: saveCsv }] : []),
+        ...(used.length ? [{ icon: "clean" as const, label: t("Remove metadata from {n} {n:file|files}", { n: used.length }), title: t("Saves copies without descriptions, camera data, date and place. The originals stay as they are."), disabled: busy, run: () => askClean(ids(used)) }] : []),
       ],
       [
-        ...(saved ? [{ icon: "folder" as const, label: "Open folder with copies", run: () => showFolder(output) }] : []),
-        { icon: "undo", label: "Reload files", disabled: busy, run: () => openSource(source) },
+        ...(saved ? [{ icon: "folder" as const, label: t("Open folder with copies"), run: () => showFolder(output) }] : []),
+        { icon: "undo", label: t("Reload files"), disabled: busy, run: () => openSource(source) },
       ],
     ];
   }
@@ -831,54 +847,54 @@ export function App() {
 
   const folderPanel = (
     <div className="panel">
-      <Section title="Folders">
-        <Folder label="Originals" path={source} onPick={pickSource} disabled={!!work} />
+      <Section title={t("Folders")}>
+        <Folder label={t("Originals")} path={source} onPick={pickSource} disabled={!!work} />
         {Object.keys(others).length > 0 && (
           <p className="hint">
             Not on the list: {Object.entries(others).map(([type, count]) => `${count} ${type}`).join(", ")}
           </p>
         )}
-        <Folder label="Save copies to" path={output} onPick={pickOutput} disabled={!!work} />
+        <Folder label={t("Save copies to")} path={output} onPick={pickOutput} disabled={!!work} />
       </Section>
 
       {items.length > 0 && (
-        <Section title="License">
-          <fieldset className="segments" disabled={!!work} aria-label="License">
+        <Section title={t("License")}>
+          <fieldset className="segments" disabled={!!work} aria-label={t("License")}>
             <label>
-              <input type="radio" checked={license === "commercial"} onChange={() => setAll({ license: "commercial" })} /> Commercial
+              <input type="radio" checked={license === "commercial"} onChange={() => setAll({ license: "commercial" })} /> {t("Commercial")}
             </label>
             <label>
-              <input type="radio" checked={license === "editorial"} onChange={() => setAll({ license: "editorial" })} /> Editorial
+              <input type="radio" checked={license === "editorial"} onChange={() => setAll({ license: "editorial" })} /> {t("Editorial")}
             </label>
           </fieldset>
           {license === "editorial" && (
             <fieldset className="place" disabled={!!work}>
-              <input aria-label="City for all files" placeholder="City" value={place.city} onChange={(e) => setAll({ place: { city: e.target.value } })} />
-              <input aria-label="Country for all files" placeholder="Country" value={place.country} onChange={(e) => setAll({ place: { country: e.target.value } })} />
-              <input aria-label="Date for all files" title="Leave empty to use the date from each file" type="date" value={place.date} onChange={(e) => setAll({ place: { date: e.target.value } })} />
+              <input aria-label={t("City for all files")} placeholder={t("City")} value={place.city} onChange={(e) => setAll({ place: { city: e.target.value } })} />
+              <input aria-label={t("Country for all files")} placeholder={t("Country")} value={place.country} onChange={(e) => setAll({ place: { country: e.target.value } })} />
+              <input aria-label={t("Date for all files")} title={t("Leave empty to use the date from each file")} type="date" value={place.date} onChange={(e) => setAll({ place: { date: e.target.value } })} />
             </fieldset>
           )}
         </Section>
       )}
 
       {items.length > 0 && ready && (
-        <Section title="AI">
+        <Section title={t("AI")}>
           <label className="field">
             <span>
-              Notes for the AI <span className="hint">optional, any language</span>
+              {t("Notes for the AI")} <span className="hint">{t("optional")}</span>
             </span>
-            <textarea rows={3} placeholder="Baltic Sea near Łeba, September, drone" value={note} onChange={(e) => setNote(e.target.value)} />
+            <textarea rows={3} placeholder={t("Baltic Sea near Łeba, September, drone")} title={t("Descriptions are in English. If you need another language, say so here.")} value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
           {maker === "local" ? (
-            <p className="hint">{chosen.model} on this computer, free</p>
+            <p className="hint">{t("{model} on this computer, free", { model: chosen.model })}</p>
           ) : (
-            <fieldset className="segments" disabled={!!work} aria-label="Quality">
+            <fieldset className="segments" disabled={!!work} aria-label={t("Quality")}>
               <label>
-                <input type="radio" checked={quality === "fast"} onChange={() => setQuality("fast")} /> Fast
+                <input type="radio" checked={quality === "fast"} onChange={() => setQuality("fast")} /> {t("Fast")}
               </label>
               <label>
-                <input type="radio" checked={quality === "precise"} onChange={() => setQuality("precise")} /> Precise
-                <span className="hint">{timesMore(maker)}× the price</span>
+                <input type="radio" checked={quality === "precise"} onChange={() => setQuality("precise")} /> {t("Precise")}
+                <span className="hint">{t("{n}× the price", { n: timesMore(maker) })}</span>
               </label>
             </fieldset>
           )}
@@ -897,36 +913,36 @@ export function App() {
           <h1><Logo /> <span>Kadrigo</span></h1>
           <UpdateButton busy={!!work} onLeave={keepAll} onDownload={() => openPage("download")} />
         </header>
-        <nav aria-label="Main">
-          <NavButton icon="home" label="Home" current={!source && !inHistory} disabled={!!work} onClick={goHome} />
-          <NavButton icon="history" label="History" current={inHistory} onClick={() => (flush(), setInHistory(true))} />
+        <nav aria-label={t("Main")}>
+          <NavButton icon="home" label={t("Home")} current={!source && !inHistory} disabled={!!work} onClick={goHome} />
+          <NavButton icon="history" label={t("History")} current={inHistory} onClick={() => (flush(), setInHistory(true))} />
         </nav>
-        <nav aria-label="Folders" className="folders">
-          {folders.some((folder) => folder.shown) && <h3>Folders</h3>}
+        <nav aria-label={t("Folders")} className="folders">
+          {folders.some((folder) => folder.shown) && <h3>{t("Folders")}</h3>}
           {folders.filter((folder) => folder.shown).map((folder) => {
             const here = folder.path === source;
-            const unsaved = folder.unsaved ? `${files(folder.unsaved)} not saved yet` : "";
+            const unsaved = folder.unsaved ? t("{n} {n:file|files} not saved yet", { n: folder.unsaved }) : "";
             return (
               <div key={folder.path}>
                 <button aria-label={folder.path} title={[folder.path, unsaved].filter(Boolean).join("\n")} aria-current={here && !inHistory ? "page" : undefined} disabled={!!work && !here} onClick={() => (here ? setInHistory(false) : openSource(folder.path))}>
                   <Icon name="folder" /> <i>{nameOf(folder.path).slice(0, 2)}</i> <span>{nameOf(folder.path)}</span>
                   {unsaved && <b aria-label={unsaved}>{folder.unsaved}</b>}
                 </button>
-                <button className="remove" aria-label={`Remove ${folder.path} from the list`} title="Remove from the list. The files and their texts stay." disabled={!!work} onClick={() => removeFolder(folder)}><Icon name="close" /></button>
+                <button className="remove" aria-label={t("Remove {name} from the list", { name: folder.path })} title={t("Remove from the list. The files and their descriptions stay.")} disabled={!!work} onClick={() => removeFolder(folder)}><Icon name="close" /></button>
               </div>
             );
           })}
         </nav>
-        <nav aria-label="App">
-          <NavButton icon="agency" label="Agencies" disabled={!!work} onClick={() => setAgenciesOpen(true)} />
-          {!ready && <NavButton icon="key" label="Set up AI" onClick={() => setKeyOpen(true)} />}
-          <NavButton icon="guide" label="Guide" onClick={() => setGuideOpen(true)} />
-          <NavButton icon="talk" label="Feedback" onClick={() => setFeedbackOpen(true)} />
-          <NavButton icon="settings" label="Settings" onClick={() => setSettingsOpen(true)} />
+        <nav aria-label={t("App")}>
+          <NavButton icon="agency" label={t("Agencies")} disabled={!!work} onClick={() => setAgenciesOpen(true)} />
+          {!ready && <NavButton icon="key" label={t("Set up AI")} onClick={() => setKeyOpen(true)} />}
+          <NavButton icon="guide" label={t("Guide")} onClick={() => setGuideOpen(true)} />
+          <NavButton icon="talk" label={t("Feedback")} onClick={() => setFeedbackOpen(true)} />
+          <NavButton icon="settings" label={t("Settings")} onClick={() => setSettingsOpen(true)} />
           <div className="last">
             <span className="hint version">{version} alpha</span>
-            <button className="donate" aria-label="Donate" title="Kadrigo is free. If it helps you, you can support it." onClick={() => openPage("donate")}>
-              <Icon name="heart" /> <span>Donate</span>
+            <button className="donate" aria-label={t("Donate")} title={t("Kadrigo is free. If you find it useful, you can support it.")} onClick={() => openPage("donate")}>
+              <Icon name="heart" /> <span>{t("Donate")}</span>
             </button>
           </div>
         </nav>
@@ -935,7 +951,7 @@ export function App() {
       {inHistory && <History />}
       {!source && (
         <main className="landing" hidden={inHistory}>
-          <Home onPick={pickSource} message={message?.error ? message.text : ""} />
+          <Home onPick={pickSource} message={message?.error ? said(message.text) : ""} />
         </main>
       )}
       {source && (
@@ -943,21 +959,21 @@ export function App() {
           <header className="title">
             <h2 title={source}>{nameOf(source)}</h2>
             {items.length > 1 && (
-              <nav className="views" aria-label="Show">
+              <nav className="views" aria-label={t("Show")}>
                 {VIEWS.filter((name) => parts.get(name)!.length || name === "All").map((name) => (
                   <button
                     key={name}
                     aria-pressed={name === (view?.name ?? "All")}
                     onClick={() => setView(name === "All" ? null : { name, ids: new Set(parts.get(name)) })}
                   >
-                    {name} <span className="count">{parts.get(name)!.length}</span>
+                    {t(name)} <span className="count">{parts.get(name)!.length}</span>
                   </button>
                 ))}
               </nav>
             )}
           </header>
 
-          <section className="tiles" aria-label="Files" ref={grid} onContextMenu={(e) => (e.preventDefault(), setMenu({ at: { x: e.clientX, y: e.clientY } }))}>
+          <section className="tiles" aria-label={t("Files")} ref={grid} onContextMenu={(e) => (e.preventDefault(), setMenu({ at: { x: e.clientX, y: e.clientY } }))}>
             {listed.map((item) => (
               <Tile key={item.id} item={item} current={tab === "file" && item.id === selected} check={toLookAt.has(item.id)} onSelect={select} onView={setViewed} onMenu={openMenu} />
             ))}
@@ -973,51 +989,51 @@ export function App() {
                   </>
                 ) : message ? (
                   <>
-                    <span className={message.error ? "error" : ""}>{message.text}</span>
+                    <span className={message.error ? "error" : ""}>{said(message.text)}</span>
                     {show !== undefined && (
                       <button className="link" onClick={() => showFile(show)}>
-                        Show
+                        {t("Show")}
                       </button>
                     )}
-                    {message.folder && <button className="link" onClick={() => showFolder(message.folder!)}>Open folder</button>}
-                    {message.thanks && <button className="link" onClick={() => openPage("donate")}>Support Kadrigo</button>}
-                    {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>Change the limit</button>}
+                    {message.folder && <button className="link" onClick={() => showFolder(message.folder!)}>{t("Open folder")}</button>}
+                    {message.thanks && <button className="link" onClick={() => openPage("donate")}>{t("Support Kadrigo")}</button>}
+                    {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>{t("Change the limit")}</button>}
                   </>
                 ) : (
                   <span>
                     {files(used.length)}
-                    {waiting.length > 0 && ready && maker !== "local" && `, ${roughly(estimate(waiting.map((i) => i.kind), maker, quality))} with AI`}
+                    {waiting.length > 0 && ready && maker !== "local" && `, ${t("{price} with AI", { price: roughly(estimate(waiting.map((i) => i.kind), maker, quality)) })}`}
                   </span>
                 )}
                 {loading && (
                   <span className="hint">
-                    Loading {loading.done} of {loading.total}
-                    {!work && <progress aria-label="Loading files" value={loading.done} max={loading.total} />}
+                    {t("Loading {done} of {total}", loading)}
+                    {!work && <progress aria-label={t("Loading files")} value={loading.done} max={loading.total} />}
                   </span>
                 )}
                 {cost > 0 && <span className="hint">AI: {dollars(cost)}</span>}
               </div>
               {work ? (
-                work.total > 0 && <button onClick={stopWork}>Stop</button>
+                work.total > 0 && <button onClick={stopWork}>{t("Stop")}</button>
               ) : (
                 <>
                   {items.length > 0 && (
-                    <button className="square" aria-haspopup="menu" aria-label="More for the whole folder" title="More for the whole folder" onClick={(e) => setMenu({ at: under(e.currentTarget) })}><Icon name="more" /></button>
+                    <button className="square" aria-haspopup="menu" aria-label={t("More options for the folder")} title={t("More options for the folder")} onClick={(e) => setMenu({ at: under(e.currentTarget) })}><Icon name="more" /></button>
                   )}
-                  {untouched.length > 0 && <button onClick={writeMyself}>Write myself</button>}
+                  {untouched.length > 0 && <button onClick={writeMyself}>{t("Write myself")}</button>}
                   {waiting.length > 0 && (
                     <button
                       className={untouched.length ? "primary" : ""}
                       onClick={() => (ready ? describe(ids(waiting)) : setKeyOpen(true))}
                     >
-                      {ready ? `Describe ${files(waiting.length)} with AI` : "Use AI"}
+                      {ready ? t("Describe {n} {n:file|files} with AI", { n: waiting.length }) : t("Use AI")}
                     </button>
                   )}
                   {unsaved.length > 0 && (
-                    <button className={untouched.length ? "" : "primary"} onClick={() => askSave(ids(unsaved))}>Save {files(unsaved.length)}</button>
+                    <button className={untouched.length ? "" : "primary"} onClick={() => askSave(ids(unsaved))}>{t("Save {n} {n:file|files}", { n: unsaved.length })}</button>
                   )}
                   {saved && !waiting.length && !unsaved.length && (
-                    <button className="primary" onClick={goHome}>Tag another folder</button>
+                    <button className="primary" onClick={goHome}>{t("Describe another folder")}</button>
                   )}
                 </>
               )}
@@ -1025,10 +1041,10 @@ export function App() {
           )}
 
           {items.length > 0 && (
-            <aside className="inspector" aria-label="Details">
+            <aside className="inspector" aria-label={t("Details")}>
               <div className="tabs" role="tablist">
-                <button role="tab" aria-selected={tab === "file"} onClick={() => (current ? setTab("file") : listed[0] && select(listed[0].id))}>File</button>
-                <button role="tab" aria-selected={tab === "folder"} onClick={() => setTab("folder")}>Whole folder</button>
+                <button role="tab" aria-selected={tab === "file"} onClick={() => (current ? setTab("file") : listed[0] && select(listed[0].id))}>{t("File")}</button>
+                <button role="tab" aria-selected={tab === "folder"} onClick={() => setTab("folder")}>{t("Whole folder")}</button>
               </div>
               {tab === "file" && current ? (
                 <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onMenu={openMenu} onLeaveOut={leaveOut} warning={warnings.get(current.id) ?? ""} />
@@ -1041,12 +1057,12 @@ export function App() {
       {menu && (
         <Menu
           at={menu.at}
-          label={menu.id === undefined ? "Whole folder" : "File"}
+          label={menu.id === undefined ? t("Whole folder") : t("File")}
           groups={menu.id === undefined ? folderTools() : fileTools(items.find((i) => i.id === menu.id)!)}
           onClose={() => setMenu(null)}
         />
       )}
-      {dragged && <div className="drop">Drop to open this folder</div>}
+      {dragged && <div className="drop">{t("Drop to open this folder")}</div>}
       {keyOpen && <KeyDialog chosen={chosen} onChange={chooseAi} onClose={() => setKeyOpen(false)} />}
       {agenciesOpen && <AgenciesDialog chosen={agencies} onChange={changeAgencies} onClose={() => setAgenciesOpen(false)} />}
       {settingsOpen && (
@@ -1060,6 +1076,7 @@ export function App() {
           onShort={(short) => changeSaving({ short }, (i) => i.short)}
           onConvert={(convert) => changeSaving({ convert }, (i) => i.info?.fix)}
           onSilent={(silent) => changeSaving({ silent }, (i) => i.info?.sound)}
+          onLanguage={speak}
           onKey={() => setKeyOpen(true)}
           onNews={() => setNews(latest())}
           onAgencies={() => setAgenciesOpen(true)}
@@ -1069,7 +1086,7 @@ export function App() {
       {feedbackOpen && (
         <FeedbackDialog
           details={reportOf(
-            [`Kadrigo ${version} alpha`, `AI: ${ready ? NAMES[maker].name + (maker === "local" ? ` (${chosen.model})` : "") : "not set up"}`, `Agencies: ${namesOf(agenciesOf(agencies)) || "none"}`],
+            [`Kadrigo ${version} alpha`, `AI: ${ready ? NAMES[maker].name + (maker === "local" ? ` (${chosen.model})` : "") : "not set up"}`, `Agencies: ${namesOf(agenciesOf(agencies), "and") || "none"}`],
             items,
             errors.current,
             [source, output],
@@ -1078,7 +1095,7 @@ export function App() {
         />
       )}
       {news.length > 0 && <NewsDialog news={news} onClose={() => setNews([])} />}
-      {guideOpen && <Guide onClose={closeGuide} />}
+      {guideOpen && <Guide onLanguage={speak} onClose={closeGuide} />}
       {toCheck && (
         <CheckDialog
           name={toCheck.name}
@@ -1113,7 +1130,7 @@ export function App() {
       {againOpen && (
         <AgainDialog
           count={texts.length}
-          price={maker === "local" ? "nothing" : dollars(estimate(texts.map((i) => i.kind), maker, quality))}
+          price={maker === "local" ? dollars(0) : dollars(estimate(texts.map((i) => i.kind), maker, quality))}
           onClose={() => setAgainOpen(false)}
           onDescribe={() => describe(ids(texts))}
         />
@@ -1148,14 +1165,14 @@ function NavButton(props: { icon: IconName; label: string; title?: string; curre
 function Home(props: { onPick: () => void; message: string }) {
   return (
     <section className="home">
-      <h2>Tag your stock photos and clips</h2>
-      <p>Titles, descriptions and keywords, saved inside copies of your files.</p>
+      <h2>{t("Describe your stock photos and clips")}</h2>
+      <p>{t("Kadrigo writes titles, descriptions and keywords into copies of your files.")}</p>
       <div className="zone">
         <Icon name="folder" />
-        <button className="primary big" onClick={props.onPick}>Choose folder</button>
-        <p>or drag it here</p>
-        <p className="hint">Photos: JPG, PNG, HEIC, TIFF, WebP, AVIF, BMP</p>
-        <p className="hint">Clips: MP4, MOV, M4V, MKV, AVI, WebM, MTS, MPG, WMV, 3GP</p>
+        <button className="primary big" onClick={props.onPick}>{t("Choose folder")}</button>
+        <p>{t("or drag it here")}</p>
+        <p className="hint">{t("Photos: JPG, PNG, HEIC, TIFF, WebP, AVIF, BMP")}</p>
+        <p className="hint">{t("Clips: MP4, MOV, M4V, MKV, AVI, WebM, MTS, MPG, WMV, 3GP")}</p>
       </div>
       {props.message && <p className="error" role="alert">{props.message}</p>}
     </section>
@@ -1181,7 +1198,7 @@ function Folder(props: { label: string; path: string; onPick: () => void; disabl
       <span className="path" title={props.path}><bdi>{props.path}</bdi></span>
       <div className="buttons">
         {props.children}
-        <button onClick={props.onPick} disabled={props.disabled}>Change</button>
+        <button onClick={props.onPick} disabled={props.disabled}>{t("Change")}</button>
       </div>
     </div>
   );
@@ -1195,31 +1212,36 @@ function BulkKeywords(props: { disabled: boolean; onChange: (change: (text: stri
     setText("");
   };
   return (
-    <Section title="Keywords in all files">
+    <Section title={t("Keywords in all files")}>
       <fieldset className="bulk" disabled={props.disabled}>
-        <input aria-label="Keywords" placeholder="boat, harbor" value={text} onChange={(e) => setText(e.target.value)} />
-        <button disabled={!words.length} onClick={() => apply((k) => addKeywords(k, words, LIMITS.keywords))}>Add to all</button>
-        <button disabled={!words.length} onClick={() => apply((k) => removeKeywords(k, words))}>Remove from all</button>
+        <input aria-label={t("Keywords")} placeholder={t("boat, harbor")} value={text} onChange={(e) => setText(e.target.value)} />
+        <button disabled={!words.length} onClick={() => apply((k) => addKeywords(k, words, LIMITS.keywords))}>{t("Add to all")}</button>
+        <button disabled={!words.length} onClick={() => apply((k) => removeKeywords(k, words))}>{t("Remove from all")}</button>
       </fieldset>
     </Section>
   );
 }
 
+const ODD_NAMES = "{n} {n:file has|files have} a long, repeated or accented name, so agencies may not match {n:it|them} with the CSV.";
+/** `done` files were described before the limit. */
+const overLimit = (done: number) =>
+  [...(done ? [t("{n} {n:file|files} described.", { n: done })] : []), t("Going on would exceed your monthly limit of {price}.", { price: dollars(limit()!) })].join(" ");
+
 /** Ready for texts now or in a moment. */
 const isWaiting = (item: Item) => !!item.info || item.status === "loading";
 
 const stateOf = ({ label, done, total, part }: Work) =>
-  part !== undefined ? `${label}: ${Math.floor(part * 100)}%` : total > 0 ? `${label}: ${done} of ${total}` : label;
+  part !== undefined ? `${t(label)}: ${Math.floor(part * 100)}%` : total > 0 ? t("{what}: {done} of {total}", { what: t(label), done, total }) : t(label);
 
 function CloseDialog({ work, onLeave, onClose }: { work: Work; onLeave: () => void; onClose: () => void }) {
   const dialog = useModal();
   return (
     <dialog ref={dialog} onClose={onClose}>
-      <h2>Close Kadrigo now?</h2>
-      <p>It is not done yet. {stateOf(work)}.</p>
+      <h2>{t("Close Kadrigo now?")}</h2>
+      <p>{t("Work is still in progress. {state}.", { state: stateOf(work) })}</p>
       <div className="actions">
-        <button className="quiet" onClick={onLeave}>Close</button>
-        <button data-first className="primary" onClick={onClose}>Keep working</button>
+        <button className="quiet" onClick={onLeave}>{t("Close")}</button>
+        <button data-first className="primary" onClick={onClose}>{t("Keep working")}</button>
       </div>
     </dialog>
   );
@@ -1229,10 +1251,10 @@ function AgainDialog(props: { count: number; price: string; onClose: () => void;
   const dialog = useModal();
   return (
     <dialog ref={dialog} onClose={props.onClose}>
-      <h2>Describe {files(props.count)} again?</h2>
-      <p>New texts replace the current ones, including your edits. Estimated cost: {props.price}.</p>
+      <h2>{t("Describe {n} {n:file|files} again?", { n: props.count })}</h2>
+      <p>{t("New descriptions will replace the current ones, including your edits. Estimated cost: {price}.", { price: props.price })}</p>
       <div className="actions">
-        <button className="quiet" onClick={props.onClose}>Cancel</button>
+        <button className="quiet" onClick={props.onClose}>{t("Cancel")}</button>
         <button
           className="primary"
           onClick={() => {
@@ -1240,7 +1262,7 @@ function AgainDialog(props: { count: number; price: string; onClose: () => void;
             props.onDescribe();
           }}
         >
-          Describe again
+          {t("Describe again")}
         </button>
       </div>
     </dialog>
@@ -1255,12 +1277,12 @@ function ReplaceDialog(props: { found: number; rest: number; onClose: () => void
   };
   return (
     <dialog ref={dialog} onClose={props.onClose}>
-      <h2>Replace {files(props.found)}?</h2>
-      <p>The folder already has copies with the same names.</p>
+      <h2>{t("Replace {n} {n:file|files}?", { n: props.found })}</h2>
+      <p>{t("The folder already has copies with the same names.")}</p>
       <div className="actions">
-        <button className="quiet" onClick={props.onClose}>Cancel</button>
-        {props.rest > 0 && <button onClick={choose(props.onSkip)}>Save only new</button>}
-        <button className="primary" onClick={choose(props.onReplace)}>Replace</button>
+        <button className="quiet" onClick={props.onClose}>{t("Cancel")}</button>
+        {props.rest > 0 && <button onClick={choose(props.onSkip)}>{t("Save only new")}</button>}
+        <button className="primary" onClick={choose(props.onReplace)}>{t("Replace")}</button>
       </div>
     </dialog>
   );

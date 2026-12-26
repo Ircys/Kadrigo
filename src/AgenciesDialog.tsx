@@ -1,5 +1,6 @@
 import { AGENCIES, rulesOf, type Agency, type AgencyId } from "./agencies";
 import { api } from "./api";
+import { t } from "./language";
 import { useModal } from "./modal";
 
 type Props = { chosen: AgencyId[]; onChange: (chosen: AgencyId[]) => void; onClose: () => void };
@@ -11,8 +12,8 @@ export function AgenciesDialog({ chosen, onChange, onClose }: Props) {
 
   return (
     <dialog ref={dialog} className="agencies" onClose={onClose}>
-      <h2>Agencies</h2>
-      <p>Tick the ones you sell on.</p>
+      <h2>{t("Agencies")}</h2>
+      <p>{t("Select the ones you sell on. Kadrigo will check your files against their requirements and prepare their CSV files.")}</p>
       <ul>
         {AGENCIES.map((agency) => (
           <li key={agency.id}>
@@ -22,9 +23,9 @@ export function AgenciesDialog({ chosen, onChange, onClose }: Props) {
           </li>
         ))}
       </ul>
-      <p className="hint">Rules checked in December 2026. Agencies change them, so look at their pages too.</p>
+      <p className="hint">{t("As of December 2026. Agencies change their requirements, so check their websites too.")}</p>
       <div className="actions">
-        <button data-first className="primary" onClick={onClose}>Done</button>
+        <button data-first className="primary" onClick={onClose}>{t("Done")}</button>
       </div>
     </dialog>
   );
@@ -33,7 +34,7 @@ export function AgenciesDialog({ chosen, onChange, onClose }: Props) {
 function Rules({ agency }: { agency: Agency }) {
   return (
     <details>
-      <summary aria-label={`Rules of ${agency.name}`}>Rules</summary>
+      <summary aria-label={t("Requirements of {name}", { name: agency.name })}>{t("Requirements")}</summary>
       <dl>
         {rulesOf(agency).map(([name, text]) => (
           <div key={name}>
@@ -43,11 +44,11 @@ function Rules({ agency }: { agency: Agency }) {
         ))}
       </dl>
       <ul>
-        {agency.notes.map((note) => <li key={note}>{note}</li>)}
+        {agency.notes.map((note) => <li key={note}>{t(note)}</li>)}
       </ul>
       <p>
-        <button className="link" onClick={() => api.openPage({ rules: agency.id })}>Rules on its page</button>{" "}
-        <button className="link" onClick={() => api.openPage({ upload: agency.id })}>Agency website</button>
+        <button className="link" onClick={() => api.openPage({ rules: agency.id })}>{t("Requirements on the website")}</button>{" "}
+        <button className="link" onClick={() => api.openPage({ upload: agency.id })}>{t("Agency website")}</button>
       </p>
     </details>
   );

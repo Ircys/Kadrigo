@@ -1,3 +1,4 @@
+import { t } from "./language";
 import { useModal } from "./modal";
 
 type Props = { name: string; company: string; clip: boolean; pictures: number; price: string; onClose: () => void; onTrim: () => void; onCheck: () => void };
@@ -11,19 +12,19 @@ export function CheckDialog({ name, company, clip, pictures, price, onClose, onT
   };
   return (
     <dialog ref={dialog} onClose={onClose}>
-      <h2>Check {name} for brands?</h2>
+      <h2>{t("Check {name} for brands?", { name })}</h2>
       <p>
-        The AI will look at {pictures} large {clip ? "frames of this clip" : "parts of this photo"}. {company} charges your own API account for it,
-        here {price}. Kadrigo gets nothing from it.
+        {t(clip ? "The AI will examine {n} large frames of this clip." : "The AI will examine {n} large parts of this photo.", { n: pictures })}{" "}
+        {t("Cost: {price}, charged to your {company} account.", { price, company })}
       </p>
       {clip && (
-        <p>Do you already know which part has no logos? Trim the clip to it first. A shorter clip costs less to check.</p>
+        <p>{t("A shorter clip costs less to check. If you know which part has no logos, trim the clip first.")}</p>
       )}
-      <p className="hint">The check looks for brands and readable texts. It does not look for faces.</p>
+      <p className="hint">{t("The check covers brands and readable text, but not faces.")}</p>
       <div className="actions">
-        <button className="quiet" onClick={onClose}>Cancel</button>
-        {clip && <button onClick={leave(onTrim)}>Trim first</button>}
-        <button data-first className="primary" onClick={leave(onCheck)}>Check</button>
+        <button className="quiet" onClick={onClose}>{t("Cancel")}</button>
+        {clip && <button onClick={leave(onTrim)}>{t("Trim first")}</button>}
+        <button data-first className="primary" onClick={leave(onCheck)}>{t("Check")}</button>
       </div>
     </dialog>
   );

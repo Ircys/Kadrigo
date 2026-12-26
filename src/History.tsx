@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type PastEntry } from "./api";
+import { language, said, t } from "./language";
 
 const PAGE = 40;
 type Row = PastEntry & { thumb: string };
@@ -45,25 +46,25 @@ export function History() {
   return (
     <main className="past-files">
       <section className="history-top">
-        <h2>History</h2>
-        <input type="search" aria-label="Search history" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <h2>{t("History")}</h2>
+        <input type="search" aria-label={t("Search history")} placeholder={t("Search")} value={search} onChange={(e) => setSearch(e.target.value)} />
       </section>
-      {error && <p className="error" role="alert">{error}</p>}
-      {rows?.length === 0 && <p className="hint">{search ? "Nothing found." : "Files you describe will show up here."}</p>}
+      {error && <p className="error" role="alert">{said(error)}</p>}
+      {rows?.length === 0 && <p className="hint">{search ? t("Nothing found.") : t("The files you describe will appear here.")}</p>}
       <section className="list">
         {rows?.map((row) => <Past key={row.id} row={row} onRemove={() => attempt(remove(row.id))} onError={setError} />)}
       </section>
-      {more && <button className="more" onClick={() => attempt(showMore())}>Show more</button>}
+      {more && <button className="more" onClick={() => attempt(showMore())}>{t("Show more")}</button>}
     </main>
   );
 }
 
 function Past({ row, onRemove, onError }: { row: Row; onRemove: () => void; onError: (text: string) => void }) {
-  const day = new Date(row.updated * 1000).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
+  const day = new Date(row.updated * 1000).toLocaleDateString(language, { day: "numeric", month: "short", year: "numeric" });
   const texts = [
-    ["title", row.title],
-    ["description", row.dateline + row.description],
-    ["keywords", row.keywords.join(", ")],
+    [t("Copy the title"), row.title],
+    [t("Copy the description"), row.dateline + row.description],
+    [t("Copy the keywords"), row.keywords.join(", ")],
   ] as const;
   return (
     <article className="card past">
@@ -73,11 +74,11 @@ function Past({ row, onRemove, onError }: { row: Row; onRemove: () => void; onEr
           <h3 title={row.name}>{row.name}</h3>
           <span className="hint">
             {day}
-            {row.license === "editorial" && " · Editorial"}
+            {row.license === "editorial" && ` · ${t("Editorial")}`}
           </span>
         </header>
         {texts.map(([name, text]) => text && <Copyable key={name} name={name} text={text} onError={onError} />)}
-        <button className="link dim" onClick={onRemove}>Delete from history</button>
+        <button className="link dim" onClick={onRemove}>{t("Delete from history")}</button>
       </div>
     </article>
   );
@@ -93,8 +94,8 @@ function Copyable({ name, text, onError }: { name: string; text: string; onError
   return (
     <div className="copyable">
       <p>{text}</p>
-      <button aria-label={`Copy ${name}`} onClick={() => api.copy(text).then(() => setCopied(true), (e) => onError(String(e)))}>
-        {copied ? "Copied" : "Copy"}
+      <button aria-label={name} onClick={() => api.copy(text).then(() => setCopied(true), (e) => onError(String(e)))}>
+        {copied ? t("Copied") : t("Copy")}
       </button>
     </div>
   );

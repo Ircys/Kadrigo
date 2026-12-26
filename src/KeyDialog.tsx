@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type AiError } from "./api";
+import { rich, said, t } from "./language";
 import { MAKERS, NAMES, type Chosen, type Maker } from "./makers";
 import { limit, setLimit, spent } from "./spending";
 import { dollars } from "./text";
@@ -84,10 +85,10 @@ export function KeyDialog({ chosen, onClose, onChange }: Props) {
   return (
     <dialog ref={dialog} onClose={onClose}>
       <h2>AI</h2>
-      <fieldset className="segments" disabled={busy} aria-label="Whose AI">
+      <fieldset className="segments" disabled={busy} aria-label={t("Whose AI")}>
         {MAKERS.map((id) => (
           <label key={id}>
-            <input type="radio" name="maker" checked={maker === id} onChange={() => setMaker(id)} /> {NAMES[id].name}
+            <input type="radio" name="maker" checked={maker === id} onChange={() => setMaker(id)} /> {id === "local" ? t("Local") : NAMES[id].name}
           </label>
         ))}
       </fieldset>
@@ -100,45 +101,45 @@ export function KeyDialog({ chosen, onClose, onChange }: Props) {
       >
         {local ? (
           <>
-            <label htmlFor="model">Model</label>
+            <label htmlFor="model">{t("Model")}</label>
             <div className="model">
               <select id="model" value={model} disabled={!models?.length} onChange={(e) => setModel(e.target.value)}>
-                {models?.length ? models.map((id) => <option key={id}>{id}</option>) : <option value={model}>{models ? "None found" : "Looking…"}</option>}
+                {models?.length ? models.map((id) => <option key={id}>{id}</option>) : <option value={model}>{models ? t("None found") : t("Searching…")}</option>}
               </select>
-              <button type="button" disabled={!models} onClick={findModels}>Look again</button>
+              <button type="button" disabled={!models} onClick={findModels}>{t("Search again")}</button>
             </div>
           </>
         ) : (
           <>
-            <label htmlFor="key">{name} API key</label>
+            <label htmlFor="key">{t("{name} API key", { name })}</label>
             <input
               id="key"
               type="password"
               data-first
               autoComplete="off"
-              placeholder={hasKey ? "Saved. Paste another one to replace it" : "Paste the key"}
+              placeholder={hasKey ? t("Saved. Paste another key to replace it") : t("Paste the key")}
               value={key}
               onChange={(e) => setKey(e.target.value)}
             />
           </>
         )}
-        {error && <p className="error" role="alert">{error}</p>}
-        {!local && <p className="hint">Stored in Windows Credential Manager. Keep it private.</p>}
+        {error && <p className="error" role="alert">{said(error)}</p>}
+        {!local && <p className="hint">{t("The key is stored in Windows Credential Manager. Do not share it with anyone.")}</p>}
         {!local && hasKey && (
           <div className="spending">
-            <span>Spent this month: {dollars(spent())}</span>
+            <span>{t("Spent this month: {price}", { price: dollars(spent()) })}</span>
             <label>
-              Monthly limit, $
-              <input inputMode="decimal" placeholder="none" value={most} onChange={(e) => setMost(e.target.value)} />
+              {t("Monthly limit, $")}
+              <input inputMode="decimal" placeholder={t("none")} value={most} onChange={(e) => setMost(e.target.value)} />
             </label>
-            <p className="hint">For all paid AI together, counted by Kadrigo on this computer. The AI stops before it goes over the limit.</p>
+            <p className="hint">{t("The limit covers all paid AI used by Kadrigo on this computer. The app stops before exceeding it.")}</p>
           </div>
         )}
         <div className="actions">
-          {!local && hasKey && <button type="button" className="quiet" onClick={remove}>Remove key</button>}
-          <button type="button" onClick={onClose}>Close</button>
+          {!local && hasKey && <button type="button" className="quiet" onClick={remove}>{t("Remove key")}</button>}
+          <button type="button" onClick={onClose}>{t("Close")}</button>
           <button className="primary" disabled={busy || !complete}>
-            {busy ? "Checking…" : maker === chosen.maker ? "Save" : `Use ${local ? "this model" : name}`}
+            {busy ? t("Checking…") : maker === chosen.maker ? t("Save") : local ? t("Use this model") : t("Use {name}", { name })}
           </button>
         </div>
       </form>
@@ -153,29 +154,29 @@ function Steps({ maker }: { maker: Maker }) {
   if (maker === "local")
     return (
       <>
-        <p>The AI runs on this computer. It is free, and your files stay here. The texts are simpler and need more corrections than those from a paid AI.</p>
+        <p>{t("The AI runs on this computer. It is free and your files stay here, but the descriptions are simpler and need more corrections.")}</p>
         <ol>
-          <li>Install {page("Ollama")} and start it.</li>
+          <li>{rich("Install {ollama} and start it.", { ollama: page("Ollama") })}</li>
           <li>
-            Download a model that can see pictures. In the Terminal type <code>ollama pull gemma3:4b</code>, which takes 3.3 GB.
+            {rich("Download a model that can see images: type {command} in the Terminal (3.3 GB).", { command: <code>ollama pull gemma3:4b</code> })}
           </li>
-          <li>Choose the model below.</li>
+          <li>{t("Choose the model below.")}</li>
         </ol>
-        <p className="hint">Without a good graphics card one file can take several minutes. Check for brands needs a paid AI.</p>
+        <p className="hint">{t("Without a powerful graphics card, one file can take several minutes. Check for brands works only with a paid AI.")}</p>
       </>
     );
   return (
     <>
-      <p>The AI runs on your own {company} account, and {company} bills you for what you use.</p>
+      <p>{t("The AI uses your own {company} account. You pay {company} directly for what you use.", { company })}</p>
       <ol>
-        <li>Open the {page("API keys page")} and sign in.</li>
-        {maker === "claude" && <li>Buy credit under Billing. The minimum is $5.</li>}
-        {maker === "openai" && <li>Add credit under Billing. A ChatGPT subscription does not cover it.</li>}
-        {maker === "gemini" && <li>Set up billing. Free use has low limits and is not available everywhere.</li>}
-        <li>Create a key and paste it below.</li>
+        <li>{rich("Open the {page} and sign in.", { page: page(t("API keys page")) })}</li>
+        {maker === "claude" && <li>{t("Buy credit under Billing. The minimum is $5.")}</li>}
+        {maker === "openai" && <li>{t("Add credit under Billing. A ChatGPT subscription does not include the API.")}</li>}
+        {maker === "gemini" && <li>{t("Set up billing. The free tier has low limits and is not available in every country.")}</li>}
+        <li>{t("Create a key and paste it below.")}</li>
       </ol>
       {maker !== "claude" && (
-        <p className="hint">New in Kadrigo and not yet tried with a real {name} account. Read the first texts carefully before you describe a whole folder.</p>
+        <p className="hint">{t("Not yet tested with a real {name} account. Try it on a few files before you describe a whole folder.", { name })}</p>
       )}
     </>
   );

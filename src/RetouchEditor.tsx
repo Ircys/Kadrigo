@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Area, type Effect, type Rect, type Shown, type Spot } from "./api";
 import { Icon } from "./Icons";
+import { number, said, t } from "./language";
 import type { Item } from "./item";
 import { type Found, plain, Spots } from "./Spots";
 import { Angle, growth, levelled } from "./straighten";
-import { count } from "./text";
 import { follow, pointIn, useZoom } from "./zoom";
 
 type Tool = Effect | "dust" | "crop" | "straighten";
 type Props = { item: Item; editorial: boolean; onClose: () => void; onSave: (crop: Rect | null) => void };
 
-const TOOLS = [["remove", "Remove"], ["blur", "Blur"], ["dust", "Dust"], ["crop", "Crop"], ["straighten", "Straighten"]] as const;
-const SHAPES = [["brush", "Brush"], ["box", "Rectangle"]] as const;
+const TOOLS = [["remove", t("Remove")], ["blur", t("Blur")], ["dust", t("Dust")], ["crop", t("Crop")], ["straighten", t("Straighten")]] as const;
+const SHAPES = [["brush", t("Brush")], ["box", t("Rectangle")]] as const;
 const BRUSH = { min: 4, max: 60, step: 4 };
 const MIN_PIXELS = 4e6;
 
 const HINTS: Record<Exclude<Tool, "dust">, string> = {
-  remove: "Paint over a logo or text to remove it.",
-  blur: "Paint over a logo or text to blur it.",
-  crop: "Drag a frame around the part to keep.",
-  straighten: "Draw a line along the horizon or a wall, or move the slider.",
+  remove: t("Paint over a logo or text to remove it."),
+  blur: t("Paint over a logo or text to blur it."),
+  crop: t("Draw a frame around the part you want to keep."),
+  straighten: t("Draw a line along the horizon or a wall, or move the slider."),
 };
 
 /** Full window for one photo: mark a place, and it is removed or blurred at once. */
@@ -215,36 +215,36 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
       onKeyDown={onKey}
     >
       <header>
-        <h2>Retouch {item.name}</h2>
-        <button className="quiet square" aria-label="Close" title="Close" onClick={leave}><Icon name="close" /></button>
+        <h2>{t("Retouch {name}", { name: item.name })}</h2>
+        <button className="quiet square" aria-label={t("Close")} title={t("Close")} onClick={leave}><Icon name="close" /></button>
       </header>
 
       <div className="controls">
-        <Choice label="Tool" options={TOOLS} value={tool} onChange={setTool} />
-        {marking && <Choice label="Shape" options={SHAPES} value={shape} onChange={setShape} />}
+        <Choice label={t("Tool")} options={TOOLS} value={tool} onChange={setTool} />
+        {marking && <Choice label={t("Shape")} options={SHAPES} value={shape} onChange={setShape} />}
         {painting && (
-          <label className="size" title="[ and ]">
-            Size <input type="range" min={BRUSH.min} max={BRUSH.max} value={brush} onChange={(e) => setBrush(Number(e.target.value))} />
+          <label className="size" title={t("Keys [ and ]")}>
+            {t("Size")} <input type="range" min={BRUSH.min} max={BRUSH.max} value={brush} onChange={(e) => setBrush(Number(e.target.value))} />
           </label>
         )}
         {tool === "dust" && dust.length > 0 && (
           <button disabled={waiting} onClick={() => work(() => api.retouch.clean(item.id, plain(dust)))}>
-            Remove {count(dust.length, "spot")}
+            {t("Remove {n} {n:spot|spots}", { n: dust.length })}
           </button>
         )}
-        {tool === "straighten" && <Angle label="Angle" value={angle} onChange={straighten} />}
-        {tool === "crop" && crop && <button onClick={() => setCrop(null)}>Clear crop</button>}
+        {tool === "straighten" && <Angle label={t("Angle")} value={angle} onChange={straighten} />}
+        {tool === "crop" && crop && <button onClick={() => setCrop(null)}>{t("Clear crop")}</button>}
         <div className="right">
-          <button className="quiet square" disabled={!changes || waiting} aria-label="Undo" title="Undo (Ctrl+Z)" onClick={undo}><Icon name="undo" /></button>
+          <button className="quiet square" disabled={!changes || waiting} aria-label={t("Undo")} title={t("Undo (Ctrl+Z)")} onClick={undo}><Icon name="undo" /></button>
           <button
             className="quiet"
             disabled={!changes}
             onPointerDown={() => setComparing(true)}
             onPointerUp={() => setComparing(false)}
             onPointerLeave={() => setComparing(false)}
-            title="Hold to see the original"
+            title={t("Hold to see the original")}
           >
-            Original
+            {t("Original")}
           </button>
           {buttons}
         </div>
@@ -285,7 +285,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
             />
           )}
         </div>
-        {!photo && !error && <p className="note" role="status">Opening the photo…</p>}
+        {!photo && !error && <p className="note" role="status">{t("Opening the photo…")}</p>}
       </div>
 
       <footer>
@@ -295,21 +295,21 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
           <>
             <div>
               {error ? (
-                <p className="error" role="alert">{error}</p>
+                <p className="error" role="alert">{said(error)}</p>
               ) : photo && busy ? (
-                <p role="status">Working…</p>
+                <p role="status">{t("Working…")}</p>
               ) : (
                 <p>
                   {tool === "dust" ? dustHint(spots) : HINTS[tool]}
-                  {photo && <span className="hint"> {width} × {height}, {((width * height) / 1e6).toFixed(1)} MP</span>}
-                  {photo && width * height < MIN_PIXELS && <span className="over"> Agencies want at least 4 MP.</span>}
+                  {photo && <span className="hint"> {width} × {height}, {number((width * height) / 1e6, 1, 1)} MP</span>}
+                  {photo && width * height < MIN_PIXELS && <span className="over"> {t("Agencies need at least 4 MP.")}</span>}
                 </p>
               )}
               <p className="hint">
-                {editorial ? "Shutterstock rejects editorial photos with anything removed or blurred. Cropping is fine." : "The original stays. The new photo goes to the Retouched folder next to it."}
+                {editorial ? t("Shutterstock does not accept retouched editorial photos. Cropping is allowed.") : t("The original stays unchanged. The new photo is saved in the Retouched folder.")}
               </p>
             </div>
-            <button className="quiet" onClick={leave}>Cancel</button>
+            <button className="quiet" onClick={leave}>{t("Cancel")}</button>
             <button
               className="primary"
               disabled={!dirty || waiting}
@@ -319,7 +319,7 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
                 onSave(crop);
               }}
             >
-              Save as new photo
+              {t("Save as new photo")}
             </button>
           </>
         )}
@@ -329,17 +329,17 @@ export function RetouchEditor({ item, editorial, onClose, onSave }: Props) {
 }
 
 function dustHint(spots: Spot[] | null) {
-  if (!spots) return "Looking for spots left by dust on the sensor…";
-  if (!spots.length) return "No dust found in the smooth parts of the photo.";
-  return `Found ${count(spots.length, "small dark spot")}. Click one to leave it in the photo.`;
+  if (!spots) return t("Looking for spots left by dust on the sensor…");
+  if (!spots.length) return t("No dust found in the smooth parts of the photo.");
+  return t("Found {n} {n:dark spot|dark spots}. Click a spot to keep it.", { n: spots.length });
 }
 
 export function Leave({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
   return (
     <>
-      <p>Leave without saving?</p>
-      <button onClick={onStay}>Keep editing</button>
-      <button className="primary" onClick={onLeave}>Leave</button>
+      <p>{t("Leave without saving?")}</p>
+      <button onClick={onStay}>{t("Keep editing")}</button>
+      <button className="primary" onClick={onLeave}>{t("Leave")}</button>
     </>
   );
 }

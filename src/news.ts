@@ -1,12 +1,16 @@
 import changelog from "../CHANGELOG.md?raw";
+import polish from "./news.pl.md?raw";
 import { version } from "../package.json";
+import { language } from "./language";
 
 export type News = { version: string; changes: string[] };
 
-const all: News[] = changelog.split(/^## /m).slice(1).map((part) => {
+const read = (text: string): News[] => text.split(/^## /m).slice(1).map((part) => {
   const [name, ...lines] = part.split("\n");
   return { version: name.trim(), changes: lines.filter((line) => line.startsWith("- ")).map((line) => line.slice(2)) };
 });
+const translated = language === "pl" ? read(polish) : [];
+const all = read(changelog).map((news) => translated.find((one) => one.version === news.version) ?? news);
 
 const isAfter = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true }) > 0;
 

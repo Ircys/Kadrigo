@@ -1,3 +1,4 @@
+import { t } from "./language";
 import { useModal } from "./modal";
 import type { News } from "./news";
 import { THANKS } from "./thanks";
@@ -7,7 +8,7 @@ export function NewsDialog({ news, onClose }: { news: News[]; onClose: () => voi
   const dialog = useModal();
   return (
     <dialog ref={dialog} className="news" onClose={onClose}>
-      <h2>What's new in Kadrigo {news[0]?.version}</h2>
+      <h2>{t("What's new in Kadrigo {version}", { version: news[0]?.version })}</h2>
       <div>
         {news.map(({ version, changes }, i) => (
           <section key={version}>
@@ -18,7 +19,7 @@ export function NewsDialog({ news, onClose }: { news: News[]; onClose: () => voi
       </div>
       <p className="thanks">{THANKS}</p>
       <div className="actions">
-        <button data-first className="primary" onClick={onClose}>Got it</button>
+        <button data-first className="primary" onClick={onClose}>{t("Got it")}</button>
       </div>
     </dialog>
   );

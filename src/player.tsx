@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./Icons";
+import { t } from "./language";
 
 const PICTURES = 14;
 
@@ -110,9 +111,9 @@ type Buttons = { ready: boolean; playing: boolean; now: number; show: (frame: nu
 export function PlayButtons({ ready, playing, now, show, toggle }: Buttons) {
   return (
     <div className="play">
-      <button className="quiet square" disabled={!ready} aria-label="Previous frame" title="Previous frame (←)" onClick={() => show(now - 1)}><Icon name="back" /></button>
-      <button className="square" disabled={!ready} aria-label={playing ? "Pause" : "Play"} title="Space" onClick={toggle}><Icon name={playing ? "pause" : "play"} /></button>
-      <button className="quiet square" disabled={!ready} aria-label="Next frame" title="Next frame (→)" onClick={() => show(now + 1)}><Icon name="forward" /></button>
+      <button className="quiet square" disabled={!ready} aria-label={t("Previous frame")} title={t("Previous frame (←)")} onClick={() => show(now - 1)}><Icon name="back" /></button>
+      <button className="square" disabled={!ready} aria-label={playing ? t("Pause") : t("Play")} title={t("Space")} onClick={toggle}><Icon name={playing ? "pause" : "play"} /></button>
+      <button className="quiet square" disabled={!ready} aria-label={t("Next frame")} title={t("Next frame (→)")} onClick={() => show(now + 1)}><Icon name="forward" /></button>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Changes, type Cuts } from "./api";
 import { Icon } from "./Icons";
 import type { Item } from "./item";
+import { number, said, t } from "./language";
 import { clamp, dragTime, Filmstrip, nearest, PlayButtons, usePlayable, usePlayer } from "./player";
 import { Angle, growth, levelled } from "./straighten";
 import { clock } from "./text";
@@ -136,12 +137,12 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
   };
 
   const percent = (frame: number) => `${(frames[frame] / total) * 100}%`;
-  const handle = (name: string, frame: number, places: number[], move: (frame: number) => void) => (
+  const handle = (name: "Start" | "End", frame: number, places: number[], move: (frame: number) => void) => (
     <div
       className={`handle ${name.toLowerCase()}`}
       role="slider"
       tabIndex={0}
-      aria-label={name}
+      aria-label={t(name)}
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={frames[frame]}
@@ -155,8 +156,8 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
   return (
     <dialog ref={dialog} className="editor" tabIndex={-1} onClose={onClose} onKeyDown={onKey}>
       <header>
-        <h2>Trim {item.name}</h2>
-        <button className="quiet square" aria-label="Close" title="Close" onClick={onClose}><Icon name="close" /></button>
+        <h2>{t("Trim {name}", { name: item.name })}</h2>
+        <button className="quiet square" aria-label={t("Close")} title={t("Close")} onClick={onClose}><Icon name="close" /></button>
       </header>
 
       <div className="stage screen" onPointerDown={draw} onClick={() => ready && !drawn.current && toggle()}>
@@ -169,13 +170,13 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
         ) : (
           item.thumb && <img src={item.thumb} alt="" />
         )}
-        {error ? <p className="note error" role="alert">{error}</p> : !ready && <p className="note" role="status">Preparing the preview…</p>}
+        {error ? <p className="note error" role="alert">{said(error)}</p> : !ready && <p className="note" role="status">{t("Preparing the preview…")}</p>}
       </div>
 
       <div className="controls">
-        <button disabled={!ready} onClick={() => setStart(now)} title="I">Start here</button>
+        <button disabled={!ready} onClick={() => setStart(now)} title={t("I")}>{t("Start here")}</button>
         <PlayButtons ready={ready} playing={playing} now={now} show={show} toggle={toggle} />
-        <button disabled={!ready} onClick={() => setEnd(now + 1)} title="O">End here</button>
+        <button disabled={!ready} onClick={() => setEnd(now + 1)} title={t("O")}>{t("End here")}</button>
       </div>
 
       <div className="timeline">
@@ -198,38 +199,38 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
       <footer>
         <div>
           <p>
-            {length.toFixed(1)} s selected
-            {slower > 1 && `, ${(length * slower).toFixed(1)} s in slow motion without sound`}
-            {length * slower < LENGTH.min && <span className="over"> Agencies want at least {LENGTH.min} s.</span>}
-            {length * slower > LENGTH.max && <span className="over"> Agencies take up to {LENGTH.max} s.</span>}
+            {t("Selected: {time} s", { time: number(length, 1, 1) })}
+            {slower > 1 && t(", {time} s in slow motion without sound", { time: number(length * slower, 1, 1) })}
+            {length * slower < LENGTH.min && <span className="over"> {t("Agencies need at least {n} s.", { n: LENGTH.min })}</span>}
+            {length * slower > LENGTH.max && <span className="over"> {t("Agencies accept up to {n} s.", { n: LENGTH.max })}</span>}
           </p>
           <div className="options">
             <label>
               <input type="checkbox" checked={!exact} disabled={!ready || steady || angle !== 0} onChange={(e) => setKeep(e.target.checked)} />
-              Keep the original compression <span className="hint">start and end jump to the nearest possible place</span>
+              {t("Do not recompress")} <span className="hint">{t("the start and end snap to the nearest possible points")}</span>
             </label>
             <label>
               <input type="checkbox" checked={steady} disabled={!ready} onChange={(e) => setSteady(e.target.checked)} />
-              Steady a shaky picture <span className="hint">crops the edges a little, takes a few minutes in 4K</span>
+              {t("Stabilize")} <span className="hint">{t("crops the edges slightly, takes a few minutes in 4K")}</span>
             </label>
             <div>
-              <Angle label="Straighten" value={angle} disabled={!ready} onChange={setAngle} />
-              <span className="hint">or draw a line along the horizon</span>
+              <Angle label={t("Straighten")} value={angle} disabled={!ready} onChange={setAngle} />
+              <span className="hint">{t("or draw a line along the horizon")}</span>
             </div>
             {speeds.length > 0 && (
               <label>
-                Speed
+                {t("Speed")}
                 <select value={slower} disabled={!ready} onChange={(e) => setSlower(Number(e.target.value))}>
-                  <option value={1}>Normal</option>
+                  <option value={1}>{t("Normal")}</option>
                   {speeds.map((times) => (
-                    <option key={times} value={times}>{`${times}× slower, ${Math.round(item.info!.fps / times)} fps`}</option>
+                    <option key={times} value={times}>{t("{n}× slower, {fps} fps", { n: times, fps: Math.round(item.info!.fps / times) })}</option>
                   ))}
                 </select>
               </label>
             )}
           </div>
         </div>
-        <button className="quiet" onClick={onClose}>Cancel</button>
+        <button className="quiet" onClick={onClose}>{t("Cancel")}</button>
         <button
           disabled={!ready}
           onClick={() => {
@@ -237,7 +238,7 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
             onFrame(frames[now], angle);
           }}
         >
-          Save frame as photo
+          {t("Save frame as photo")}
         </button>
         <button
           className="primary"
@@ -247,7 +248,7 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
             onTrim(frames[first], frames[end], { steady, degrees: angle, slower });
           }}
         >
-          Save as new clip
+          {t("Save as new clip")}
         </button>
       </footer>
     </dialog>
