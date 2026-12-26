@@ -48,10 +48,10 @@ impl Metadata {
     /// Two different seasons cannot both be true, so only the first one stays among the keywords.
     pub fn one_season(mut self) -> Self {
         let season = |keyword: &str| match keyword.to_lowercase().as_str() {
-            "spring" | "springtime" => Some(0),
-            "summer" | "summertime" => Some(1),
-            "autumn" | "fall" => Some(2),
-            "winter" | "wintertime" => Some(3),
+            "spring" | "springtime" | "wiosna" => Some(0),
+            "summer" | "summertime" | "lato" => Some(1),
+            "autumn" | "fall" | "jesień" => Some(2),
+            "winter" | "wintertime" | "zima" => Some(3),
             _ => None,
         };
         let first = self.keywords.iter().find_map(|k| season(k));
@@ -76,6 +76,7 @@ impl Metadata {
             season.is_none_or(|season| mentioned(season) || (season == "autumn" && mentioned("fall")))
                 && place.is_none_or(mentioned)
                 && !names_descent(&keyword)
+                && !polish::is_guess(&keyword, &texts, place_known)
         });
         self
     }
@@ -117,6 +118,49 @@ const PLACES: [&str; 28] = [
     "adriatic", "aegean", "baltic", "atlantic", "pacific", "caribbean", "scandinavia", "scandinavian", "nordic", "tuscany",
     "patagonia", "europe", "european", "asia", "asian", "africa", "african", "caucasian",
 ];
+
+/// The same guesses in Polish, where words change their endings: `Tatry` in the keywords is `w Tatrach` in a sentence.
+mod polish {
+    const PLACES: [&str; 40] = [
+        "alpy", "dolomity", "pireneje", "karpaty", "tatry", "tatrzański", "tatrzańska", "tatrzańskie", "himalaje", "andy", "śródziemne",
+        "śródziemnomorski", "śródziemnomorska", "śródziemnomorskie", "adriatyk", "bałtyk", "bałtyckie", "bałtycki", "bałtycka",
+        "atlantyk", "pacyfik", "karaiby", "skandynawia", "skandynawski", "skandynawska", "skandynawskie", "toskania", "patagonia",
+        "europa", "europejski", "europejska", "europejskie", "azja", "azjatycki", "azjatycka", "azjatyckie", "afryka", "afrykański",
+        "afrykańska", "afrykańskie",
+    ];
+    const COLORS: [&str; 8] = ["czarny", "czarna", "czarni", "czarne", "biały", "biała", "biali", "białe"];
+    const PEOPLE: [&str; 9] = ["mężczyzna", "mężczyźni", "kobieta", "kobiety", "osoba", "ludzie", "chłopiec", "dziewczyna", "dziewczynka"];
+
+    fn words(text: &str) -> impl Iterator<Item = &str> {
+        text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty())
+    }
+
+    /// `zimny` is only cold, and `40-letni` is an age.
+    fn season(word: &str) -> Option<u8> {
+        let starts = |stems: &[&str]| stems.iter().any(|stem| word.starts_with(stem));
+        match word {
+            _ if starts(&["wiosn", "wiosen"]) => Some(0),
+            "lato" | "lata" | "latem" | "letni" | "letnia" | "letnie" => Some(1),
+            _ if starts(&["jesień", "jesien", "jesieni"]) => Some(2),
+            "zima" | "zimy" | "zimą" | "zimie" => Some(3),
+            _ if starts(&["zimow"]) => Some(3),
+            _ => None,
+        }
+    }
+
+    /// Both texts are in small letters.
+    pub fn is_guess(keyword: &str, texts: &str, place_known: bool) -> bool {
+        let age = keyword.chars().any(|c| c.is_ascii_digit());
+        let wrong_season = !age && words(keyword).find_map(season).is_some_and(|found| !words(texts).any(|word| season(word) == Some(found)));
+        let wrong_place = !place_known
+            && words(keyword).find(|word| PLACES.contains(word)).is_some_and(|place| {
+                let stem: String = place.chars().take(if place.chars().count() > 4 { 4 } else { 3 }).collect();
+                !words(texts).any(|word| word.starts_with(&stem))
+            });
+        let descent = keyword.split_once(' ').is_some_and(|(color, who)| COLORS.contains(&color) && PEOPLE.contains(&who));
+        wrong_season || wrong_place || descent
+    }
+}
 
 /// `black man`, `white women`. A black dress is only a color.
 fn names_descent(keyword: &str) -> bool {
@@ -245,6 +289,20 @@ mod tests {
         let meta = Metadata { title: "Asian food on a table".into(), keywords, ..Metadata::default() };
         assert_eq!(meta.clone().without_guesses(false).keywords, ["alpine meadow", "black shirt", "asian food"]);
         assert_eq!(meta.without_guesses(true).keywords, ["alpine meadow", "Alps", "european alps", "black shirt", "asian food"]);
+    }
+
+    #[test]
+    fn guesses_in_polish_are_dropped_too() {
+        let keywords = ["góry", "Tatry", "tatrzański szlak", "Alpy", "lato", "zimowy las", "zimny potok", "40-letni mężczyzna", "czarna kobieta", "czarna sukienka"];
+        let meta = Metadata {
+            title: "Szlak w Tatrach".into(),
+            description: "Ścieżka prowadzi przez las zimą.".into(),
+            keywords: keywords.map(String::from).to_vec(),
+        };
+        assert_eq!(
+            meta.without_guesses(false).keywords,
+            ["góry", "Tatry", "tatrzański szlak", "zimowy las", "zimny potok", "40-letni mężczyzna", "czarna sukienka"]
+        );
     }
 
     #[test]
