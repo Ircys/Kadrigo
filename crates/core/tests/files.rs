@@ -118,6 +118,7 @@ fn copies_without_sound_keep_the_picture_and_its_times() {
         let before = fs::read(&s.file.path).unwrap();
         let info = |file: &MediaFile| preview::make(&tools(), file, &s.dir.path().join("work")).unwrap().info;
         assert!(info(&s.file).sound);
+        assert_eq!((info(&s.file).width, info(&s.file).height), (480, 640), "an upright clip");
         let saved = write::write(&tools(), &s.file.clone().without_sound(true), &s.output(), &meta()).unwrap();
         assert_eq!(write::read(&tools(), &saved).unwrap(), meta());
         let copy = scan::scan(&s.output(), None).unwrap().remove(0);
@@ -187,6 +188,7 @@ fn previews_are_small_rotated_and_private() {
         &["-n", "-Orientation=6", "-GPSLatitude=52", "-GPSLatitudeRef=N"],
     );
     let made = preview::make(&tools(), &s.file, &s.dir.path().join("work")).unwrap();
+    assert_eq!((made.info.width, made.info.height), (2160, 3840));
     let out = s.dir.path().join("p.jpg");
     fs::write(&out, &made.frames[0].jpeg).unwrap();
     let text = Command::new("exiftool").args(["-s", "-G1"]).arg(&out).output().unwrap();
