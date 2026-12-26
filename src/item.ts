@@ -28,9 +28,13 @@ export type Item = Omit<ScanItem, "past" | "seen"> & {
   origin?: string;
   /** What the user tells the AI about this file only. */
   note?: string;
+  /** Keywords from templates. The next description gets them too. */
+  extra?: string;
   /** Left out by the user: it is neither described nor saved. */
   out?: boolean;
 };
+/** Something that agencies may refuse, with the similar files if there are any. */
+export type Warning = { text: string; near: number[] };
 export type Shared = { license: License; place: Place; agencies: AgencyId[] };
 
 export const BLANK: Draft = { title: "", description: "", keywords: "", adobe: null, shutterstock: [] };
@@ -88,15 +92,15 @@ export function repeats(items: Item[], alikes: Record<number, number[]>) {
   const named = group(items, (item) => item.name);
   const made = group(items, (item) => item.origin);
   const titled = group(items, title);
-  const warnings = new Map<number, string>();
+  const warnings = new Map<number, Warning>();
   for (const item of items) {
     const { id, kind } = item;
     const alike = (alikes[id] ?? []).flatMap((other) => byId.get(other) ?? []).filter((other) => other.kind === kind);
     const near = [...new Set([...named(kind, item.origin), ...made(kind, item.name), ...alike])];
     const twin = titled(kind, title(item)).find((other) => other !== item);
-    if (near.length === 1) warnings.set(id, t("Looks almost the same as {name}. Agencies may accept only one of them.", { name: near[0].name }));
-    else if (near.length) warnings.set(id, t("Looks almost the same as {name} and {n} more. Agencies may accept only one of them.", { name: near[0].name, n: near.length - 1 }));
-    else if (twin) warnings.set(id, t("Has the same title as {name}. Agencies may refuse files with identical descriptions.", { name: twin.name }));
+    if (near.length === 1) warnings.set(id, { text: t("Looks almost the same as {name}. Agencies may accept only one of them.", { name: near[0].name }), near: [near[0].id] });
+    else if (near.length) warnings.set(id, { text: t("Looks almost the same as {name} and {n} more. Agencies may accept only one of them.", { name: near[0].name, n: near.length - 1 }), near: near.map((one) => one.id) });
+    else if (twin) warnings.set(id, { text: t("Has the same title as {name}. Agencies may refuse files with identical descriptions.", { name: twin.name }), near: [] });
   }
   return warnings;
 }
@@ -154,7 +158,7 @@ export const limitsOf = (item: Item, shared: Shared, convert: boolean) => [
 /** Parts of a long list that can be shown on their own. */
 export const VIEWS = ["All", "Not described", "To check", "Ready to save", "Saved", "Left out"] as const satisfies Text[];
 export type View = (typeof VIEWS)[number];
-export function viewsOf(item: Item, shared: Shared, convert: boolean, warning?: string): View[] {
+export function viewsOf(item: Item, shared: Shared, convert: boolean, warning?: Warning): View[] {
   if (item.out) return ["All", "Left out"];
   const described = !!item.draft && !isBlank(item.draft);
   const problem = described && problemOf(item, shared);

@@ -12,6 +12,8 @@ export type FolderData = {
   place: Place;
   /** Notes for the AI about single files, by name. */
   notes: Record<string, string>;
+  /** Keywords from templates for files that have no description yet, by name. */
+  extras: Record<string, string>;
   /** Names of files that the user left out. */
   out: string[];
   /** How many files have texts that are not in their copies yet. */
@@ -19,7 +21,7 @@ export type FolderData = {
 };
 export type Folder = FolderData & { path: string; shown: boolean };
 
-export const fresh = (path: string): Folder => ({ path, shown: true, output: "", note: "", license: "commercial", place: NOWHERE, notes: {}, out: [], unsaved: 0 });
+export const fresh = (path: string): Folder => ({ path, shown: true, output: "", note: "", license: "commercial", place: NOWHERE, notes: {}, extras: {}, out: [], unsaved: 0 });
 
 /** One after another, so that an older state never replaces a newer one. */
 let last: Promise<unknown> = Promise.resolve();

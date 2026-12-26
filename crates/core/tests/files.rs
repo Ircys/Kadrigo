@@ -540,6 +540,14 @@ fn closer_look_covers_the_whole_file() {
     fs::write(&out, &parts[3].jpeg).unwrap();
     let size = Command::new("exiftool").args(["-s3", "-ImageSize"]).arg(&out).output().unwrap();
     assert_eq!((parts.len(), String::from_utf8_lossy(&size.stdout).trim()), (4, "1100x1650"));
+
+    // Pictures for comparing similar shots.
+    for (setup, expected) in [(&photo, "1706x2560"), (&clip, "2560x1440")] {
+        let jpeg = preview::closeup(&tools(), &setup.file, duration, &setup.dir.path().join("work")).unwrap();
+        fs::write(&out, jpeg).unwrap();
+        let size = Command::new("exiftool").args(["-s3", "-ImageSize"]).arg(&out).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&size.stdout).trim(), expected);
+    }
 }
 
 #[test]
