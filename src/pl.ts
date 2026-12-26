@@ -153,7 +153,7 @@ export const pl = {
   // Comparing
   "Compare": "Porównaj",
   "Compare similar files": "Porównaj podobne pliki",
-  "Zoom with the wheel and drag to move. All the pictures move together.": "Kółkiem myszy powiększasz, przeciąganiem przesuwasz. Wszystkie obrazy poruszają się razem.",
+  "Click a picture to zoom in, then drag to move. The mouse wheel zooms too.": "Kliknij obraz, aby go powiększyć, a potem przeciągnij, aby przesunąć. Kółko myszy też powiększa.",
   "Keep only this one": "Zostaw tylko ten",
 
   // Bottom bar and menus

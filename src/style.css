@@ -166,11 +166,12 @@ main[hidden] { display: none; }
 .compare { width: 100vw; height: 100vh; max-width: none; max-height: none; border: 0; border-radius: 0; padding: 14px 18px; }
 .compare[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
 .compare > header { display: flex; align-items: center; gap: 16px; }
-.compare > header button { margin-left: auto; }
+.compare .zoom { margin-left: auto; display: flex; gap: 4px; }
 .panes { display: grid; gap: 12px; grid-auto-rows: minmax(0, 1fr); min-height: 0; }
 .pane { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; min-height: 0; }
-.pane .view { position: relative; overflow: hidden; background: #000; border-radius: 8px; cursor: grab; touch-action: none; }
-.pane .view:active { cursor: grabbing; }
+.pane .view { position: relative; overflow: hidden; background: #000; border-radius: 8px; cursor: zoom-in; touch-action: none; }
+.pane .view.close { cursor: grab; }
+.pane .view.close:active { cursor: grabbing; }
 .pane img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .pane.out img { opacity: .3; }
 .pane .error { position: absolute; inset: auto 8px 8px; }
