@@ -5,6 +5,7 @@
 
 use crate::preview::{Frame, Info, Left, Preview};
 use crate::scan::MediaFile;
+use crate::write::rename;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The version of the app that last changed what is in a preview or how it is made. Older previews are made again.
-const FORMAT: &str = "0.20.0";
+const FORMAT: &str = "0.23.0";
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Serialize, Deserialize)]
@@ -75,7 +76,7 @@ impl Kept {
             preview.frames.iter().for_each(|frame| bytes.extend_from_slice(&frame.jpeg));
             out.write_all(&bytes)?;
             drop(out);
-            fs::rename(&partial, &place)
+            rename(&partial, &place)
         };
         write().map_err(|e| format!("Working folder: {e}"))?;
         Ok(place)

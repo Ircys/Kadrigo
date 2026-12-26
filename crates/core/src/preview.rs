@@ -5,7 +5,7 @@ use crate::fill::Picture;
 use crate::focus;
 use crate::fragments;
 use crate::meta::Metadata;
-use crate::scan::{Kind, MediaFile, is_heif, is_other_clip, is_png, is_webp};
+use crate::scan::{Kind, MediaFile, is_heif, is_other_clip, is_png, is_webp, kind_of};
 use crate::tools::{Tools, command, run, run_with_warnings};
 use crate::trim;
 use crate::write::rename;
@@ -84,7 +84,10 @@ pub fn start(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Preview, St
     let (mut info, before) = read_info(tools, &file.path)?;
     let other = is_other_clip(&file.path);
     if other && let Some(look) = fragments::look(tools, &file.path) {
-        (info.width, info.height) = look.size;
+        // Here an upright clip is still lying on its side.
+        if (info.height, info.width) != look.size {
+            (info.width, info.height) = look.size;
+        }
         (info.codec, info.sound) = (look.codec, look.sound);
     }
     let suspect = other || file.kind == Kind::Video && (info.duration <= 0.0 || fragments::has_fragments(&file.path));
@@ -129,12 +132,19 @@ fn read_info(tools: &Tools, path: &Path) -> Result<(Info, String), String> {
         keywords: KEYWORDS.iter().map(|name| words(&parsed[0][*name])).find(|list| !list.is_empty()).unwrap_or_default(),
     };
     let (mut width, mut height, mut orientation) = (tag("ImageWidth") as u64, tag("ImageHeight") as u64, tag("Orientation") as u64);
-    if is_heif(path) {
+    let turned = tag("Rotation") as i64;
+    let sideways = match kind_of(path) {
         // FFmpeg turns these photos on its own, in quarters of a circle.
-        orientation = 1;
-        if tag("Rotation") as u64 % 2 == 1 {
-            (width, height) = (height, width);
+        _ if is_heif(path) => {
+            orientation = 1;
+            turned % 2 != 0
         }
+        // Phones save an upright clip lying on its side, with the angle next to it.
+        Some(Kind::Video) => turned % 180 != 0,
+        _ => orientation >= 5,
+    };
+    if sideways {
+        (width, height) = (height, width);
     }
     // Cameras set to Adobe RGB leave only this mark.
     let marked = if text("InteropIndex") == "R03" { "Adobe RGB" } else { "" };

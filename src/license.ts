@@ -4,10 +4,12 @@ export type Place = { city: string; country: string; date: string };
 
 export const NOWHERE: Place = { city: "", country: "", date: "" };
 
+const tidy = (text: string) => text.trim().replace(/\s+/g, " ");
+
 /** Fields filled in for one file come first, then the shared ones, then the date stored in the file. */
 export const mergePlace = (own: Place, shared: Place, fileDate = ""): Place => ({
-  city: own.city.trim() || shared.city.trim(),
-  country: own.country.trim() || shared.country.trim(),
+  city: tidy(own.city) || tidy(shared.city),
+  country: tidy(own.country) || tidy(shared.country),
   date: own.date || shared.date || fileDate,
 });
 

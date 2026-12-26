@@ -681,7 +681,7 @@ async fn save_file(app: tauri::AppHandle, id: u64, output: PathBuf, saving: Savi
         let meta = tidy(&entry)?;
         let file = state.file_to_save(id, saving)?;
         let copy = write::write(&state.tools, &file, &output, &meta)?;
-        let description = meta.description.strip_prefix(&entry.dateline).unwrap_or(&meta.description).to_string();
+        let description = entry.meta.clone().cleaned().description;
         let entry = Entry { meta: Metadata { description, ..meta }, ..entry };
         state.record(id, &entry, Some(&copy))?;
         Ok(entry)
