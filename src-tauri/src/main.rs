@@ -24,7 +24,7 @@ use kadrigo_core::tools::Tools;
 use kadrigo_core::trim::{self, Cuts};
 use kadrigo_core::write;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -64,6 +64,8 @@ struct App {
 struct Batch {
     source: PathBuf,
     files: HashMap<u64, MediaFile>,
+    /// New files and their sizes at the last look. One that still grows is being copied.
+    arriving: HashMap<PathBuf, u64>,
     /// What is known about a file, and where its preview is.
     infos: HashMap<u64, (Info, PathBuf)>,
     /// Held while the rest of a preview is made, because the list and the AI can ask for it at the same time.
@@ -156,6 +158,17 @@ impl App {
         (id, Item { id, name, short: last(&file.short), remade: last(&file.remade), kind: file.kind, size: file.size, past, seen: None })
     }
 
+    /// Puts a file found in the folder on the list, with its preview if there is one from the last time.
+    fn list(&self, batch: &mut Batch, file: MediaFile, output: &Path) -> Item {
+        let (id, mut item) = self.item(&file, output);
+        if let Some(Found { place, info, thumb, whole }) = self.previews.find(&file) {
+            item.seen = Some(Seen { info: info.clone(), thumb: jpeg_url(&thumb), whole });
+            batch.infos.insert(id, (info, place));
+        }
+        batch.files.insert(id, file);
+        item
+    }
+
     /// Puts a file made by the app on the list.
     fn add(&self, source: &Path, rel: PathBuf, output: &Path) -> Result<Item, String> {
         let file = MediaFile::open(source, rel)?;
@@ -241,18 +254,33 @@ async fn scan_folder(app: tauri::AppHandle, source: PathBuf, output: PathBuf) ->
         let _ = fs::remove_dir_all(&state.cache);
         fs::create_dir_all(&state.cache).map_err(|e| format!("Working folder: {e}"))?;
         let mut batch = Batch { source, ..Batch::default() };
-        let mut items = Vec::new();
-        for file in files {
-            let (id, mut item) = state.item(&file, &output);
-            if let Some(Found { place, info, thumb, whole }) = state.previews.find(&file) {
-                item.seen = Some(Seen { info: info.clone(), thumb: jpeg_url(&thumb), whole });
-                batch.infos.insert(id, (info, place));
-            }
-            items.push(item);
-            batch.files.insert(id, file);
-        }
+        let items = files.into_iter().map(|file| state.list(&mut batch, file, &output)).collect();
         *state.batch.lock().unwrap() = batch;
         Ok(items)
+    })
+    .await
+}
+
+/// Files that came to the open folder after `scan_folder`. Each is returned once, when it is there as a whole.
+#[tauri::command]
+async fn new_files(app: tauri::AppHandle, source: PathBuf, output: PathBuf) -> Result<Vec<Item>, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let known = |batch: &Batch| batch.files.values().map(|file| file.path.clone()).collect();
+        let before: HashSet<PathBuf> = known(&state.batch.lock().unwrap());
+        let found = scan::added(&source, Some(&output), &before)?;
+        let mut batch = state.batch.lock().unwrap();
+        // Another folder may be open by now, or the app may have made one of these files itself.
+        if batch.source != source {
+            return Ok(Vec::new());
+        }
+        let now: HashSet<PathBuf> = known(&batch);
+        let sizes = found.iter().map(|file| (file.path.clone(), file.size)).collect();
+        let last = std::mem::replace(&mut batch.arriving, sizes);
+        // Windows does not let anyone open a file that is still being copied.
+        let whole = |file: &MediaFile| file.size > 0 && last.get(&file.path) == Some(&file.size) && fs::File::open(&file.path).is_ok();
+        let ready: Vec<MediaFile> = found.into_iter().filter(|file| !now.contains(&file.path) && whole(file)).collect();
+        Ok(ready.into_iter().map(|file| state.list(&mut batch, file, &output)).collect())
     })
     .await
 }
@@ -950,7 +978,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            scan_folder, other_files, make_preview, finish_preview, frames, closeup, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
+            scan_folder, new_files, other_files, make_preview, finish_preview, frames, closeup, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
             retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, delete_past, folders, keep_folder,
             copy_text, categories, check_update, download_update, install_update, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
         ])

@@ -210,6 +210,7 @@ export const pl = {
   "Could not save {n} {n:file|files}.": "Nie udało się zapisać {n} {n:pliku|plików|plików}.",
   "Could not remove metadata from {n} {n:file|files}.": "Nie udało się usunąć metadanych z {n} {n:pliku|plików|plików}.",
   "{n} {n:copy|copies} without metadata saved in “{folder}”.": "Zapisano {n} {n:kopię|kopie|kopii} bez metadanych w folderze „{folder}”.",
+  "{n} new {n:file|files} in the folder.": "{n} {n:nowy plik|nowe pliki|nowych plików} w folderze.",
   "Copied. Make sure it still fits this file.": "Skopiowano. Sprawdź, czy opis pasuje do tego pliku.",
 
   // Questions
