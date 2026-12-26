@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- **Compare**: click a picture to zoom in on that spot, or use the new buttons
+
 ## 0.23.0
 
 - **Select many files.** Tick them, or use Shift, and change only those together: license, place, note, keywords and categories. Save, describe, leave out and the other tools at the bottom also work only on them
