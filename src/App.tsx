@@ -28,6 +28,7 @@ import { read } from "./stored";
 import { changeLanguage, said, t, type Language, type Text } from "./language";
 import { NAMES, timesMore, type Chosen } from "./makers";
 import { addKeywords, atOnce, checkPictures, checkPrice, dollars, estimate, files, parseKeywords, removeKeywords, roughly } from "./text";
+import { Several } from "./Several";
 import { Tile } from "./Tile";
 import { TrimEditor } from "./TrimEditor";
 import { UpdateButton } from "./UpdateButton";
@@ -71,7 +72,7 @@ export function App() {
   /** Files on their way to the list. Unlike `work`, it does not keep anyone waiting. */
   const [loading, setLoading] = useState<{ done: number; total: number } | null>(null);
   const arriving = useRef(new Map<number, Promise<Partial<Item>>>());
-  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean; thanks?: boolean; folder?: string } | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean; show?: number; limit?: boolean; thanks?: boolean; folder?: string; undo?: () => void } | null>(null);
   const [cost, setCost] = useState(0);
   const [existing, setExisting] = useState<{ ids: number[]; found: number[]; clean?: boolean } | null>(null);
   const [news, setNews] = useState(unread);
@@ -89,13 +90,17 @@ export function App() {
   const looks = useRef(new Map<number, Float32Array>());
   /** The shown part of the list. A file stays there until the next click, also when it no longer belongs. */
   const [view, setView] = useState<{ name: View; ids: Set<number> } | null>(null);
-  /** The file on the right, and whether the panel shows it or the settings of the whole folder. */
+  /** Ticked files. While there are any, the tools at the bottom work only on them. */
+  const [ticks, setTicks] = useState<ReadonlySet<number>>(new Set());
+  const lastTick = useRef<number | null>(null);
+  /** The file on the right, and whether the panel shows it, the ticked files or the settings of the whole folder. */
   const [selected, setSelected] = useState<number | null>(null);
-  const [tab, setTab] = useState<"file" | "folder">("folder");
+  const [tab, setTab] = useState<"file" | "ticked" | "folder">("folder");
   const tabNow = useRef(tab);
   tabNow.current = tab;
   const grid = useRef<HTMLElement>(null);
-  const [againOpen, setAgainOpen] = useState(false);
+  /** Files with descriptions that wait for a yes before new ones replace them. */
+  const [replacing, setReplacing] = useState<number[]>([]);
   const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
   const stop = useRef(false);
 
@@ -240,6 +245,7 @@ export function App() {
     setAlikes({});
     setView(null);
     setSelected(null);
+    setTicks(new Set());
     setTab("folder");
     setItems([]);
     setOthers({});
@@ -597,7 +603,8 @@ export function App() {
   function writeMyself() {
     setMessage(null);
     if (untouched[0]) showFile(untouched[0].id);
-    setItems((all) => all.map((item) => (isWaiting(item) && !item.draft && !item.out ? { ...item, draft: BLANK, error: undefined, ...(item.info && { status: "ready" as const }) } : item)));
+    const blank = new Set(ids(untouched));
+    setItems((all) => all.map((item) => (blank.has(item.id) ? { ...item, draft: BLANK, error: undefined, ...(item.info && { status: "ready" as const }) } : item)));
   }
 
   async function askSave(ids: number[]) {
@@ -719,17 +726,63 @@ export function App() {
       })),
     );
   }
-  function changeKeywords(change: (text: string) => string) {
-    let changed = 0;
-    const next = items.map((item) => {
-      if (!item.draft || isBlank(item.draft) || item.out) return item;
-      const keywords = change(item.draft.keywords);
-      if (keywords === parseKeywords(item.draft.keywords).join(", ")) return item;
-      changed += 1;
-      return { ...item, draft: { ...item.draft, keywords }, status: "described" as const, error: undefined };
-    });
-    setItems(next);
-    setMessage({ text: changed ? t("Keywords changed in {n} {n:file|files}.", { n: changed }) : t("No keywords to change.") });
+  /** Changes many files in one go. The message about it can take it back. */
+  function changeMany(list: Item[], change: (item: Item) => Partial<Item> | undefined, tell: (count: number) => string) {
+    const changed = new Map<number, { before: Item; after: Item }>();
+    for (const before of list) {
+      const next = change(before);
+      if (next) changed.set(before.id, { before, after: { ...before, status: before.status === "saved" ? "described" : before.status, ...next } });
+    }
+    const swap = (from: "before" | "after", to: "before" | "after") =>
+      setItems((all) =>
+        all.map((item) => {
+          const pair = changed.get(item.id);
+          // What the user has changed since then stays.
+          if (!pair || item.draft !== pair[from].draft || item.license !== pair[from].license) return item;
+          const { draft, license, person, status, error } = pair[to];
+          return { ...item, draft, license, person, status, error };
+        }),
+      );
+    swap("before", "after");
+    const undo = () => {
+      swap("after", "before");
+      setMessage({ text: t("Undone.") });
+    };
+    setMessage({ text: tell(changed.size), undo: changed.size ? undo : undefined });
+  }
+  const withTexts = (list: Item[]) => list.filter((i) => i.info && i.draft && !isBlank(i.draft));
+  function changeKeywords(list: Item[], change: (text: string) => string) {
+    const next = (item: Item) => {
+      const keywords = change(item.draft!.keywords);
+      if (keywords !== parseKeywords(item.draft!.keywords).join(", ")) return { draft: { ...item.draft!, keywords }, status: "described" as const, error: undefined };
+    };
+    changeMany(withTexts(list), next, (n) => (n ? t("Keywords changed in {n} {n:file|files}.", { n }) : t("No keywords to change.")));
+  }
+  function changeCategories(change: Partial<Draft>) {
+    changeMany(withTexts(ticked), (item) => ({ draft: { ...item.draft!, ...change }, status: "described", error: undefined }), (n) => t("Categories changed in {n} {n:file|files}.", { n }));
+  }
+  function copyToTicked(from: Item) {
+    const next = (item: Item): Partial<Item> => {
+      // Photos and clips have different lists at Shutterstock.
+      const shutterstock = from.draft!.shutterstock.filter((name) => categories[item.kind].includes(name));
+      return { draft: { ...from.draft!, shutterstock }, person: from.person, status: "described", error: undefined };
+    };
+    changeMany(ticked.filter((i) => i.info && i.id !== from.id), next, (n) => t("Description copied to {n} {n:file|files}. Change the titles, because agencies may refuse identical ones.", { n }));
+  }
+  function licenseTicked(license: License) {
+    changeMany(ticked, () => ({ license }), (n) => t("License changed in {n} {n:file|files}.", { n }));
+  }
+  function placeTicked(change: Partial<Place>) {
+    const all = new Set(ids(ticked));
+    setItems((list) => list.map((i) => (all.has(i.id) ? { ...i, place: { ...NOWHERE, ...i.place, ...change }, status: i.status === "saved" ? "described" : i.status } : i)));
+  }
+  function noteTicked(note: string) {
+    const all = new Set(ids(ticked));
+    setItems((list) => list.map((i) => (all.has(i.id) ? { ...i, note } : i)));
+  }
+  function leaveOutTicked(out: boolean) {
+    const all = new Set(ids(ticked));
+    setItems((list) => list.map((i) => (all.has(i.id) ? { ...i, out } : i)));
   }
   const describeOne = useRef(describe);
   describeOne.current = describe;
@@ -750,6 +803,22 @@ export function App() {
     setSelected(id);
     setTab("file");
   }, []);
+  const tickNow = useRef<(id: number, range: boolean) => void>(undefined);
+  tickNow.current = (id, range) => {
+    const next = new Set(ids(ticked));
+    const from = range ? listed.findIndex((i) => i.id === lastTick.current) : -1;
+    if (from >= 0) {
+      const to = listed.findIndex((i) => i.id === id);
+      listed.slice(Math.min(from, to), Math.max(from, to) + 1).forEach((i) => next.add(i.id));
+    } else if (!next.delete(id)) next.add(id);
+    lastTick.current = id;
+    tick(next);
+  };
+  const tickOne = useCallback((id: number, range: boolean) => tickNow.current!(id, range), []);
+  function tick(next: Set<number>) {
+    setTicks(next);
+    setTab((now) => (next.size ? "ticked" : now === "ticked" ? (current ? "file" : "folder") : now));
+  }
   function showFile(id: number) {
     flushSync(() => {
       if (view && !view.ids.has(id)) setView(null);
@@ -758,7 +827,7 @@ export function App() {
     document.getElementById(`file-${id}`)?.scrollIntoView({ block: "center" });
   }
   const openMenu = useCallback((id: number, at: Spot) => {
-    select(id);
+    if (!ticksNow.current.has(id)) select(id);
     setMenu({ at, id });
   }, [select]);
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
@@ -767,16 +836,22 @@ export function App() {
   // Empty fields opened for typing can still go to the AI.
   const used = useMemo(() => items.filter((i) => !i.out), [items]);
   const warnings = useMemo(() => repeats(used, alikes), [used, alikes]);
-  const waiting = used.filter((i) => isWaiting(i) && (!i.draft || isBlank(i.draft)));
+  const listed = items.filter((item) => !view || view.ids.has(item.id));
+  /** Files outside the shown part of the list do not count, so nothing happens to a file that is not on the screen. */
+  const ticked = ticks.size ? listed.filter((i) => ticks.has(i.id)) : [];
+  const ticksNow = useRef(ticks);
+  ticksNow.current = ticks;
+  /** What the buttons at the bottom work on. */
+  const scope = ticked.length ? ticked.filter((i) => !i.out) : used;
+  const waiting = scope.filter((i) => isWaiting(i) && (!i.draft || isBlank(i.draft)));
   const untouched = waiting.filter((i) => !i.draft);
-  const unsaved = used.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
+  const unsaved = scope.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
   const failed = items.find((i) => i.status === "error");
   const toCheck = items.find((i) => i.id === checking);
   const toRetouch = items.find((i) => i.id === retouching);
   const toTrim = items.find((i) => i.id === trimming?.id);
   const inView = items.find((i) => i.id === viewed);
   const current = items.find((i) => i.id === selected);
-  const listed = items.filter((item) => !view || view.ids.has(item.id));
   const show = message?.error ? failed?.id : message?.show;
   const parts = useMemo(() => {
     const parts = new Map<View, number[]>(VIEWS.map((name) => [name, []]));
@@ -785,11 +860,13 @@ export function App() {
   }, [items, shared, saving.convert, warnings]);
   const toLookAt = useMemo(() => new Set(parts.get("To check")), [parts]);
   const described = new Set(items.filter((i) => i.draft && !isBlank(i.draft)).map((i) => i.name));
-  const texts = used.filter((i) => i.info && i.draft && !isBlank(i.draft));
+  const texts = withTexts(scope);
   const complete = texts.filter((i) => !problemOf(i, shared));
-  const finished = used.filter((i) => i.status === "saved");
+  const finished = scope.filter((i) => i.status === "saved");
   const saved = finished.length > 0;
   const ids = (list: Item[]) => list.map((i) => i.id);
+
+  const priceOf = (list: Item[]) => dollars(maker === "local" ? 0 : estimate(list.map((i) => i.kind), maker, quality));
 
   function fileTools(item: Item): Action[][] {
     const busy = !!work;
@@ -810,15 +887,20 @@ export function App() {
       [{ icon: "leave", label: t("Leave out"), title: t("The file stays in its folder"), disabled: busy, run: () => leaveOut(id, true) }],
     ];
   }
-  function folderTools(): Action[][] {
+  /** For the ticked files, or for the whole folder when there are none. */
+  function manyTools(): Action[][] {
     const busy = !!work;
+    const n = ticked.length;
     return [
       [
-        ...(ready && texts.length > 1 ? [{ icon: "again" as const, label: t("Describe all again"), disabled: busy, run: () => setAgainOpen(true) }] : []),
+        ...(ready && texts.length > (n ? 0 : 1) ? [{ icon: "again" as const, label: n ? t("Describe {n} {n:file|files} again", { n: texts.length }) : t("Describe all again"), disabled: busy, run: () => setReplacing(ids(texts)) }] : []),
         ...(complete.length && agenciesOf(agencies).some((agency) => agency.csv) ? [{ icon: "agency" as const, label: t("Save only the CSV"), title: t("Puts the CSV files next to the originals. No copies are made."), disabled: busy, run: saveCsv }] : []),
-        ...(used.length ? [{ icon: "clean" as const, label: t("Remove metadata from {n} {n:file|files}", { n: used.length }), title: t("Saves copies without descriptions, camera data, date and place. The originals stay as they are."), disabled: busy, run: () => askClean(ids(used)) }] : []),
+        ...(scope.length ? [{ icon: "clean" as const, label: t("Remove metadata from {n} {n:file|files}", { n: scope.length }), title: t("Saves copies without descriptions, camera data, date and place. The originals stay as they are."), disabled: busy, run: () => askClean(ids(scope)) }] : []),
       ],
-      [
+      n ? [
+        ...(scope.length ? [{ icon: "leave" as const, label: t("Leave out {n} {n:file|files}", { n: scope.length }), title: t("The files stay in their folder"), disabled: busy, run: () => leaveOutTicked(true) }] : []),
+        ...(scope.length < n ? [{ icon: "undo" as const, label: t("Put back {n} {n:file|files}", { n: n - scope.length }), disabled: busy, run: () => leaveOutTicked(false) }] : []),
+      ] : [
         ...(saved ? [{ icon: "folder" as const, label: t("Open folder with copies"), run: () => showFolder(output) }] : []),
         { icon: "undo", label: t("Reload files"), disabled: busy, run: () => openSource(source) },
       ],
@@ -835,6 +917,12 @@ export function App() {
   }
   /** Arrows move between the pictures, Page Up and Page Down also work while typing. */
   function onKeys(e: React.KeyboardEvent) {
+    const typing = (e.target as Element).closest("input:not([type=checkbox], [type=radio]), textarea, select, dialog");
+    if (e.key === "a" && e.ctrlKey && !typing) {
+      e.preventDefault();
+      return tick(new Set(ids(listed)));
+    }
+    if (e.key === "Escape" && ticked.length && !typing) return tick(new Set());
     const inGrid = grid.current?.contains(e.target as Node);
     const tiles = [...(grid.current?.children ?? [])] as HTMLElement[];
     const row = tiles.filter((tile) => tile.offsetTop === tiles[0].offsetTop).length;
@@ -851,7 +939,7 @@ export function App() {
         <Folder label={t("Originals")} path={source} onPick={pickSource} disabled={!!work} />
         {Object.keys(others).length > 0 && (
           <p className="hint">
-            Not on the list: {Object.entries(others).map(([type, count]) => `${count} ${type}`).join(", ")}
+            {t("Not on the list:")} {Object.entries(others).map(([type, count]) => `${count} ${type}`).join(", ")}
           </p>
         )}
         <Folder label={t("Save copies to")} path={output} onPick={pickOutput} disabled={!!work} />
@@ -901,7 +989,7 @@ export function App() {
         </Section>
       )}
 
-      {texts.length > 1 && <BulkKeywords disabled={!!work || !!loading} onChange={changeKeywords} />}
+      {withTexts(used).length > 1 && <BulkKeywords title={t("Keywords in all files")} disabled={!!work || !!loading} onChange={(change) => changeKeywords(used, change)} />}
 
     </div>
   );
@@ -959,6 +1047,17 @@ export function App() {
           <header className="title">
             <h2 title={source}>{nameOf(source)}</h2>
             {items.length > 1 && (
+              <label className="tick-all">
+                <input
+                  type="checkbox"
+                  ref={(box) => { if (box) box.indeterminate = ticked.length > 0 && ticked.length < listed.length; }}
+                  checked={ticked.length > 0 && ticked.length === listed.length}
+                  onChange={() => tick(new Set(ticked.length === listed.length ? [] : ids(listed)))}
+                />
+                {ticked.length ? t("Selected: {n}", { n: ticked.length }) : t("Select all")}
+              </label>
+            )}
+            {items.length > 1 && (
               <nav className="views" aria-label={t("Show")}>
                 {VIEWS.filter((name) => parts.get(name)!.length || name === "All").map((name) => (
                   <button
@@ -975,7 +1074,7 @@ export function App() {
 
           <section className="tiles" aria-label={t("Files")} ref={grid} onContextMenu={(e) => (e.preventDefault(), setMenu({ at: { x: e.clientX, y: e.clientY } }))}>
             {listed.map((item) => (
-              <Tile key={item.id} item={item} current={tab === "file" && item.id === selected} check={toLookAt.has(item.id)} onSelect={select} onView={setViewed} onMenu={openMenu} />
+              <Tile key={item.id} item={item} current={tab === "file" && item.id === selected} ticked={ticks.has(item.id)} check={toLookAt.has(item.id)} onSelect={select} onTick={tickOne} onView={setViewed} onMenu={openMenu} />
             ))}
           </section>
 
@@ -996,12 +1095,13 @@ export function App() {
                       </button>
                     )}
                     {message.folder && <button className="link" onClick={() => showFolder(message.folder!)}>{t("Open folder")}</button>}
+                    {message.undo && !work && <button className="link" onClick={message.undo}>{t("Undo")}</button>}
                     {message.thanks && <button className="link" onClick={() => openPage("donate")}>{t("Support Kadrigo")}</button>}
                     {message.limit && <button className="link" onClick={() => setKeyOpen(true)}>{t("Change the limit")}</button>}
                   </>
                 ) : (
                   <span>
-                    {files(used.length)}
+                    {files(scope.length)}
                     {waiting.length > 0 && ready && maker !== "local" && `, ${t("{price} with AI", { price: roughly(estimate(waiting.map((i) => i.kind), maker, quality)) })}`}
                   </span>
                 )}
@@ -1018,7 +1118,7 @@ export function App() {
               ) : (
                 <>
                   {items.length > 0 && (
-                    <button className="square" aria-haspopup="menu" aria-label={t("More options for the folder")} title={t("More options for the folder")} onClick={(e) => setMenu({ at: under(e.currentTarget) })}><Icon name="more" /></button>
+                    <button className="square" aria-haspopup="menu" aria-label={ticked.length ? t("More options for the selected files") : t("More options for the folder")} title={ticked.length ? t("More options for the selected files") : t("More options for the folder")} onClick={(e) => setMenu({ at: under(e.currentTarget) })}><Icon name="more" /></button>
                   )}
                   {untouched.length > 0 && <button onClick={writeMyself}>{t("Write myself")}</button>}
                   {waiting.length > 0 && (
@@ -1032,7 +1132,7 @@ export function App() {
                   {unsaved.length > 0 && (
                     <button className={untouched.length ? "" : "primary"} onClick={() => askSave(ids(unsaved))}>{t("Save {n} {n:file|files}", { n: unsaved.length })}</button>
                   )}
-                  {saved && !waiting.length && !unsaved.length && (
+                  {saved && !ticked.length && !waiting.length && !unsaved.length && (
                     <button className="primary" onClick={goHome}>{t("Describe another folder")}</button>
                   )}
                 </>
@@ -1044,9 +1144,26 @@ export function App() {
             <aside className="inspector" aria-label={t("Details")}>
               <div className="tabs" role="tablist">
                 <button role="tab" aria-selected={tab === "file"} onClick={() => (current ? setTab("file") : listed[0] && select(listed[0].id))}>{t("File")}</button>
-                <button role="tab" aria-selected={tab === "folder"} onClick={() => setTab("folder")}>{t("Whole folder")}</button>
+                {ticked.length > 0 && <button role="tab" aria-selected={tab === "ticked"} onClick={() => setTab("ticked")}>{t("Selected: {n}", { n: ticked.length })}</button>}
+                <button role="tab" aria-selected={tab === "folder" || (tab === "ticked" && !ticked.length)} onClick={() => setTab("folder")}>{t("Whole folder")}</button>
               </div>
-              {tab === "file" && current ? (
+              {tab === "ticked" && ticked.length > 0 ? (
+                <Several
+                  items={ticked}
+                  source={withTexts(ticked).find((i) => i.id === selected) ?? withTexts(ticked)[0]}
+                  shared={shared}
+                  categories={categories}
+                  busy={!!work}
+                  ready={ready}
+                  keywords={<BulkKeywords title={t("Keywords in the selected files")} disabled={!!work} onChange={(change) => changeKeywords(ticked, change)} />}
+                  onNote={noteTicked}
+                  onCopy={copyToTicked}
+                  onCategories={changeCategories}
+                  onLicense={licenseTicked}
+                  onPlace={placeTicked}
+                  onClear={() => tick(new Set())}
+                />
+              ) : tab === "file" && current ? (
                 <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onMenu={openMenu} onLeaveOut={leaveOut} warning={warnings.get(current.id) ?? ""} />
               ) : folderPanel}
             </aside>
@@ -1057,8 +1174,8 @@ export function App() {
       {menu && (
         <Menu
           at={menu.at}
-          label={menu.id === undefined ? t("Whole folder") : t("File")}
-          groups={menu.id === undefined ? folderTools() : fileTools(items.find((i) => i.id === menu.id)!)}
+          label={menu.id !== undefined && !ticks.has(menu.id) ? t("File") : ticked.length ? t("Selected: {n}", { n: ticked.length }) : t("Whole folder")}
+          groups={menu.id === undefined || ticks.has(menu.id) ? manyTools() : fileTools(items.find((i) => i.id === menu.id)!)}
           onClose={() => setMenu(null)}
         />
       )}
@@ -1127,12 +1244,12 @@ export function App() {
       )}
       {inView && <Viewer item={inView} onClose={() => setViewed(null)} />}
       {closing && work && <CloseDialog work={work} onLeave={async () => (await keepAll(), api.close())} onClose={() => setClosing(false)} />}
-      {againOpen && (
+      {replacing.length > 0 && (
         <AgainDialog
-          count={texts.length}
-          price={maker === "local" ? dollars(0) : dollars(estimate(texts.map((i) => i.kind), maker, quality))}
-          onClose={() => setAgainOpen(false)}
-          onDescribe={() => describe(ids(texts))}
+          count={replacing.length}
+          price={priceOf(items.filter((i) => replacing.includes(i.id)))}
+          onClose={() => setReplacing([])}
+          onDescribe={() => describe(replacing)}
         />
       )}
       {existing && (
@@ -1204,7 +1321,7 @@ function Folder(props: { label: string; path: string; onPick: () => void; disabl
   );
 }
 
-function BulkKeywords(props: { disabled: boolean; onChange: (change: (text: string) => string) => void }) {
+function BulkKeywords(props: { title: string; disabled: boolean; onChange: (change: (text: string) => string) => void }) {
   const [text, setText] = useState("");
   const words = parseKeywords(text);
   const apply = (change: (keywords: string) => string) => {
@@ -1212,7 +1329,7 @@ function BulkKeywords(props: { disabled: boolean; onChange: (change: (text: stri
     setText("");
   };
   return (
-    <Section title={t("Keywords in all files")}>
+    <Section title={props.title}>
       <fieldset className="bulk" disabled={props.disabled}>
         <input aria-label={t("Keywords")} placeholder={t("boat, harbor")} value={text} onChange={(e) => setText(e.target.value)} />
         <button disabled={!words.length} onClick={() => apply((k) => addKeywords(k, words, LIMITS.keywords))}>{t("Add to all")}</button>

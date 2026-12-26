@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import type { Categories, Saving } from "./api";
+import type { Categories, Picked, Saving } from "./api";
 import { Icon } from "./Icons";
 import { said, t, type Text } from "./language";
 import { brandsOf, copyOf, isBlank, licenseOf, LIMITS, limitsOf, placeOf, prefixOf, problemOf, releaseOf, tooFew, type Draft, type Item, type Shared, type Status } from "./item";
@@ -208,9 +208,9 @@ function Field(props: { label: string; used: number; max: number; few?: string; 
 }
 
 /** Empty lists belong to agencies that were not chosen. */
-type PickerProps = { others: boolean; draft: Draft; adobe: string[]; shutterstock: string[]; onEdit: (change: Partial<Draft>) => void };
+type PickerProps = { others: boolean; /** Name of the empty choice. */ blank?: string; draft: Picked; adobe: string[]; shutterstock: string[]; onEdit: (change: Partial<Picked>) => void };
 
-function CategoryPicker({ others, draft, adobe, shutterstock, onEdit }: PickerProps) {
+export function CategoryPicker({ others, blank = t("None"), draft, adobe, shutterstock, onEdit }: PickerProps) {
   const [first = "", second = ""] = draft.shutterstock;
   const pick = (names: string[]) => onEdit({ shutterstock: [...new Set(names.filter(Boolean))] });
   const options = shutterstock.map((name) => <option key={name} value={name}>{said(name)}</option>);
@@ -221,7 +221,7 @@ function CategoryPicker({ others, draft, adobe, shutterstock, onEdit }: PickerPr
         <label>
           <span>{t("Adobe Stock category")}</span>
           <select value={draft.adobe ?? ""} onChange={(e) => onEdit({ adobe: Number(e.target.value) || null })}>
-            <option value="">{t("None")}</option>
+            <option value="">{blank}</option>
             {adobe.map((name, i) => <option key={name} value={i + 1}>{said(name)}</option>)}
           </select>
         </label>
@@ -231,12 +231,12 @@ function CategoryPicker({ others, draft, adobe, shutterstock, onEdit }: PickerPr
           <label>
             <span>{t("Shutterstock categories")}</span>
             <select value={first} onChange={(e) => pick([e.target.value, second])}>
-              <option value="">{t("None")}</option>
+              <option value="">{blank}</option>
               {options}
             </select>
           </label>
           <select aria-label={t("Second Shutterstock category")} value={second} disabled={!first} onChange={(e) => pick([first, e.target.value])}>
-            <option value="">{t("None")}</option>
+            <option value="">{blank}</option>
             {options}
           </select>
         </>
