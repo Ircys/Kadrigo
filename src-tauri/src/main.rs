@@ -852,13 +852,14 @@ enum Page {
 #[tauri::command]
 fn open_page(app: tauri::AppHandle, page: Page) -> Result<(), String> {
     let open = |address: &str| app.opener().open_url(address, None::<&str>).map_err(|e| e.to_string());
-    const SPONSORS: &str = "https://github.com/sponsors/Ircys";
     let address = match page {
-        Page::Donate(Language::En) => SPONSORS,
         // Both ways to pay open, each in its own tab.
-        Page::Donate(Language::Pl) => {
-            open(SPONSORS)?;
-            "https://buycoffee.to/ircys"
+        Page::Donate(language) => {
+            open("https://github.com/sponsors/Ircys")?;
+            match language {
+                Language::En => "https://ko-fi.com/ircys",
+                Language::Pl => "https://buycoffee.to/ircys",
+            }
         }
         Page::Download => "https://github.com/Ircys/Kadrigo#download",
         Page::Feedback => "https://github.com/Ircys/Kadrigo/issues/new/choose",
