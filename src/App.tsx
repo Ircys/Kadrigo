@@ -114,7 +114,7 @@ export function App() {
   const foldersNow = useRef(folders);
   /** The folder on the screen, once its files are known. Before that there is nothing to keep. */
   const [opened, setOpened] = useState("");
-  const positions = useRef(new Map<string, { name?: string; scroll: number }>());
+  const positions = useRef(new Map<string, { name?: string; top?: { name: string; at: number } }>());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   /** Everything that went wrong since the app was opened, for a bug report. */
@@ -253,6 +253,7 @@ export function App() {
     setView(null);
     setSelected(null);
     setTicks(new Set());
+    setMenu(null);
     setTab("folder");
     setItems([]);
     setOthers({});
@@ -290,7 +291,8 @@ export function App() {
       setItems(list);
       const last = before && list.find((item) => item.name === before.name);
       if (last) select(last.id);
-      if (before) requestAnimationFrame(() => grid.current?.scrollTo(0, before.scroll));
+      const top = before?.top && list.find((item) => item.name === before.top!.name);
+      if (top) scrollBack(top.id, before!.top!.at);
       const gone = () => here !== looks.current;
       const prepare = async (file: ScanItem) => {
         let change: Partial<Item>;
@@ -431,7 +433,20 @@ export function App() {
   /** Remembers where the user was, for the way back. */
   function leave() {
     const name = tab === "file" ? items.find((i) => i.id === selected)?.name : undefined;
-    if (opened) positions.current.set(opened, { name, scroll: grid.current?.scrollTop ?? 0 });
+    if (!opened) return;
+    const tile = [...(grid.current?.children ?? [])].find((one) => fromTop(one) + one.clientHeight > 0);
+    const first = tile && listed[[...tile.parentElement!.children].indexOf(tile)];
+    positions.current.set(opened, { name, top: first && { name: first.name, at: fromTop(tile) } });
+  }
+  const fromTop = (tile: Element) => tile.getBoundingClientRect().top - grid.current!.getBoundingClientRect().top;
+  /** Heights of tiles that were not on the screen yet are only estimates, so it takes a few frames to get there. */
+  function scrollBack(id: number, at: number, frames = 4) {
+    requestAnimationFrame(() => {
+      const tile = document.getElementById(`file-${id}`);
+      if (!tile || !grid.current) return;
+      grid.current.scrollTop += fromTop(tile) - at;
+      if (frames > 1) scrollBack(id, at, frames - 1);
+    });
   }
 
   const openPage = (page: Parameters<typeof api.openPage>[0]) => api.openPage(page).catch((e) => setMessage({ text: String(e), error: true }));
@@ -491,6 +506,10 @@ export function App() {
         await first[kind];
         if (stop.current) return;
       }
+      // Texts and notes typed while the file was waiting for its turn.
+      const now = itemsNow.current.find((item) => item.id === id);
+      if (now?.draft && !isBlank(now.draft) && (!byId.get(id)!.draft || isBlank(byId.get(id)!.draft!))) return;
+      byId.set(id, { ...byId.get(id)!, note: now?.note });
       const price = estimate([kind], maker, quality);
       if (!fits(underway + price)) {
         limited = true;
@@ -551,7 +570,7 @@ export function App() {
     await run(label, [from.id], 1, async () => {
       try {
         const { past: _, ...made } = await make((part) => setWork((w) => w && { ...w, part }));
-        added = { ...made, status: "loading", license: from.license, place: from.place, note: from.note, origin: from.name };
+        added = { ...made, status: "loading", license: from.license, place: from.place, note: from.note, extra: from.extra, origin: from.name };
         setItems((all) => all.flatMap((i) => (i.id === from.id ? [i, added!] : [i])));
         setView((now) => now && { ...now, ids: new Set([...now.ids, made.id]) });
         const seen = await api.preview(made.id);
@@ -578,7 +597,7 @@ export function App() {
   function changeAgencies(chosen: AgencyId[]) {
     setAgencies(chosen);
     rememberAgencies(chosen);
-    if (saved) api.writeCsv(output, chosen).catch((e) => setMessage({ text: String(e), error: true }));
+    if (items.some((i) => i.status === "saved")) api.writeCsv(output, chosen).catch((e) => setMessage({ text: String(e), error: true }));
   }
 
   /** Copies that the option changes have to be saved again. */
@@ -611,7 +630,7 @@ export function App() {
     setMessage(null);
     if (untouched[0]) showFile(untouched[0].id);
     const blank = new Set(ids(untouched));
-    setItems((all) => all.map((item) => (blank.has(item.id) ? { ...item, draft: withExtra(BLANK, item.extra), error: undefined, ...(item.info && { status: "ready" as const }) } : item)));
+    setItems((all) => all.map((item) => (blank.has(item.id) ? { ...item, draft: withExtra(BLANK, item.extra), error: undefined, ...(item.info && { status: item.extra ? ("described" as const) : ("ready" as const) }) } : item)));
   }
 
   async function askSave(ids: number[]) {
@@ -629,9 +648,10 @@ export function App() {
     let failed = 0;
     const byId = new Map(items.map((item) => [item.id, item]));
     await run("Saving", ids, 2, async (id) => {
+      // With everything that was typed while the file was waiting for its turn.
+      const item = itemsNow.current.find((item) => item.id === id)!;
       update(id, { status: "saving", error: undefined });
       try {
-        const item = byId.get(id)!;
         const draft = toDraft(await api.save(id, output, saving, toEntry(item, shared)));
         known.current.set(id, JSON.stringify(toEntry({ ...item, draft }, shared)));
         update(id, { status: "saved", draft });
@@ -747,7 +767,8 @@ export function App() {
           // What the user has changed since then stays.
           if (!pair || item.draft !== pair[from].draft || item.license !== pair[from].license) return item;
           const { draft, extra, license, note, place, person, status, error } = pair[to];
-          return { ...item, draft, extra, license, note, place, person, status, error };
+          // A file that has been loaded in the meantime stays loaded.
+          return { ...item, draft, extra, license, note, place, person, ...(item.status === pair[from].status && { status, error }) };
         }),
       );
     swap("before", "after");
@@ -785,25 +806,32 @@ export function App() {
     const words = parseKeywords(keywords);
     const list = ticked.length ? ticked : used;
     const spot = { ...(city.trim() && { city: city.trim() }), ...(country.trim() && { country: country.trim() }) };
+    const cleared = Object.fromEntries(Object.keys(spot).map((name) => [name, ""]));
     const next = (item: Item): Partial<Item> => {
       const draft = words.length && item.draft ? { ...item.draft, keywords: addKeywords(item.draft.keywords, words, LIMITS.keywords) } : item.draft;
+      const placed = Object.keys(spot).length > 0;
+      const same = draft?.keywords === item.draft?.keywords && !(placed && licenseOf(item, shared) === "editorial");
       return {
         draft,
         extra: words.length ? addKeywords(item.extra ?? "", words, LIMITS.keywords) : item.extra,
-        ...(ticked.length > 0 && { note: joinNotes(item.note ?? "", added), place: Object.keys(spot).length ? { ...NOWHERE, ...item.place, ...spot } : item.place }),
+        // The place of the whole folder replaces the places of single files.
+        place: placed && (ticked.length || item.place) ? { ...NOWHERE, ...item.place, ...(ticked.length ? spot : cleared) } : item.place,
+        ...(ticked.length > 0 && { note: joinNotes(item.note ?? "", added) }),
+        ...(same && { status: item.status }),
       };
     };
     const before = { note, place };
+    const after = { note: joinNotes(note, added), place: { ...place, ...spot } };
     if (!ticked.length) {
-      setNote(joinNotes(note, added));
-      setPlace({ ...place, ...spot });
+      setNote(after.note);
+      setPlace(after.place);
     }
     const later = words.length > 0 && list.some((i) => !i.draft);
     const tell = (n: number) => [t("Template “{name}” added to {n} {n:file|files}.", { name, n }), ...(later ? [t("Files without a description get the keywords once they are described.")] : [])].join(" ");
     changeMany(list, next, tell, () => {
       if (ticked.length) return;
-      setNote(before.note);
-      setPlace(before.place);
+      setNote((now) => (now === after.note ? before.note : now));
+      setPlace((now) => (now === after.place ? before.place : now));
     });
   }
   function changeTemplates(list: Template[]) {
@@ -811,7 +839,7 @@ export function App() {
     storeTemplates(list);
   }
   function licenseTicked(license: License) {
-    changeMany(ticked, () => ({ license }), (n) => t("License changed in {n} {n:file|files}.", { n }));
+    changeMany(ticked, (item) => (licenseOf(item, shared) === license ? undefined : { license }), (n) => t("License changed in {n} {n:file|files}.", { n }));
   }
   function placeTicked(change: Partial<Place>) {
     const all = new Set(ids(ticked));
@@ -961,7 +989,7 @@ export function App() {
   /** Arrows move between the pictures, Page Up and Page Down also work while typing. */
   function onKeys(e: React.KeyboardEvent) {
     const typing = (e.target as Element).closest("input:not([type=checkbox], [type=radio]), textarea, select, dialog");
-    if (e.key === "a" && e.ctrlKey && !typing) {
+    if (e.key.toLowerCase() === "a" && e.ctrlKey && !typing) {
       e.preventDefault();
       return tick(new Set(ids(listed)));
     }

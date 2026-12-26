@@ -9,10 +9,10 @@ const FIRST = 10;
 /** Pixels that the pointer moves before a click becomes a drag. */
 const DRAG = 4;
 
-type Props = { value: string; max: number; onChange: (value: string) => void };
+type Props = { value: string; max: number; disabled: boolean; onChange: (value: string) => void };
 
 /** Keywords as tiles that can be dragged into another order. What is being typed already counts, so nothing is lost on the way out. */
-export function Keywords({ value, max, onChange }: Props) {
+export function Keywords({ value, max, disabled, onChange }: Props) {
   const [typed, setTyped] = useState("");
   const [asText, setAsText] = useState(localStorage.getItem("keywords") === "text");
   const [dragged, setDragged] = useState<{ word: string; order: string[] } | null>(null);
@@ -56,7 +56,7 @@ export function Keywords({ value, max, onChange }: Props) {
     set(words.filter((_, i) => i !== index));
   }
   function drag(e: React.PointerEvent, from: number) {
-    if (e.button !== 0 || (e.target as Element).closest("button")) return;
+    if (disabled || e.button !== 0 || (e.target as Element).closest("button")) return;
     let order = words;
     let moving = false;
     follow(
@@ -82,6 +82,7 @@ export function Keywords({ value, max, onChange }: Props) {
   }
   function onKeys(e: React.KeyboardEvent, index: number) {
     const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (disabled) return;
     if (by && e.ctrlKey) move(index, index + by);
     else if (by) list.current?.querySelectorAll<HTMLElement>(".word")[index + by]?.focus();
     else if (e.key === "Delete" || e.key === "Backspace") remove(index);
