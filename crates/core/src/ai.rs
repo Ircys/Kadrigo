@@ -215,6 +215,10 @@ fn question(file: &MediaFile, preview: &Preview, notes: Notes, editorial: Option
             text.push_str(&format!("\n\nThe photographer's note about {about}, in any language:\n{}", note.trim()));
         }
     }
+    // Next to the note, because the small model overlooks a request for a language more often than not.
+    if ![notes.all, notes.file].concat().trim().is_empty() {
+        text.push_str("\n\nLanguage: if a note above asks for descriptions in a particular language, write the title, the description and all keywords in it. A note that is only written in another language does not ask for that: then write in English.");
+    }
     parts.push(Part::Text(text));
 
     // The part that is the same for every photo or every clip. The place and date can differ, so they come after it.
@@ -297,7 +301,7 @@ mod tests {
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.iter().filter(|b| b["type"] == "image").count(), 2);
         let text = content.last().unwrap()["text"].as_str().unwrap();
-        assert!(text.contains("the whole batch, in any language:\nBałtyk") && text.ends_with("this clip, in any language:\nwydmy w Łebie"), "{text}");
+        assert!(text.contains("the whole batch, in any language:\nBałtyk") && text.contains("this clip, in any language:\nwydmy w Łebie\n\nLanguage: "), "{text}");
         assert!(body["system"][0]["cache_control"].is_object() && body["system"][1]["cache_control"].is_null());
     }
 
