@@ -158,7 +158,7 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
               <textarea value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
             </Field>
             <Field group label={t("Keywords")} used={parseKeywords(draft.keywords).length} max={LIMITS.keywords} few={few?.keywords}>
-              <Keywords value={draft.keywords} max={LIMITS.keywords} onChange={(keywords) => edit({ keywords })} />
+              <Keywords value={draft.keywords} max={LIMITS.keywords} disabled={locked} onChange={(keywords) => edit({ keywords })} />
             </Field>
             <CategoryPicker
               draft={draft}

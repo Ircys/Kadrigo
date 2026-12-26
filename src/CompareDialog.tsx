@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, pool } from "./api";
 import type { Item } from "./item";
 import { said, t } from "./language";
 import { useModal } from "./modal";
@@ -25,6 +25,17 @@ export function CompareDialog({ items, busy, onLeaveOut, onClose }: Props) {
   const dialog = useModal();
   const panes = useRef<HTMLDivElement>(null);
   const [look, setLook] = useState<Look>({ zoom: 1, x: 0, y: 0 });
+
+  const [large, setLarge] = useState<Record<number, { url?: string; error?: string }>>({});
+  useEffect(() => {
+    let here = true;
+    // Large photos need a lot of memory, so not all of them at once.
+    void pool(items.map(({ id }) => id), 2, async (id) => {
+      const made = await api.closeup(id).then((url) => ({ url }), (e) => ({ error: String(e) }));
+      if (here) setLarge((all) => ({ ...all, [id]: made }));
+    }, () => !here);
+    return () => void (here = false);
+  }, []);
 
   useEffect(() => {
     const box = panes.current!;
@@ -63,7 +74,7 @@ export function CompareDialog({ items, busy, onLeaveOut, onClose }: Props) {
       <div className="panes" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} ref={panes}>
         {items.map((item) => (
           <section key={item.id} className={`pane ${item.out ? "out" : ""}`} aria-label={item.name}>
-            <Picture item={item} look={look} onPointerDown={drag} />
+            <Picture url={large[item.id]?.url ?? item.thumb} error={large[item.id]?.error} look={look} onPointerDown={drag} />
             <footer>
               <div>
                 <b title={item.name}>{item.name}</b>
@@ -88,14 +99,7 @@ export function CompareDialog({ items, busy, onLeaveOut, onClose }: Props) {
 }
 
 /** The thumbnail at once, and then a picture large enough to judge the focus. */
-function Picture({ item, look, onPointerDown }: { item: Item; look: Look; onPointerDown: (e: React.PointerEvent) => void }) {
-  const [url, setUrl] = useState(item.thumb);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let here = true;
-    api.closeup(item.id).then((large) => here && setUrl(large), (e) => here && setError(String(e)));
-    return () => void (here = false);
-  }, [item.id]);
+function Picture({ url, error, look, onPointerDown }: { url?: string; error?: string; look: Look; onPointerDown: (e: React.PointerEvent) => void }) {
   return (
     <div className="view" onPointerDown={onPointerDown}>
       <img src={url} alt="" draggable={false} style={{ transform: `translate(${look.x * 100}%, ${look.y * 100}%) scale(${look.zoom})` }} />
