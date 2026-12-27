@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or opinion
+    url: https://github.com/Ircys/Kadrigo/discussions
+    about: Ask how something works or say how you use Kadrigo. Polish is fine too.
+  - name: Security problem
+    url: https://github.com/Ircys/Kadrigo/security/advisories/new
+    about: Report it privately, so that nobody can use it before it is fixed.
