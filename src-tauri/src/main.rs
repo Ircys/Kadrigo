@@ -12,7 +12,7 @@ use kadrigo_core::check::{self, Problem};
 use kadrigo_core::convert;
 use kadrigo_core::dust::Spot;
 use kadrigo_core::fill::Rect;
-use kadrigo_core::history::{Entry, Folder, History, Original};
+use kadrigo_core::history::{Counts, Entry, Folder, History, Original, Past};
 use kadrigo_core::kept::{self, Found, Kept};
 use kadrigo_core::meta::Metadata;
 use kadrigo_core::moving::{Clip, Mark};
@@ -811,24 +811,34 @@ async fn clean_file(app: tauri::AppHandle, id: u64, output: PathBuf) -> Result<(
 }
 
 #[derive(Serialize)]
-struct Past {
+struct PastFile {
     #[serde(flatten)]
-    entry: Entry,
+    past: Past,
     thumb: String,
 }
 
 #[tauri::command]
-async fn history(app: tauri::AppHandle, search: String, limit: usize, offset: usize) -> Result<Vec<Past>, String> {
+async fn history(app: tauri::AppHandle, search: String, kind: Option<Kind>, limit: usize, offset: usize) -> Result<Vec<PastFile>, String> {
     blocking(move || {
-        let page = app.state::<App>().history.page(&search, limit, offset)?;
-        Ok(page.into_iter().map(|(entry, thumb)| Past { entry, thumb: jpeg_url(&thumb) }).collect())
+        let page = app.state::<App>().history.page(&search, kind, limit, offset)?;
+        Ok(page.into_iter().map(|past| PastFile { thumb: jpeg_url(&past.thumb), past }).collect())
     })
     .await
 }
 
 #[tauri::command]
-async fn delete_past(app: tauri::AppHandle, id: i64) -> Result<(), String> {
-    blocking(move || app.state::<App>().history.delete(id)).await
+async fn history_counts(app: tauri::AppHandle, search: String) -> Result<Counts, String> {
+    blocking(move || app.state::<App>().history.counts(&search)).await
+}
+
+#[tauri::command]
+async fn delete_past(app: tauri::AppHandle, ids: Vec<i64>) -> Result<(), String> {
+    blocking(move || app.state::<App>().history.delete(&ids)).await
+}
+
+#[tauri::command]
+async fn clear_history(app: tauri::AppHandle) -> Result<(), String> {
+    blocking(move || app.state::<App>().history.clear()).await
 }
 
 /// Folders that the user has opened.
@@ -1036,7 +1046,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             scan_folder, new_files, other_files, make_preview, finish_preview, frames, closeup, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
-            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, check_file, accept_file, repair_file, begin, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, delete_past, folders, keep_folder,
+            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, check_file, accept_file, repair_file, begin, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, history_counts, delete_past, clear_history, folders, keep_folder,
             copy_text, categories, check_update, download_update, install_update, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())

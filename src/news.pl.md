@@ -4,6 +4,8 @@ Polska wersja okna „Co nowego”. Wersje, których tu nie ma, program pokazuje
 
 - **Kontrola przed wysłaniem.** Kadrigo znajduje to, co agencje często odrzucają: drgania i migotanie w klipach, szum, bardzo ciemne lub prześwietlone obrazy, krzywy horyzont oraz czarne klatki na początku i końcu. Działa na Twoim komputerze, bez AI i za darmo
 - **Naprawa jednym kliknięciem**, jednego pliku albo wszystkich naraz. Naprawiony plik zastępuje na liście oryginał i przejmuje jego opis, a oba możesz porównać. Oryginał zostaje bez zmian
+- **Nowa Historia**: galeria podzielona na dni, z opisem obok, osobnymi listami zdjęć i klipów oraz przyciskiem, który otwiera folder pliku. Odświeża się sama w czasie opisywania
+- **Usuwanie wielu plików z Historii** naraz, całego dnia albo wszystkiego
 
 ## 0.24.1
 
