@@ -21,6 +21,8 @@ Open source, in English and Polish.
 
 <sub>Sample files. The wait for the AI is shortened.</sub>
 
+**[Watch the one-minute video](https://youtu.be/b76wdj0wFk8)** or visit the [website](https://ircys.github.io/Kadrigo/).
+
 ## What it does
 
 - **Describes photos and 4K clips with AI**, or lets you type everything yourself
