@@ -8,6 +8,7 @@ use kadrigo_core::agency::{self, Agency};
 use kadrigo_core::ask::{self, Ai, Maker};
 use kadrigo_core::ai::{self, AiError, Described, Editorial, Notes, Quality};
 use kadrigo_core::brands::{self, Checked};
+use kadrigo_core::check::{self, Problem};
 use kadrigo_core::convert;
 use kadrigo_core::dust::Spot;
 use kadrigo_core::fill::Rect;
@@ -113,6 +114,11 @@ impl App {
     /// Tells the window how the work goes on, until `clip_stop`.
     fn watched(&self, progress: Channel<f64>) -> impl Fn(f64) -> bool {
         self.stop.store(false, Ordering::Relaxed);
+        self.reported(progress)
+    }
+
+    /// The same for one of many files, where a stop has to hold for the next ones too.
+    fn reported(&self, progress: Channel<f64>) -> impl Fn(f64) -> bool {
         move |part| {
             // The window may already be gone.
             let _ = progress.send(part);
@@ -216,6 +222,13 @@ impl App {
         let place = self.previews.save(file, made)?;
         self.batch.lock().unwrap().infos.insert(id, (made.info.clone(), place));
         Ok(Seen { info: made.info.clone(), thumb: jpeg_url(&made.thumb), whole: made.left.is_none() })
+    }
+
+    /// Keeps what the check found.
+    fn judge(&self, id: u64, mut made: Preview, found: Vec<Problem>) -> Result<Vec<Problem>, String> {
+        made.info.problems = Some(found.clone());
+        self.keep(id, &self.file(id)?, &made)?;
+        Ok(found)
     }
 
     /// The preview with all its pictures. The ones that are missing are made now.
@@ -389,7 +402,7 @@ async fn trim_clip(
         let mut rel = if steady || degrees != 0.0 {
             let work = state.cache.join(format!("adjust-{id}"));
             fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
-            let rel = adjust::save(&state.tools, &file, &source, (start, end), Adjust { steady, degrees }, &work, &report);
+            let rel = adjust::save(&state.tools, &file, &source, (start, end), &Adjust { steady, degrees, ..Default::default() }, &work, &report);
             let _ = fs::remove_dir_all(&work);
             rel?
         } else {
@@ -673,6 +686,50 @@ async fn check_brands(app: tauri::AppHandle, id: u64, chosen: Chosen, quality: Q
     .await
     .map_err(local)?;
     brands::check(&ai, quality, kind, duration, &pictures).await
+}
+
+/// Looks for the reasons for which agencies refuse files. The answer is kept with the preview.
+#[tauri::command]
+async fn check_file(app: tauri::AppHandle, id: u64, progress: Channel<f64>) -> Result<Vec<Problem>, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let made = state.whole_preview(id)?;
+        let report = state.reported(progress);
+        let found = check::check(&state.tools, &state.file(id)?, &made.info, &state.cache.join(format!("check-{id}")), &report)?;
+        state.judge(id, made, found)
+    })
+    .await
+}
+
+/// The user says that the file is fine as it is.
+#[tauri::command]
+async fn accept_file(app: tauri::AppHandle, id: u64) -> Result<Vec<Problem>, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        state.judge(id, state.whole_preview(id)?, Vec::new())
+    })
+    .await
+}
+
+/// Saves a new file without the chosen problems and adds it to the list.
+#[tauri::command]
+async fn repair_file(app: tauri::AppHandle, id: u64, problems: Vec<Problem>, output: PathBuf, progress: Channel<f64>) -> Result<Item, String> {
+    blocking(move || {
+        let state = app.state::<App>();
+        let report = state.reported(progress);
+        let source = state.batch.lock().unwrap().source.clone();
+        let file = state.file(id)?;
+        let file = if file.kind == Kind::Video { state.clip_file(id)? } else { file };
+        let rel = check::repair(&state.tools, &file, &source, &problems, &state.cache.join(format!("repair-{id}")), &report)?;
+        state.add(&source, rel, &output)
+    })
+    .await
+}
+
+/// Before a batch of checks or repairs, which `clip_stop` ends.
+#[tauri::command]
+fn begin(state: State<'_, App>) {
+    state.stop.store(false, Ordering::Relaxed);
 }
 
 /// Checks the output folder and returns the files that are already in it.
@@ -979,7 +1036,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             scan_folder, new_files, other_files, make_preview, finish_preview, frames, closeup, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
-            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, delete_past, folders, keep_folder,
+            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, check_file, accept_file, repair_file, begin, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, delete_past, folders, keep_folder,
             copy_text, categories, check_update, download_update, install_update, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())

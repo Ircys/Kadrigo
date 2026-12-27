@@ -10,11 +10,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Adjust {
     pub steady: bool,
     /// How far to turn the picture clockwise.
     pub degrees: f64,
+    /// FFmpeg filters that change the light or remove noise, or an empty text.
+    pub filters: String,
 }
 
 /// Saves the part between two times from `trim::cuts` as a new clip next to the trimmed ones and returns its path
@@ -24,7 +26,7 @@ pub fn save(
     file: &MediaFile,
     source: &Path,
     (start, end): (f64, f64),
-    adjust: Adjust,
+    adjust: &Adjust,
     work: &Path,
     progress: Progress,
 ) -> Result<PathBuf, String> {
@@ -36,7 +38,7 @@ pub fn save(
     }
     let folder = std::path::absolute(source.join(trim::FOLDER)).map_err(failed)?;
     fs::create_dir_all(&folder).map_err(|e| format!("Could not create the Trimmed folder: {e}"))?;
-    let name = new_name(&folder, &file.rel, if adjust.steady { "steady" } else { "straight" });
+    let name = new_name(&folder, &file.rel, if !adjust.filters.is_empty() { "fixed" } else if adjust.steady { "steady" } else if adjust.degrees != 0.0 { "straight" } else { "cut" });
     let partial = folder.join(format!("{UNFINISHED}{name}"));
 
     // The filters work with eight bits, so H.265 and HDR gain nothing here. Copies become H.264 anyway.
@@ -66,6 +68,9 @@ pub fn save(
         // Movements slower than a second or two are meant to be there, for example when the camera follows something.
         let second = (count as f64 / (end - start)).round().max(1.0);
         filters = format!("vidstabtransform=input=moves.trf:smoothing={second}:optzoom=1:interpol=bicubic,");
+    }
+    if !adjust.filters.is_empty() {
+        filters = format!("{},{filters}", adjust.filters);
     }
     if adjust.degrees != 0.0 {
         filters += &format!("{},", turn::filter(adjust.degrees));
