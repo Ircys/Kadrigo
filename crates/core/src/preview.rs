@@ -1,5 +1,6 @@
 //! Lightweight previews: a photo scaled down to 1024 px, a clip turned into frames.
 
+use crate::check::Problem;
 use crate::convert::{self, Fix, Signal};
 use crate::fill::Picture;
 use crate::focus;
@@ -7,6 +8,7 @@ use crate::fragments;
 use crate::meta::Metadata;
 use crate::scan::{Kind, MediaFile, is_heif, is_other_clip, is_png, is_webp, kind_of};
 use crate::tools::{Tools, command, run, run_with_warnings};
+use crate::track::Gray;
 use crate::trim;
 use crate::write::rename;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -46,6 +48,9 @@ pub struct Info {
     pub blurred: bool,
     /// A part of the picture or a moment of the clip cannot be read.
     pub damaged: bool,
+    /// What the check before sending found. `None` until the user asks for it.
+    #[serde(default)]
+    pub problems: Option<Vec<Problem>>,
     /// What agencies need the file converted to.
     pub fix: Option<Fix>,
     /// Texts written into the file earlier, for example in Lightroom.
@@ -161,6 +166,7 @@ fn read_info(tools: &Tools, path: &Path) -> Result<(Info, String), String> {
         transparent: false,
         blurred: false,
         damaged: false,
+        problems: None,
         fix: None,
         // Cameras and drones leave a title or a description of their own, but never keywords.
         texts: Some(texts.cleaned()).filter(|texts| !texts.keywords.is_empty()),
@@ -521,6 +527,21 @@ struct Shown {
     /// `None` when it was not measured or there is too little to see.
     blurred: Option<bool>,
     damaged: bool,
+}
+
+/// The brightness of a photo, or of the frame of a clip at `at` seconds. `work` is a folder for this file only.
+pub(crate) fn gray(tools: &Tools, file: &MediaFile, at: f64, work: &Path) -> Result<Gray, String> {
+    let _ = fs::remove_file(work.join("gray.pgm"));
+    if file.kind == Kind::Photo {
+        let (_, before) = read_info(tools, &file.path)?;
+        render(open_photo(tools, &unpacked(tools, &file.path, work)?), &before, THUMB_SIDE, work, true)?;
+    } else {
+        frame(tools, &file.path, convert::bright(tools, &file.path), at, THUMB_SIDE, work, true)?;
+    }
+    let bytes = fs::read(work.join("gray.pgm")).map_err(|_| unreadable())?;
+    let mut pixels = bytes.as_slice();
+    let (width, height) = ppm_size(&mut pixels).ok_or_else(unreadable)?;
+    if pixels.len() == width * height { Ok(Gray { width, height, data: pixels.to_vec() }) } else { Err(unreadable()) }
 }
 
 fn render(mut ffmpeg: Command, before: &str, side: u32, work: &Path, measured: bool) -> Result<Shown, String> {

@@ -4,12 +4,14 @@ use crate::dust::{self, Spot};
 use crate::fill::{self, Picture, Rect};
 use crate::preview;
 use crate::scan::{MediaFile, UNFINISHED, new_name};
-use crate::tools::{Tools, command, run};
+use crate::tools::{Tools, command, run, spawn};
 use crate::turn::turned;
 use crate::write::rename;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 /// Retouched photos land here, inside the folder with originals.
 pub const FOLDER: &str = "Retouched";
@@ -115,6 +117,27 @@ impl Session {
     pub fn apply(&mut self, effect: Effect, area: &Area) -> Result<Shown, String> {
         let place = self.change(effect, area)?;
         Ok(self.changed(vec![place]))
+    }
+
+    /// Changes the whole photo with FFmpeg filters. The changes from before stay in it for good.
+    pub(crate) fn filter(&mut self, tools: &Tools, filters: &str) -> Result<(), String> {
+        let Picture { width, height, data } = &mut self.picture;
+        let mut ffmpeg = command(&tools.ffmpeg);
+        ffmpeg.args(["-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", &format!("{width}x{height}"), "-i", "-"]);
+        ffmpeg.args(["-vf", &format!("scale=flags=accurate_rnd+full_chroma_int:out_range=full,format=yuv444p,{filters},scale=flags=accurate_rnd+full_chroma_int:in_range=full,format=rgb24"), "-f", "rawvideo", "-"]);
+        let mut running = spawn(ffmpeg.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())).map_err(|e| format!("Could not start FFmpeg: {e}"))?;
+        let mut stdin = running.stdin.take().ok_or("FFmpeg: no input")?;
+        let output = std::thread::scope(|threads| {
+            threads.spawn(move || stdin.write_all(data));
+            running.wait_with_output()
+        });
+        let changed = output.map_err(|e| format!("FFmpeg: {e}"))?.stdout;
+        if changed.len() != self.picture.data.len() {
+            return Err("This photo could not be repaired.".into());
+        }
+        self.picture.data = changed;
+        self.undo.clear();
+        Ok(())
     }
 
     /// Small dark spots that dust on the sensor could have left.
