@@ -90,6 +90,31 @@ pub struct Folder {
     pub shown: bool,
 }
 
+/// An entry on the history screen.
+#[derive(Clone, Debug, Serialize)]
+pub struct Past {
+    #[serde(flatten)]
+    pub entry: Entry,
+    pub kind: Kind,
+    /// The folder with originals that was open.
+    pub folder: String,
+    #[serde(skip)]
+    pub thumb: Vec<u8>,
+}
+
+/// How many entries a search finds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Counts {
+    pub photo: usize,
+    pub video: usize,
+}
+
+const FOUND: &str = "title || description || keywords <> '' AND name || ' ' || title || ' ' || dateline || description || ' ' || keywords LIKE ?1 ESCAPE '\\'";
+
+fn pattern(search: &str) -> String {
+    format!("%{}%", search.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
+}
+
 pub struct History(Mutex<Connection>);
 
 const SCHEMA: &str = "
@@ -187,7 +212,7 @@ impl History {
                     original.path.to_string_lossy(),
                     original.size as i64,
                     original.name,
-                    if original.kind == Kind::Photo { "photo" } else { "video" },
+                    kind_name(original.kind),
                     original.thumb,
                     entry.meta.title,
                     entry.meta.description,
@@ -223,26 +248,49 @@ impl History {
     }
 
     /// Newest first, with thumbnails. `search` looks in names and texts.
-    pub fn page(&self, search: &str, limit: usize, offset: usize) -> Result<Vec<(Entry, Vec<u8>)>, String> {
-        let escaped = search.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    pub fn page(&self, search: &str, kind: Option<Kind>, limit: usize, offset: usize) -> Result<Vec<Past>, String> {
         let list = || {
             let db = self.db();
             let mut query = db.prepare(&format!(
-                "SELECT {COLUMNS}, thumb FROM entries
-                 WHERE title || description || keywords <> '' AND name || ' ' || title || ' ' || dateline || description || ' ' || keywords LIKE ?1 ESCAPE '\\'
+                "SELECT {COLUMNS}, thumb, kind, path FROM entries WHERE {FOUND} AND (?4 IS NULL OR kind = ?4)
                  ORDER BY updated DESC, id DESC LIMIT ?2 OFFSET ?3"
             ))?;
-            let rows = query.query_map(params![format!("%{escaped}%"), limit as i64, offset as i64], |row| {
-                Ok((read(row)?, row.get("thumb")?))
+            let rows = query.query_map(params![pattern(search), limit as i64, offset as i64, kind.map(kind_name)], |row| {
+                let entry = read(row)?;
+                let path: String = row.get("path")?;
+                let folder = path.strip_suffix(&entry.name).unwrap_or_default();
+                // The root of a disk keeps its slash.
+                let folder = if folder.len() > 3 { folder.trim_end_matches(['/', '\\']) } else { folder }.to_string();
+                let kind = if row.get::<_, String>("kind")? == "photo" { Kind::Photo } else { Kind::Video };
+                Ok(Past { entry, kind, folder, thumb: row.get("thumb")? })
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()
         };
         list().map_err(|e| format!("Could not read the history: {e}"))
     }
 
-    pub fn delete(&self, id: i64) -> Result<(), String> {
-        let deleted = self.db().execute("DELETE FROM entries WHERE id = ?1", [id]);
-        deleted.map(|_| ()).map_err(|e| format!("Could not update the history: {e}"))
+    pub fn counts(&self, search: &str) -> Result<Counts, String> {
+        let count = |kind| self.db().query_row(&format!("SELECT count(*) FROM entries WHERE {FOUND} AND kind = ?2"), params![pattern(search), kind_name(kind)], |row| row.get::<_, i64>(0));
+        let both = count(Kind::Photo).and_then(|photo| Ok(Counts { photo: photo as usize, video: count(Kind::Video)? as usize }));
+        both.map_err(|e| format!("Could not read the history: {e}"))
+    }
+
+    /// All of them or none.
+    pub fn delete(&self, ids: &[i64]) -> Result<(), String> {
+        let mut db = self.db();
+        let mut work = || {
+            let all = db.transaction()?;
+            for id in ids {
+                all.execute("DELETE FROM entries WHERE id = ?1", [id])?;
+            }
+            all.commit()
+        };
+        work().map_err(|e: rusqlite::Error| format!("Could not update the history: {e}"))
+    }
+
+    /// The list of folders stays.
+    pub fn clear(&self) -> Result<(), String> {
+        self.db().execute("DELETE FROM entries", []).map(|_| ()).map_err(|e| format!("Could not update the history: {e}"))
     }
 
     /// Newest first.
@@ -320,6 +368,10 @@ fn read(row: &Row) -> rusqlite::Result<Entry> {
         updated: row.get("updated")?,
         saved: copy.filter(|_| fresh).map(PathBuf::from),
     })
+}
+
+fn kind_name(kind: Kind) -> &'static str {
+    if kind == Kind::Photo { "photo" } else { "video" }
 }
 
 fn now() -> i64 {
@@ -401,14 +453,20 @@ mod tests {
             let name = format!("{i}.jpg");
             history.record(&original(Path::new(&name), &name), &entry(&format!("Title {i}")), None).unwrap();
         }
-        let page = history.page("", 2, 2).unwrap();
-        assert_eq!(page.iter().map(|(e, _)| e.name.as_str()).collect::<Vec<_>>(), ["2.jpg", "1.jpg"]);
-        assert_eq!(page[0].1, b"jpeg");
-        assert_eq!(history.page("title 3", 9, 0).unwrap().len(), 1);
-        assert_eq!(history.page("100%", 9, 0).unwrap().len(), 5);
-        assert_eq!(history.page("1%calm", 9, 0).unwrap().len(), 0);
-        history.delete(page[0].0.id).unwrap();
-        assert_eq!(history.page("", 9, 0).unwrap().len(), 4);
+        let page = history.page("", None, 2, 2).unwrap();
+        assert_eq!(page.iter().map(|past| past.entry.name.as_str()).collect::<Vec<_>>(), ["2.jpg", "1.jpg"]);
+        assert_eq!(page[0].thumb, b"jpeg");
+        assert_eq!(history.page("title 3", None, 9, 0).unwrap().len(), 1);
+        assert_eq!(history.page("100%", None, 9, 0).unwrap().len(), 5);
+        assert_eq!(history.page("1%calm", None, 9, 0).unwrap().len(), 0);
+        history.delete(&[page[0].entry.id, page[1].entry.id]).unwrap();
+        assert_eq!(history.page("", None, 9, 0).unwrap().len(), 3);
+        let counts = history.counts("").unwrap();
+        assert_eq!(counts.photo + counts.video, 3);
+        assert_eq!(history.page("", Some(Kind::Photo), 9, 0).unwrap().len(), counts.photo);
+        assert_eq!(history.page("", Some(Kind::Video), 9, 0).unwrap().len(), counts.video);
+        history.clear().unwrap();
+        assert_eq!(history.counts("").unwrap(), Counts::default());
     }
 
     #[test]

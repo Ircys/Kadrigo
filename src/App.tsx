@@ -1328,7 +1328,7 @@ export function App() {
         </nav>
       </aside>
 
-      {inHistory && <History />}
+      {inHistory && <History changes={described.size + finished.length} busy={!!work} onOpen={openSource} />}
       {!source && (
         <main className="landing" hidden={inHistory}>
           <Home onPick={pickSource} message={message?.error ? said(message.text) : ""} />

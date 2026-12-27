@@ -114,9 +114,11 @@ export const api = {
   writeCsvOnly: (texts: [number, Entry][], agencies: AgencyId[]) => invoke<void>("write_csv_only", { texts, agencies }),
   /** A copy without any metadata. */
   clean: (id: number, output: string) => invoke<void>("clean_file", { id, output }),
-  history: (search: string, limit: number, offset: number) =>
-    invoke<(PastEntry & { thumb: string })[]>("history", { search, limit, offset }),
-  deletePast: (id: number) => invoke<void>("delete_past", { id }),
+  history: (search: string, kind: Kind | null, limit: number, offset: number) =>
+    invoke<(PastEntry & { thumb: string; kind: Kind; folder: string })[]>("history", { search, kind, limit, offset }),
+  historyCounts: (search: string) => invoke<{ photo: number; video: number }>("history_counts", { search }),
+  deletePast: (ids: number[]) => invoke<void>("delete_past", { ids }),
+  clearHistory: () => invoke<void>("clear_history"),
   folders: () => invoke<{ path: string; data: string; shown: boolean }[]>("folders"),
   keepFolder: (path: string, data: string, shown: boolean) => invoke<void>("keep_folder", { folder: { path, data, shown } }),
   copy: (text: string) => invoke<void>("copy_text", { text }),

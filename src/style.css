@@ -223,16 +223,24 @@ main[hidden] { display: none; }
 .categories label { display: grid; gap: 4px; }
 .categories span { color: var(--dim); font-size: 13px; }
 .categories select { width: 100%; }
-.past-files { overflow-y: auto; padding: 16px 24px 32px; display: grid; align-content: start; gap: 16px; }
-.past-files > * { width: 100%; max-width: 1040px; }
-.history-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.history-top input { max-width: 320px; }
-.list { display: grid; gap: 10px; }
-.past { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 20px; background: var(--panel); border-radius: 12px; padding: 14px; content-visibility: auto; contain-intrinsic-size: auto 260px; }
-.past .frame { align-self: start; }
-.copyable { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 16px; align-items: start; width: 100%; }
-.copyable p { overflow-wrap: anywhere; user-select: text; }
-.copyable button { padding: 3px 0; }
+.past-files .clear { margin-left: auto; }
+.day { grid-column: 1 / -1; display: grid; gap: 4px; margin-bottom: 14px; }
+.day > .tick-all { position: sticky; top: -6px; z-index: 1; padding: 6px 8px; background: var(--ground); color: var(--text); justify-self: stretch; }
+.day > .tick-all input { opacity: .4; }
+.day > .tick-all:hover input, .day > .tick-all input:checked, .day > .tick-all input:focus-visible { opacity: 1; }
+.past .thumb img { object-fit: cover; }
+.past-files .inspector { grid-template-rows: minmax(0, 1fr); }
+.past-panel { padding-top: 20px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; }
+.past-panel > img { width: 100%; max-height: 240px; object-fit: contain; background: var(--field); border-radius: 10px; animation: appear 200ms ease-out; }
+.past-panel > h3 { min-height: 21px; }
+.past-panel > h3 + .hint { margin-top: -10px; }
+.past-text { display: grid; gap: 4px; padding: 10px 12px; background: var(--field); border-radius: 10px; }
+.past-text header { display: flex; justify-content: space-between; align-items: center; }
+.past-text p { overflow-wrap: anywhere; user-select: text; }
+.words-shown { display: flex; flex-wrap: wrap; gap: 5px; user-select: text; }
+.words-shown span { padding: 1px 8px; background: var(--raised); border-radius: 6px; font-size: 13px; }
+.past-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.past-actions button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding-inline: 8px; }
 button.link { justify-self: start; }
 button.dim { color: var(--dim); font-size: 13px; }
 .more { width: auto; align-self: center; }

@@ -4,6 +4,8 @@
 
 - **Check before upload.** Kadrigo finds what agencies often refuse: shaky or flickering clips, noise, very dark or burnt pictures, a tilted horizon and black frames at the start or end. It works on your computer, without AI and for free
 - **Repair with one click**, one file or all of them. The repaired file takes the place of the original on the list, with its description, and you can compare the two. The original stays as it is
+- **New History**: a gallery by days with the texts next to it, separate lists of photos and clips, and a button that opens the folder of a file. It stays up to date while files are being described
+- **Delete many files from History** at once, a whole day, or everything
 
 ## 0.24.1
 
