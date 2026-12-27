@@ -3,9 +3,10 @@ import { flushSync } from "react-dom";
 import { version } from "../package.json";
 import { AgenciesDialog } from "./AgenciesDialog";
 import { agenciesOf, chosenAgencies, namesOf, rememberAgencies, type AgencyId } from "./agencies";
-import { api, pool, type AiError, type Categories, type Changes, type Entry, type Kind, type Quality, type Saving, type ScanItem, type Seen } from "./api";
+import { api, pool, type AiError, type Categories, type Changes, type Entry, type Kind, type Problem, type Quality, type Saving, type ScanItem, type Seen } from "./api";
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
+import { QualityDialog, type Repair } from "./QualityDialog";
 import { ClipEditor } from "./ClipEditor";
 import { DonateDialog } from "./DonateDialog";
 import { FeedbackDialog } from "./FeedbackDialog";
@@ -118,6 +119,10 @@ export function App() {
   const [menu, setMenu] = useState<{ at: Spot; id?: number } | null>(null);
   const [viewed, setViewed] = useState<number | null>(null);
   const [checking, setChecking] = useState<number | null>(null);
+  /** Files in the window with the results of the check. */
+  const [judged, setJudged] = useState<number[]>([]);
+  /** Repaired files by the ids of their originals. */
+  const [repaired, setRepaired] = useState(new Map<number, number>());
   const [retouching, setRetouching] = useState<number | null>(null);
   const [trimming, setTrimming] = useState<{ id: number; part?: [number, number] } | null>(null);
   /** For each file, the others that look almost the same. */
@@ -688,6 +693,70 @@ export function App() {
     if (done && tabNow.current === "folder") select(ids.find((id) => risky.includes(id)) ?? ids[0]);
   }
 
+  /** Puts a new file on the list and reads it. */
+  async function insert(added: Item, from: Item) {
+    const { id } = added;
+    setItems((all) => all.flatMap((i) => (i.id === from.id ? [i, added] : [i])));
+    setView((now) => now && { ...now, ids: new Set([...now.ids, id]) });
+    setSearch((now) => now && { ...now, ids: new Set([...now.ids, id]) });
+    const seen = await api.preview(id);
+    await compare(id, seen.thumb);
+    const { info, thumb } = await api.finishPreview(id);
+    update(id, { info, thumb });
+  }
+
+  const judge = (id: number, problems: Problem[]) =>
+    setItems((all) => all.map((i) => (i.id === id && i.info ? { ...i, info: { ...i.info, problems } } : i)));
+  /** Only one file at a time has its own progress. */
+  const partOf = (alone: boolean) => (part: number) => alone && setWork((w) => w && { ...w, part });
+
+  /** Looks for the problems for which agencies refuse files. Files that were checked before keep their results. */
+  async function checkQuality(list: Item[]) {
+    const errors: string[] = [];
+    const fresh = list.filter((i) => i.info && !i.info.problems);
+    await api.begin();
+    await run("Checking the files", ids(fresh), 2, async (id) => {
+      try {
+        judge(id, await api.check(id, partOf(fresh.length === 1)));
+      } catch (e) {
+        if (!stop.current) errors.push(String(e));
+      }
+    });
+    if (errors.length) setMessage({ text: t("{n} {n:file|files} could not be checked: {error}", { n: errors.length, error: said(errors[0]) }), error: true });
+    else if (stop.current) setMessage({ text: t("Stopped.") });
+    if (!stop.current) setJudged(ids(list));
+  }
+
+  /** Every repaired file takes the place of its original, with the texts it already has. */
+  async function repair(list: Repair[]) {
+    const jobs = new Map(list.map((job) => [job.item.id, job]));
+    let failed = "";
+    let done = 0;
+    await api.begin();
+    await run("Repairing", [...jobs.keys()], 1, async (id) => {
+      const { item, problems } = jobs.get(id)!;
+      let added: Item | undefined;
+      try {
+        const { past: _, ...made } = await api.repair(id, problems, output, partOf(jobs.size === 1));
+        added = { ...made, status: "loading", license: item.license, place: item.place, note: item.note, extra: item.extra, origin: item.name };
+        await insert(added, item);
+        const { draft, brands, person, check } = itemsNow.current.find((i) => i.id === id) ?? item;
+        update(made.id, { status: draft && !isBlank(draft) ? "described" : "ready", draft: draft && { ...draft }, brands, person, check });
+        update(id, { out: true });
+        setRepaired((all) => new Map(all).set(id, made.id));
+        done++;
+        judge(made.id, await api.check(made.id, () => {}));
+      } catch (e) {
+        if (stop.current) return;
+        failed = String(e);
+        if (added) update(added.id, { status: "error", error: failed });
+      }
+    });
+    if (failed) setMessage({ text: failed, error: true });
+    else setMessage({ text: done ? t("Repaired {n} {n:file|files}.", { n: done }) : t("Stopped. Nothing was saved.") });
+    if (done) setJudged([...jobs.keys()]);
+  }
+
   /** Adds a file made by the app right after the one it was made from. */
   async function addMade(label: Text, from: Item, make: (onProgress: (part: number) => void) => Promise<ScanItem>) {
     let added: Item | undefined;
@@ -696,13 +765,8 @@ export function App() {
       try {
         const { past: _, ...made } = await make((part) => setWork((w) => w && { ...w, part }));
         added = { ...made, status: "loading", license: from.license, place: from.place, note: from.note, extra: from.extra, origin: from.name };
-        setItems((all) => all.flatMap((i) => (i.id === from.id ? [i, added!] : [i])));
-        setView((now) => now && { ...now, ids: new Set([...now.ids, made.id]) });
-        setSearch((now) => now && { ...now, ids: new Set([...now.ids, made.id]) });
-        const seen = await api.preview(made.id);
-        await compare(made.id, seen.thumb);
-        const { info, thumb } = await api.finishPreview(made.id);
-        update(made.id, { info, thumb, status: "ready" });
+        await insert(added, from);
+        update(made.id, { status: "ready" });
         showFile(made.id);
       } catch (e) {
         failed = String(e);
@@ -1028,6 +1092,7 @@ export function App() {
   }, [select]);
   const compareThese = useCallback((list: number[]) => setComparing(list.slice(0, MOST)), []);
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
+  const openFaults = useCallback((id: number) => setJudged([id]), []);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
   // Empty fields opened for typing can still go to the AI.
@@ -1043,8 +1108,10 @@ export function App() {
   const waiting = scope.filter((i) => isWaiting(i) && (!i.draft || isBlank(i.draft)));
   const untouched = waiting.filter((i) => !i.draft);
   const unsaved = scope.filter((i) => i.draft && !problemOf(i, shared) && i.status !== "saved");
+  const toJudge = scope.filter((i) => i.info);
   const failed = items.find((i) => i.status === "error");
   const toCheck = items.find((i) => i.id === checking);
+  const inQuality = items.filter((i) => judged.includes(i.id));
   const toRetouch = items.find((i) => i.id === retouching);
   const toTrim = items.find((i) => i.id === trimming?.id);
   const inView = items.find((i) => i.id === viewed);
@@ -1078,6 +1145,7 @@ export function App() {
       ] : [],
       item.info ? [
         ...(item.kind === "video" ? [{ icon: "trim" as const, label: t("Trim"), disabled: busy, run: () => openTrim(id) }] : []),
+        { icon: "check", label: t("Check before upload"), title: t("Finds shake, noise, bad light and a tilted horizon"), disabled: busy, run: () => checkQuality([item]) },
         { icon: "retouch", label: t("Retouch"), disabled: busy, run: () => setRetouching(id) },
         { icon: "clean", label: t("Remove metadata"), title: t("Saves a copy without descriptions, camera data, date and place. The original stays as it is."), disabled: busy, run: () => askClean([id]) },
       ] : [],
@@ -1092,6 +1160,7 @@ export function App() {
       [
         ...(ready && texts.length > (n ? 0 : 1) ? [{ icon: "again" as const, label: n ? t("Describe {n} {n:file|files} again", { n: texts.length }) : t("Describe all again"), disabled: busy, run: () => setReplacing(ids(texts)) }] : []),
         ...(complete.length && agenciesOf(agencies).some((agency) => agency.csv) ? [{ icon: "agency" as const, label: t("Save only the CSV"), title: t("Puts the CSV files next to the originals. No copies are made."), disabled: busy, run: saveCsv }] : []),
+        ...(toJudge.length ? [{ icon: "check" as const, label: t("Check {n} {n:file|files} before upload", { n: toJudge.length }), title: t("Finds shake, noise, bad light and a tilted horizon"), disabled: busy, run: () => checkQuality(toJudge) }] : []),
         ...(scope.length ? [{ icon: "clean" as const, label: t("Remove metadata from {n} {n:file|files}", { n: scope.length }), title: t("Saves copies without descriptions, camera data, date and place. The originals stay as they are."), disabled: busy, run: () => askClean(ids(scope)) }] : []),
       ],
       n > 1 && n <= MOST ? [{ icon: "search", label: t("Compare"), run: () => setComparing(ids(ticked)) }] : [],
@@ -1198,6 +1267,15 @@ export function App() {
               </label>
             </fieldset>
           )}
+        </Section>
+      )}
+
+      {items.length > 0 && (
+        <Section title={t("Check before upload")}>
+          <p className="hint">{t("Finds shake, noise, bad light and a tilted horizon, and repairs them. On this computer, without AI and for free.")}</p>
+          <button disabled={!!work || !!loading || !used.some((i) => i.info)} onClick={() => checkQuality(used.filter((i) => i.info))}>
+            <Icon name="check" /> {t("Check {n} {n:file|files}", { n: used.length })}
+          </button>
         </Section>
       )}
 
@@ -1387,7 +1465,7 @@ export function App() {
                   onClear={() => tick(new Set())}
                 />
               ) : tab === "file" && current ? (
-                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onMenu={openMenu} onLeaveOut={leaveOut} warning={warnings.get(current.id)} onCompare={compareThese} />
+                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onMenu={openMenu} onLeaveOut={leaveOut} warning={warnings.get(current.id)} onFaults={openFaults} onCompare={compareThese} />
               ) : folderPanel}
             </aside>
           )}
@@ -1447,6 +1525,19 @@ export function App() {
           onClose={() => setChecking(null)}
           onTrim={() => openTrim(toCheck.id, toCheck.check?.clean ?? undefined)}
           onCheck={() => checkBrands(toCheck)}
+        />
+      )}
+      {inQuality.length > 0 && !work && (
+        <QualityDialog
+          items={inQuality}
+          repaired={new Map(inQuality.flatMap((i) => items.filter((made) => made.id === repaired.get(i.id) && !made.out).map((made) => [i.id, made] as const)))}
+          onRepair={repair}
+          onAccept={(id) => api.accept(id).then((none) => judge(id, none), (e) => setMessage({ text: String(e), error: true }))}
+          onLeaveOut={leaveOut}
+          onCompare={compareThese}
+          onUndo={(original, made) => (leaveOut(original, false), leaveOut(made, true))}
+          onShow={showFile}
+          onClose={() => setJudged([])}
         />
       )}
       {toTrim && <TrimEditor item={toTrim} part={trimming?.part} onClose={() => setTrimming(null)} onTrim={(start, end, changes) => trim(toTrim, start, end, changes)} onFrame={(at, degrees) => addMade("Saving the frame", toTrim, () => api.saveFrame(toTrim.id, at, degrees, output))} />}

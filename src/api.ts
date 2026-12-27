@@ -10,7 +10,10 @@ import type { Chosen, Maker } from "./makers";
 export type Kind = "photo" | "video";
 export type Quality = "fast" | "precise";
 export type Meta = { title: string; description: string; keywords: string[] };
-export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; transparent?: boolean; sound?: boolean; blurred?: boolean; damaged?: boolean; profile: string; texts?: Meta | null; fix?: Fix | null };
+export type Info = { width: number; height: number; duration: number; fps: number; date: string | null; codec: string; transparent?: boolean; sound?: boolean; blurred?: boolean; damaged?: boolean; profile: string; texts?: Meta | null; fix?: Fix | null; /** Set by the check before upload. */ problems?: Problem[] | null };
+export type Fault = "shaky" | "noisy" | "dark" | "burnt" | "tilted" | "flickering" | "blackStart" | "blackEnd";
+/** `amount`: degrees, seconds or strength, as in crates/core/src/check.rs. */
+export type Problem = { fault: Fault; amount: number };
 /** What agencies need the copy converted to. `must`: they never take the original format. */
 export type Fix = { label: string; must: boolean };
 /** `adobe` is a category number, counted from 1. `shutterstock` holds up to two names. */
@@ -97,6 +100,12 @@ export const api = {
   describe: (id: number, chosen: Chosen, quality: Quality, note: string, about: string, editorial: { dateline: string } | null, many: boolean) =>
     invoke<{ meta: Meta; brands: string[]; person: boolean; cost: number } & Picked>("describe", { id, chosen, quality, note, about, editorial, many }),
   checkBrands: (id: number, chosen: Chosen, quality: Quality) => invoke<{ brands: string[]; check: Check; cost: number }>("check_brands", { id, chosen, quality }),
+  /** Looks for shake, noise and other problems on this computer, without AI. */
+  check: (id: number, onProgress: OnProgress) => invoke<Problem[]>("check_file", { id, progress: channel(onProgress) }),
+  accept: (id: number) => invoke<Problem[]>("accept_file", { id }),
+  repair: (id: number, problems: Problem[], output: string, onProgress: OnProgress) => invoke<ScanItem>("repair_file", { id, problems, output, progress: channel(onProgress) }),
+  /** Goes before a batch of checks or repairs, so that an earlier stop does not end it. */
+  begin: () => invoke<void>("begin"),
   prepareSave: (ids: number[], output: string, saving?: Saving) => invoke<number[]>("prepare_save", { ids, output, saving }),
   save: (id: number, output: string, saving: Saving, entry: Entry) => invoke<Entry>("save_file", { id, output, saving, entry }),
   remember: (id: number, entry: Entry) => invoke<void>("remember", { id, entry }),
