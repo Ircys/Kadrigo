@@ -10,7 +10,7 @@
 Kadrigo pisze tytuły, opisy i słowa kluczowe do zdjęć i klipów na stocki. Wskazujesz folder, a dostajesz kopie plików
 z gotowymi opisami w środku oraz pliki CSV dla Adobe Stock, Shutterstocka i innych agencji.
 
-<a href="../../releases/download/current/Kadrigo-setup.exe"><img src="docs/download.pl.png" height="56" alt="Pobierz na Windowsa"></a>
+<a href="https://github.com/Ircys/Kadrigo/releases/download/current/Kadrigo-setup.exe"><img src="docs/download.pl.png" height="56" alt="Pobierz na Windowsa"></a>
 
 Za darmo i open source. Aplikacja działa po polsku i po angielsku.
 

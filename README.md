@@ -10,7 +10,7 @@
 Kadrigo writes titles, descriptions and keywords for your stock photos and clips. Give it a folder and it gives you back
 copies with everything inside, plus CSV files for Adobe Stock, Shutterstock and other agencies.
 
-<a href="../../releases/download/current/Kadrigo-setup.exe"><img src="docs/download.png" height="56" alt="Download for Windows"></a>
+<a href="https://github.com/Ircys/Kadrigo/releases/download/current/Kadrigo-setup.exe"><img src="docs/download.png" height="56" alt="Download for Windows"></a>
 
 Free and open source. The app is in English and Polish.
 
