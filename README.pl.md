@@ -10,7 +10,7 @@
 Kadrigo pisze tytuły, opisy i słowa kluczowe do zdjęć i klipów na stocki. Wskazujesz folder, a dostajesz kopie plików
 z gotowymi opisami w środku oraz pliki CSV dla Adobe Stock, Shutterstocka i innych agencji.
 
-<a href="https://github.com/Ircys/Kadrigo/releases/download/current/Kadrigo-setup.exe"><img src="docs/download.pl.png" height="56" alt="Pobierz na Windowsa"></a>
+<a href="https://github.com/Ircys/Kadrigo/releases/latest/download/Kadrigo-setup.exe"><img src="docs/download.pl.png" height="56" alt="Pobierz na Windowsa"></a>
 
 Za darmo i open source. Aplikacja działa po polsku i po angielsku.
 
@@ -53,7 +53,7 @@ z informacją, co działa z którą agencją.
 
 ## Pobieranie
 
-**[Pobierz Kadrigo na Windowsa](../../releases/download/current/Kadrigo-setup.exe)** i otwórz pobrany plik. Działa na
+**[Pobierz Kadrigo na Windowsa](../../releases/latest/download/Kadrigo-setup.exe)** i otwórz pobrany plik. Działa na
 Windowsie 10 i 11. Link zawsze prowadzi do najnowszej wersji, która przeszła wszystkie testy. Starsze wersje, od 0.24.0, znajdziesz
 w [Releases](../../releases), a listę zmian w [changelogu](CHANGELOG.md) (po angielsku).
 
@@ -116,9 +116,10 @@ Kadrigo jest darmowe, ze wszystkimi funkcjami. Jeśli oszczędza Ci czas, możes
 [buycoffee.to](https://buycoffee.to/ircys), [GitHub Sponsors](https://github.com/sponsors/Ircys) lub
 [Ko-fi](https://ko-fi.com/ircys). Gwiazdka na GitHubie też pomaga, bo dzięki niej więcej osób trafi na Kadrigo.
 
-## Dla programistów
+## Kod źródłowy
 
-Tauri 2, Rust i React. Jak zbudować aplikację i dodać coś od siebie, opisuje [CONTRIBUTING.md](CONTRIBUTING.md).
+Tauri 2, Rust i React. Najważniejsza część jest w [`crates/core/src`](crates/core/src), interfejs w [`src`](src), a okno
+w [`src-tauri/src`](src-tauri/src). Jak zbudować aplikację i dodać coś od siebie, opisuje [CONTRIBUTING.md](CONTRIBUTING.md).
 Problemy z bezpieczeństwem zgłaszaj [w ten sposób](SECURITY.md).
 
 ## Licencja

@@ -10,7 +10,7 @@
 Kadrigo writes titles, descriptions and keywords for your stock photos and clips. Give it a folder and it gives you back
 copies with everything inside, plus CSV files for Adobe Stock, Shutterstock and other agencies.
 
-<a href="https://github.com/Ircys/Kadrigo/releases/download/current/Kadrigo-setup.exe"><img src="docs/download.png" height="56" alt="Download for Windows"></a>
+<a href="https://github.com/Ircys/Kadrigo/releases/latest/download/Kadrigo-setup.exe"><img src="docs/download.png" height="56" alt="Download for Windows"></a>
 
 Free and open source. The app is in English and Polish.
 
@@ -50,7 +50,7 @@ haven't been tested with a real upload yet, so start with one file. The [guide](
 
 ## Download
 
-**[Download Kadrigo for Windows](../../releases/download/current/Kadrigo-setup.exe)** and open the file. It works on
+**[Download Kadrigo for Windows](../../releases/latest/download/Kadrigo-setup.exe)** and open the file. It works on
 Windows 10 and 11. The link always leads to the newest version that has passed all tests. Older versions, starting with 0.24.0, are in
 [Releases](../../releases), and the [changelog](CHANGELOG.md) says what changed.
 
@@ -110,9 +110,10 @@ Kadrigo is free, with all its features. If it saves you time, you can support it
 [GitHub Sponsors](https://github.com/sponsors/Ircys), [Ko-fi](https://ko-fi.com/ircys) or, from Poland,
 [buycoffee.to](https://buycoffee.to/ircys). Starring the repository helps too, because more people will find it.
 
-## Building
+## Source code
 
-Tauri 2, Rust and React. The Windows installer is built on Linux.
+Tauri 2, Rust and React. The core is in [`crates/core/src`](crates/core/src), the interface in [`src`](src) and the window in
+[`src-tauri/src`](src-tauri/src). The Windows installer is built on Linux:
 
 ```bash
 npm install
