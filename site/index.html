@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kadrigo: free AI keywording app for stock photos and videos</title>
+<meta name="description" content="Free, open source Windows app that writes titles, descriptions and keywords for stock photos and 4K clips, puts them into copies of your files and makes CSV files for Adobe Stock, Shutterstock and other agencies.">
+<link rel="canonical" href="https://ircys.github.io/Kadrigo/">
+<link rel="alternate" hreflang="en" href="https://ircys.github.io/Kadrigo/">
+<link rel="alternate" hreflang="pl" href="https://ircys.github.io/Kadrigo/pl/">
+<link rel="alternate" hreflang="x-default" href="https://ircys.github.io/Kadrigo/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Kadrigo: free AI keywording app for stock photos and videos">
+<meta property="og:description" content="Free, open source Windows app that writes titles, descriptions and keywords for stock photos and 4K clips, puts them into copies of your files and makes CSV files for Adobe Stock, Shutterstock and other agencies.">
+<meta property="og:url" content="https://ircys.github.io/Kadrigo/">
+<meta property="og:image" content="https://ircys.github.io/Kadrigo/img/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#141517">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="InterDisplay-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Kadrigo", "url": "https://ircys.github.io/Kadrigo/", "description": "Free, open source Windows app that writes titles, descriptions and keywords for stock photos and 4K clips, puts them into copies of your files and makes CSV files for Adobe Stock, Shutterstock and other agencies.", "applicationCategory": "MultimediaApplication", "operatingSystem": "Windows 10, Windows 11", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/Ircys/Kadrigo/releases/latest/download/Kadrigo-setup.exe", "license": "https://www.gnu.org/licenses/gpl-3.0.html", "screenshot": "https://ircys.github.io/Kadrigo/img/describe.webp", "sameAs": "https://github.com/Ircys/Kadrigo", "inLanguage": ["en", "pl"], "author": {"@type": "Person", "name": "Ircys", "url": "https://github.com/Ircys"}}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How much does it cost?", "acceptedAnswer": {"@type": "Answer", "text": "The app is free, with all its features. If you use Claude, Gemini or OpenAI, you pay that company directly with your own API key. With Claude, 1,000 photos cost about $0.30 in Fast and about $6 in Precise. You can set a monthly limit."}}, {"@type": "Question", "name": "Can the AI be free too?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Kadrigo works with models on your own computer through Ollama. You need a good graphics card, and the descriptions need more corrections."}}, {"@type": "Question", "name": "Can I use it without AI?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Click Write myself. Templates, CSV files, trimming, retouching and the agency checks work without AI."}}, {"@type": "Question", "name": "What leaves my computer?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing, if you write yourself or use a local model. Otherwise the AI company gets a smaller version of the photo, or six frames from a clip, without GPS and camera data. The app collects nothing about you."}}, {"@type": "Question", "name": "Is there a limit on the number of files?", "acceptedAnswer": {"@type": "Answer", "text": "No. You can open a folder with thousands of files."}}, {"@type": "Question", "name": "Why does Windows warn me about the installer?", "acceptedAnswer": {"@type": "Answer", "text": "The app is not signed yet, and Windows warns about every program like that. Click More info, then Run anyway. The code is open, and every release lists the SHA-256 of its installer."}}, {"@type": "Question", "name": "Does it work on a Mac, or with RAW files?", "acceptedAnswer": {"@type": "Answer", "text": "Not yet. Uploading straight to agencies is not there either."}}]}]</script>
+</head>
+<body>
+<header class="top">
+<a class="logo" href="#"><svg viewBox="88 88 336 336" fill="none" stroke-linejoin="round" aria-hidden="true"><path stroke="currentColor" stroke-width="28" stroke-linecap="round" d="M108 184v-76h76M328 108h76v76M404 328v76h-76M184 404h-76v-76"/><path stroke="#f0a63a" stroke-width="50" d="M206 158v196M332 158 206 272M242 240l96 114"/></svg>Kadrigo</a>
+<nav><a href="#how">How it works</a><a href="#compare">Comparison</a><a href="#questions">Questions</a><a href="pl/" lang="pl" hreflang="pl">Polski</a></nav>
+</header>
+<main>
+<section class="hero">
+<h1>Your stock files, described</h1>
+<div class="say"><p class="lead">Kadrigo writes titles, descriptions and keywords for your photos and 4K clips. Choose a folder and get copies ready for Adobe Stock, Shutterstock and other agencies.</p>
+<p class="go"><a class="get" href="https://github.com/Ircys/Kadrigo/releases/latest/download/Kadrigo-setup.exe">Download for Windows</a><a href="https://github.com/Ircys/Kadrigo">See it on GitHub</a></p>
+<p class="small">Free and open source. Windows 10 and 11, early version.</p></div>
+<img class="shot" src="img/describe.webp" width="1600" height="1000" alt="Six described files in Kadrigo with a title, description and keywords for the chosen photo" fetchpriority="high">
+</section>
+<section id="how">
+<h2>From a folder to an upload</h2>
+<ol class="steps"><li><h3>Choose a folder</h3><p>Photos and clips can be together. Subfolders count too, and there is no limit on the number of files.</p></li><li><h3>Let the AI write, or write yourself</h3><p>Add notes about the place or the subject. You can change every word, also in many files at once.</p></li><li><h3>Save copies</h3><p>The texts go into copies of your files, and the CSV files for your agencies land in the same folder. The originals are never changed.</p></li></ol>
+<figure class="film"><video controls preload="none" playsinline width="1280" height="720" poster="img/film.jpg" src="film.mp4" aria-label="See it in a minute"></video><figcaption><b>See it in a minute</b> Sample files, and the wait for the AI is shortened. There is music, but no voice.</figcaption></figure>
+</section>
+<section id="checks">
+<h2>It looks for trouble before the agency does</h2>
+<div class="row"><div><h3>Similar shots</h3><p>Agencies often take only one of them. Put them side by side and keep the best.</p></div><img src="img/compare.webp" width="1600" height="1000" alt="Two similar shots of a coffee cup side by side" loading="lazy"></div><div class="row"><div><h3>Brands and people</h3><p>The AI points out trademarks and faces, and tells you when a brand shows up in a clip.</p></div><img src="img/brands.webp" width="1600" height="1000" alt="A brand found in a clip, with the part of the clip without it" loading="lazy"></div><div class="row"><div><h3>Sensor dust</h3><p>Kadrigo circles the dark spots in a photo or a clip. Check them and remove them together.</p></div><img src="img/dust.webp" width="1600" height="1000" alt="Three dust spots found in the sky next to a flag" loading="lazy"></div>
+</section>
+<section id="fix" class="fix">
+<div><h2>Fix the file in the same window</h2><p>Remove a small text or a logo, crop, straighten the horizon. Trim, stabilize and slow down clips. The result is always a new file.</p><p class="small">Drag to compare. Removing works best on plain surfaces. Faces and large objects come out badly, so blur those instead.</p></div>
+<div class="wipe" style="--at:50%"><img src="img/after.webp" width="1160" height="840" alt="After" loading="lazy"><img class="old" src="img/before.webp" width="1160" height="840" alt="Before" loading="lazy"><span>Before</span><span>After</span><input type="range" min="0" max="100" value="50" aria-label="Before and after removing the text" oninput="this.parentNode.style.setProperty('--at', this.value + '%')"></div>
+</section>
+<section id="agencies">
+<h2>Agencies</h2>
+<p class="wide">Titles and keywords from Kadrigo have been read correctly by two agencies in real uploads. The rest is ready to try, so start with one file.</p>
+<div class="scroll" tabindex="0"><table class="ags"><thead><tr><th scope="col">Agency</th><th scope="col">Checks your files</th><th scope="col">CSV file</th></tr></thead><tbody><tr><th scope="row">Adobe Stock</th><td>photos and clips</td><td>tested with real uploads</td></tr><tr><th scope="row">Shutterstock</th><td>photos and clips</td><td>tested with real uploads</td></tr><tr><th scope="row">Pond5</th><td>photos and clips</td><td>official format</td></tr><tr><th scope="row">Magnific (Freepik)</th><td>photos and clips</td><td>official format</td></tr><tr><th scope="row">iStock (Getty Images)</th><td>no</td><td>unconfirmed format</td></tr><tr><th scope="row">Depositphotos</th><td>photos and clips</td><td>unconfirmed format</td></tr><tr><th scope="row">123RF</th><td>photos and clips</td><td>unconfirmed format</td></tr><tr><th scope="row">Vecteezy</th><td>photos and clips</td><td>unconfirmed format</td></tr><tr><th scope="row">Dreamstime</th><td>photos</td><td>not needed</td></tr><tr><th scope="row">Alamy</th><td>photos</td><td>not needed</td></tr></tbody></table></div>
+</section>
+<section id="compare">
+<h2>Kadrigo, Xpiks or Viscriptix?</h2>
+<p class="wide">All three run on your computer. Which one is better depends on how you work.</p>
+<div class="scroll" tabindex="0"><table class="vs"><thead><tr><td></td><th scope="col">Kadrigo</th><th scope="col">Xpiks</th><th scope="col">Viscriptix</th></tr></thead><tbody><tr><th scope="row">Price</th><td>Free and open source</td><td>Free for 15 files per session. Pro €49, Pro+ €99 a year</td><td>Free and open source</td></tr><tr><th scope="row">AI titles, descriptions and keywords</th><td>Yes, with your own API key or Ollama</td><td>Yes, in Pro+, with 4,000 credits a month</td><td>Yes, with your own API key or Ollama</td></tr><tr><th scope="row">System</th><td>Windows</td><td>Windows, macOS</td><td>Windows, macOS, Linux</td></tr><tr><th scope="row">Texts inside the files</th><td>Yes, in copies</td><td>Yes</td><td>Not mentioned, exports CSV</td></tr><tr><th scope="row">Uploading to agencies</th><td>No</td><td>Yes, by FTP</td><td>Not mentioned</td></tr><tr><th scope="row">Vectors</th><td>No</td><td>Yes</td><td>Not mentioned</td></tr><tr><th scope="row">Trimming and retouching</th><td>Yes</td><td>Not mentioned</td><td>Not mentioned</td></tr></tbody></table></div>
+<ul class="pick"><li><b>Take Xpiks</b> if you want to upload by FTP from the same program, or you sell vectors.</li><li><b>Take Viscriptix</b> if you use a Mac or Linux, or you want subtitles and drone telemetry.</li><li><b>Take Kadrigo</b> if you work on Windows, want your originals left alone, and want to check and fix files in the same place.</li></ul>
+<p class="small wide">From the websites of <a href="https://xpiksapp.com/pricing/">Xpiks</a> and <a href="https://github.com/Lithographic/viscriptix-app">Viscriptix</a>, December 2026. “Not mentioned” means that we did not find it there. If something is wrong or has changed, <a href="https://github.com/Ircys/Kadrigo/issues">tell us</a>.</p>
+</section>
+<section id="questions">
+<h2>Questions</h2>
+<div class="qs"><details open><summary>How much does it cost?</summary><p>The app is free, with all its features. If you use Claude, Gemini or OpenAI, you pay that company directly with your own API key. With Claude, 1,000 photos cost about $0.30 in Fast and about $6 in Precise. You can set a monthly limit.</p></details><details><summary>Can the AI be free too?</summary><p>Yes. Kadrigo works with models on your own computer through Ollama. You need a good graphics card, and the descriptions need more corrections.</p></details><details><summary>Can I use it without AI?</summary><p>Yes. Click Write myself. Templates, CSV files, trimming, retouching and the agency checks work without AI.</p></details><details><summary>What leaves my computer?</summary><p>Nothing, if you write yourself or use a local model. Otherwise the AI company gets a smaller version of the photo, or six frames from a clip, without GPS and camera data. The app collects nothing about you.</p></details><details><summary>Is there a limit on the number of files?</summary><p>No. You can open a folder with thousands of files.</p></details><details><summary>Why does Windows warn me about the installer?</summary><p>The app is not signed yet, and Windows warns about every program like that. Click More info, then Run anyway. The code is open, and every release lists the SHA-256 of its installer.</p></details><details><summary>Does it work on a Mac, or with RAW files?</summary><p>Not yet. Uploading straight to agencies is not there either.</p></details></div>
+</section>
+<section class="end">
+<h2>Try it on one folder</h2>
+<p>It is an early version, so read the descriptions before you upload.</p>
+<p class="go"><a class="get" href="https://github.com/Ircys/Kadrigo/releases/latest/download/Kadrigo-setup.exe">Download for Windows</a></p>
+</section>
+</main>
+<footer>
+<p>Designed and tested by <a href="https://github.com/Ircys">Ircys</a>. The code is written with the help of AI.</p>
+<p class="links"><a href="https://github.com/Ircys/Kadrigo">GitHub</a><a href="https://github.com/Ircys/Kadrigo/blob/main/docs/guide.md">Guide</a><a href="https://github.com/Ircys/Kadrigo/discussions">Feedback</a><a href="https://ko-fi.com/ircys">Support</a><a href="https://github.com/Ircys/Kadrigo/blob/main/LICENSE">License</a></p>
+<p class="small">Photos: scikit-image, public domain. Clips, light meter and flag: Pexels. The dust was painted in for the screenshot. Kadrigo has no ties to the agencies or AI companies named here.</p>
+</footer>
+</body>
+</html>
