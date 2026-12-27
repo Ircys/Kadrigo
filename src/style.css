@@ -109,12 +109,11 @@ main[hidden] { display: none; }
 .count { color: var(--dim); font-variant-numeric: tabular-nums; margin-left: 2px; }
 
 .tiles {
-  grid-column: 1; grid-row: 2; overflow-y: auto; padding: 6px 14px 20px; display: grid; align-content: start; gap: 6px;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-}
+  grid-column: 1; grid-row: 2; overflow-y: auto; padding: 6px 14px 20px; align-content: start; --tile: 180px; }
+.tiles, .part { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr)); }
+.part { grid-column: 1 / -1; content-visibility: auto; }
 .tile {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 6px 6px 8px; background: none; text-align: left; border-radius: 12px;
-  content-visibility: auto; contain-intrinsic-size: auto 190px;
 }
 .cell { position: relative; min-width: 0; display: grid; }
 .tick { position: absolute; right: 8px; top: 8px; padding: 6px; display: flex; cursor: pointer; }
@@ -364,7 +363,7 @@ dialog ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .actions .quiet { margin-right: auto; }
 
 @media (min-width: 1600px) {
-  .tiles { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .tiles { --tile: 220px; }
 }
 @media (max-width: 1080px) {
   .shell { grid-template-columns: 60px minmax(0, 1fr); }
@@ -385,7 +384,7 @@ dialog ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
   .side .folders i { display: block; width: 18px; text-align: center; font-size: 13px; }
   .folders b { position: absolute; right: 2px; top: 0; font-size: 11px; }
   .work { grid-template-columns: minmax(0, 1fr) 340px; }
-  .tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .tiles { --tile: 150px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { animation: none !important; transition: none !important; }

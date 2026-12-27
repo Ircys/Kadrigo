@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.1
+
+- **Folders with thousands of files** open much faster, and the app stays quick while they load. There was never a limit on the number of files, but from about a thousand it got very slow
+
 ## 0.24.0
 
 - **New files** put into the open folder join the list on their own
