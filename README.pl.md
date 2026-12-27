@@ -1,9 +1,9 @@
 ![Kadrigo](docs/banner.pl.png)
 
-[![Wersja](https://img.shields.io/github/v/release/Ircys/Kadrigo?label=wersja&color=f0a53a)](../../releases/latest)
-[![Testy](https://img.shields.io/github/actions/workflow/status/Ircys/Kadrigo/windows.yml?branch=main&label=testy)](../../actions/workflows/windows.yml)
-[![Licencja](https://img.shields.io/github/license/Ircys/Kadrigo?label=licencja&color=555)](LICENSE)
-![Windows 10 i 11](https://img.shields.io/badge/Windows-10%20%7C%2011-555)
+[![Wersja](docs/badges/version.pl.svg)](../../releases/latest)
+[![Testy](https://github.com/Ircys/Kadrigo/actions/workflows/windows.yml/badge.svg?branch=main)](../../actions/workflows/windows.yml)
+[![Licencja](docs/badges/license.pl.svg)](LICENSE)
+![Windows 10 i 11](docs/badges/windows.svg)
 
 [English](README.md) · **Polski**
 
