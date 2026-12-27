@@ -3,6 +3,8 @@
 Bug reports are the most useful thing right now. Say what file it was and what you expected. Don't post your API key,
 and check screenshots for it too.
 
+Questions and opinions go to [Discussions](../../discussions). Please keep to the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Code
 
 - `crates/core` does the work: scanning, previews, AI, metadata, history, CSV
