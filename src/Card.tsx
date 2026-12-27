@@ -1,5 +1,6 @@
 import { memo, useState } from "react";
 import type { Categories, Picked, Saving } from "./api";
+import { faultName, faultsOf } from "./faults";
 import { Icon } from "./Icons";
 import { Keywords } from "./Keywords";
 import { said, t, type Text } from "./language";
@@ -41,12 +42,14 @@ type Props = {
   onLeaveOut: (id: number, out: boolean) => void;
   /** About other files on the list that agencies could take for the same one. */
   warning?: Warning;
+  /** Opens the results of the check. */
+  onFaults: (id: number) => void;
   onCompare: (ids: number[]) => void;
   /** Only when the file was made from another one that has texts. */
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onMenu, onLeaveOut, warning, onCompare, onCopy }: Props) {
+export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onMenu, onLeaveOut, warning, onFaults, onCompare, onCopy }: Props) {
   const { draft, status } = item;
   const [unfolded] = useState(licenseOf(item, shared) === "editorial" || !!item.license || !!item.note);
   const locked = status === "describing" || status === "saving";
@@ -57,6 +60,7 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
   const limits = limitsOf(item, shared, saving.convert);
   const few = draft && tooFew(draft, shared.agencies);
   const copy = copyOf(item, saving);
+  const faults = faultsOf(item);
   const prefix = prefixOf(item, shared);
   const place = placeOf(item, shared);
   const setPlace = (change: Partial<Place>) => onSet(item.id, { place: { ...NOWHERE, ...item.place, ...change } });
@@ -118,12 +122,18 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
             <button aria-haspopup="menu" onClick={(e) => onMenu(item.id, under(e.currentTarget))}><Icon name="more" /> {t("More tools")}</button>
           </fieldset>
         )}
-        {(warning || limits.length > 0 || brands.length > 0 || releaseOf(item, shared)) && (
+        {(warning || faults.length > 0 || limits.length > 0 || brands.length > 0 || releaseOf(item, shared)) && (
           <div className="warnings">
             {warning && (
               <div className="brands">
                 <p>{warning.text}</p>
                 {warning.near.length > 0 && <button className="link" onClick={() => onCompare([item.id, ...warning.near])}>{t("Compare")}</button>}
+              </div>
+            )}
+            {faults.length > 0 && (
+              <div className="brands">
+                <p>{faults.map(faultName).join(". ")}</p>
+                {!busy && <button className="link" onClick={() => onFaults(item.id)}>{t("Repair")}</button>}
               </div>
             )}
             {limits.map((limit) => <p key={limit} className="limit">{limit}</p>)}

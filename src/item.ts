@@ -1,6 +1,7 @@
 import { agenciesOf, agencyLimits, namesOf, type AgencyId } from "./agencies";
 import type { Check, Entry, Info, Kind, Meta, PastEntry, Picked, Saving, ScanItem } from "./api";
 import { dateline, mergePlace, missingPlace, NOWHERE, type License, type Place } from "./license";
+import { faultsOf } from "./faults";
 import { said, t, type Text } from "./language";
 import { parseKeywords } from "./text";
 
@@ -174,11 +175,12 @@ export function viewsOf(item: Item, shared: Shared, convert: boolean, warning?: 
   const described = !!item.draft && !isBlank(item.draft);
   const problem = described && problemOf(item, shared);
   const limits = limitsOf(item, shared, convert);
+  const faults = faultsOf(item).length > 0;
   const few = described && Object.values(tooFew(item.draft!, shared.agencies)).some(Boolean);
   return [
     "All",
     ...(described || !item.info ? [] : ["Not described" as const]),
-    ...(item.error || problem || few || warning || limits.length || brandsOf(item, shared).length || releaseOf(item, shared) ? ["To check" as const] : []),
+    ...(item.error || faults || problem || few || warning || limits.length || brandsOf(item, shared).length || releaseOf(item, shared) ? ["To check" as const] : []),
     ...(described && !problem && item.status !== "saved" ? ["Ready to save" as const] : []),
     ...(item.status === "saved" ? ["Saved" as const] : []),
   ];
