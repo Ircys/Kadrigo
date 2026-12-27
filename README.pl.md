@@ -21,6 +21,8 @@ Open source, po polsku i po angielsku.
 
 <sub>Przykładowe pliki. Czekanie na AI jest skrócone.</sub>
 
+**[Obejrzyj minutowy film](https://youtu.be/b76wdj0wFk8)** (napisy po angielsku) albo wejdź na [stronę Kadrigo](https://ircys.github.io/Kadrigo/pl/).
+
 ## Co potrafi
 
 - **Opisuje zdjęcia i klipy 4K z pomocą AI**, ale możesz też wpisać wszystko ręcznie
