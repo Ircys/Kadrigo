@@ -140,6 +140,13 @@ impl Session {
         Ok(())
     }
 
+    /// Like a longer exposure. It stays in the photo for good.
+    pub(crate) fn brighten(&mut self, times: f64) {
+        let levels: Vec<u8> = (0..256).map(|level| (f64::from(level) * times).round().min(255.0) as u8).collect();
+        self.picture.data.iter_mut().for_each(|value| *value = levels[usize::from(*value)]);
+        self.undo.clear();
+    }
+
     /// Small dark spots that dust on the sensor could have left.
     pub fn dust(&self) -> Vec<Spot> {
         dust::find(&self.picture)

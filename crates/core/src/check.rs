@@ -210,8 +210,11 @@ pub fn repair(tools: &Tools, file: &MediaFile, source: &Path, problems: &[Proble
         amount(Fault::Flickering).map(|_| "deflicker=size=10:mode=pm".to_string()),
         // Compared on noisy copies of real clips, this strength came closest to the originals.
         amount(Fault::Noisy).map(|noise| format!("nlmeans=s={:.1}:p=3:r=5", (noise / 2.0).clamp(3.0, 10.0))),
-        // Through a curve, so that nothing gets burnt.
-        amount(Fault::Dark).map(|times| format!("eq=gamma={:.2}", 1.0 + (times - 1.0) * 0.5)),
+        // Brightness and colors grow together, like with a longer exposure. In clips black is 16.
+        amount(Fault::Dark).filter(|_| file.kind == Kind::Video).map(|times| {
+            let color = format!("clip((val-128)*{times:.2}+128,0,255)");
+            format!("lutyuv=y='clip((val-16)*{times:.2}+16,0,255)':u='{color}':v='{color}'")
+        }),
     ]
     .into_iter()
     .flatten()
@@ -221,6 +224,9 @@ pub fn repair(tools: &Tools, file: &MediaFile, source: &Path, problems: &[Proble
         let mut photo = Session::open(tools, file, work)?;
         if !filters.is_empty() {
             photo.filter(tools, &filters.join(","))?;
+        }
+        if let Some(times) = amount(Fault::Dark) {
+            photo.brighten(times);
         }
         if degrees != 0.0 {
             photo.straighten(degrees);
