@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kadrigo: darmowy program do opisywania zdjęć i filmów na stocki</title>
+<meta name="description" content="Darmowy program open source na Windowsa, który pisze tytuły, opisy i słowa kluczowe do zdjęć i klipów 4K na stocki, zapisuje je w kopiach plików i przygotowuje CSV dla Adobe Stock, Shutterstocka i innych agencji.">
+<link rel="canonical" href="https://ircys.github.io/Kadrigo/pl/">
+<link rel="alternate" hreflang="en" href="https://ircys.github.io/Kadrigo/">
+<link rel="alternate" hreflang="pl" href="https://ircys.github.io/Kadrigo/pl/">
+<link rel="alternate" hreflang="x-default" href="https://ircys.github.io/Kadrigo/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Kadrigo: darmowy program do opisywania zdjęć i filmów na stocki">
+<meta property="og:description" content="Darmowy program open source na Windowsa, który pisze tytuły, opisy i słowa kluczowe do zdjęć i klipów 4K na stocki, zapisuje je w kopiach plików i przygotowuje CSV dla Adobe Stock, Shutterstocka i innych agencji.">
+<meta property="og:url" content="https://ircys.github.io/Kadrigo/pl/">
+<meta property="og:image" content="https://ircys.github.io/Kadrigo/img/social-pl.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#141517">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../InterDisplay-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Kadrigo", "url": "https://ircys.github.io/Kadrigo/pl/", "description": "Darmowy program open source na Windowsa, który pisze tytuły, opisy i słowa kluczowe do zdjęć i klipów 4K na stocki, zapisuje je w kopiach plików i przygotowuje CSV dla Adobe Stock, Shutterstocka i innych agencji.", "applicationCategory": "MultimediaApplication", "operatingSystem": "Windows 10, Windows 11", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/Ircys/Kadrigo/releases/latest/download/Kadrigo-setup.exe", "license": "https://www.gnu.org/licenses/gpl-3.0.html", "screenshot": "https://ircys.github.io/Kadrigo/img/describe.pl.webp", "sameAs": "https://github.com/Ircys/Kadrigo", "inLanguage": ["en", "pl"], "author": {"@type": "Person", "name": "Ircys", "url": "https://github.com/Ircys"}}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Ile to kosztuje?", "acceptedAnswer": {"@type": "Answer", "text": "Program jest darmowy, ze wszystkimi funkcjami. Jeśli używasz Claude, Gemini lub OpenAI, płacisz tej firmie bezpośrednio, przez własny klucz API. Z Claude opisanie 1000 zdjęć kosztuje około 0,30 USD w jakości Szybkiej i około 6 USD w Dokładnej. Możesz ustawić miesięczny limit."}}, {"@type": "Question", "name": "Czy AI też może być za darmo?", "acceptedAnswer": {"@type": "Answer", "text": "Tak. Kadrigo współpracuje z modelami na Twoim komputerze przez program Ollama. Potrzebna jest dobra karta graficzna, a opisy wymagają więcej poprawek."}}, {"@type": "Question", "name": "Czy da się używać bez AI?", "acceptedAnswer": {"@type": "Answer", "text": "Tak. Kliknij Opisz ręcznie. Szablony, pliki CSV, przycinanie, retusz i sprawdzanie wymagań agencji działają bez AI."}}, {"@type": "Question", "name": "Co wychodzi z mojego komputera?", "acceptedAnswer": {"@type": "Answer", "text": "Nic, jeśli piszesz ręcznie albo masz model na swoim komputerze. W innym przypadku dostawca AI dostaje pomniejszone zdjęcie lub sześć kadrów z klipu, bez GPS i danych aparatu. Program nie zbiera o Tobie żadnych danych."}}, {"@type": "Question", "name": "Czy jest limit liczby plików?", "acceptedAnswer": {"@type": "Answer", "text": "Nie. Możesz otworzyć folder z tysiącami plików."}}, {"@type": "Question", "name": "Dlaczego Windows ostrzega przed instalatorem?", "acceptedAnswer": {"@type": "Answer", "text": "Program nie ma jeszcze podpisu cyfrowego, a Windows ostrzega przed każdym takim programem. Kliknij Więcej informacji, a potem Uruchom mimo to. Kod jest otwarty, a przy każdym wydaniu jest suma SHA-256 instalatora."}}, {"@type": "Question", "name": "Czy działa na Macu albo z plikami RAW?", "acceptedAnswer": {"@type": "Answer", "text": "Jeszcze nie. Nie ma też na razie wysyłania plików prosto do agencji."}}]}]</script>
+</head>
+<body>
+<header class="top">
+<a class="logo" href="#"><svg viewBox="88 88 336 336" fill="none" stroke-linejoin="round" aria-hidden="true"><path stroke="currentColor" stroke-width="28" stroke-linecap="round" d="M108 184v-76h76M328 108h76v76M404 328v76h-76M184 404h-76v-76"/><path stroke="#f0a63a" stroke-width="50" d="M206 158v196M332 158 206 272M242 240l96 114"/></svg>Kadrigo</a>
+<nav><a href="#how">Jak to działa</a><a href="#compare">Porównanie</a><a href="#questions">Pytania</a><a href="../" lang="en" hreflang="en">English</a></nav>
+</header>
+<main>
+<section class="hero">
+<h1>Pliki na stocki, już opisane</h1>
+<div class="say"><p class="lead">Kadrigo pisze tytuły, opisy i słowa kluczowe do zdjęć i klipów 4K. Wskazujesz folder i dostajesz kopie gotowe dla Adobe Stock, Shutterstocka i innych agencji.</p>
+<p class="go"><a class="get" href="https://github.com/Ircys/Kadrigo/releases/latest/download/Kadrigo-setup.exe">Pobierz na Windowsa</a><a href="https://github.com/Ircys/Kadrigo">Zobacz na GitHubie</a></p>
+<p class="small">Darmowy i open source. Windows 10 i 11, wczesna wersja.</p></div>
+<img class="shot" src="../img/describe.pl.webp" width="1600" height="1000" alt="Sześć opisanych plików w Kadrigo z tytułem, opisem i słowami kluczowymi wybranego zdjęcia" fetchpriority="high">
+</section>
+<section id="how">
+<h2>Od folderu do wysyłki</h2>
+<ol class="steps"><li><h3>Wybierz folder</h3><p>Zdjęcia i klipy mogą być razem. Liczą się też podfoldery, a liczba plików nie ma limitu.</p></li><li><h3>Niech pisze AI albo pisz ręcznie</h3><p>Dodaj wskazówki o miejscu lub temacie. Możesz zmienić każde słowo, także w wielu plikach naraz.</p></li><li><h3>Zapisz kopie</h3><p>Teksty trafiają do kopii plików, a pliki CSV dla agencji do tego samego folderu. Oryginały zostają bez zmian.</p></li></ol>
+<figure class="film"><video controls preload="none" playsinline width="1280" height="720" poster="../img/film.jpg" src="../film.mp4" aria-label="Zobacz w minutę"></video><figcaption><b>Zobacz w minutę</b> Film ma angielskie napisy i muzykę, bez lektora. Pliki są przykładowe, a czekanie na AI skrócone.</figcaption></figure>
+</section>
+<section id="checks">
+<h2>Szuka problemów, zanim znajdzie je agencja</h2>
+<div class="row"><div><h3>Podobne ujęcia</h3><p>Agencje często przyjmują tylko jedno. Porównaj je obok siebie i zostaw najlepsze.</p></div><img src="../img/compare.webp" width="1600" height="1000" alt="Dwa podobne ujęcia filiżanki obok siebie" loading="lazy"></div><div class="row"><div><h3>Marki i ludzie</h3><p>AI wskazuje znaki towarowe i twarze. Podaje też, w którym momencie klipu widać markę.</p></div><img src="../img/brands.webp" width="1600" height="1000" alt="Marka znaleziona w klipie i fragment, w którym jej nie widać" loading="lazy"></div><div class="row"><div><h3>Kurz na matrycy</h3><p>Kadrigo zaznacza ciemne plamki na zdjęciu lub w klipie. Sprawdź je i usuń wszystkie razem.</p></div><img src="../img/dust.webp" width="1600" height="1000" alt="Trzy plamki kurzu znalezione na niebie obok flagi" loading="lazy"></div>
+</section>
+<section id="fix" class="fix">
+<div><h2>Popraw plik w tym samym oknie</h2><p>Usuń mały napis lub logo, wykadruj, wyprostuj horyzont. Klipy możesz przyciąć, ustabilizować i spowolnić. Wynik to zawsze nowy plik.</p><p class="small">Przesuń, aby porównać. Usuwanie działa najlepiej na gładkich powierzchniach. Twarze i duże obiekty wychodzą źle, więc lepiej je rozmyć.</p></div>
+<div class="wipe" style="--at:50%"><img src="../img/after.webp" width="1160" height="840" alt="Po" loading="lazy"><img class="old" src="../img/before.webp" width="1160" height="840" alt="Przed" loading="lazy"><span>Przed</span><span>Po</span><input type="range" min="0" max="100" value="50" aria-label="Przed i po usunięciu napisu" oninput="this.parentNode.style.setProperty('--at', this.value + '%')"></div>
+</section>
+<section id="agencies">
+<h2>Agencje</h2>
+<p class="wide">Dwie agencje poprawnie odczytały tytuły i słowa kluczowe z Kadrigo przy prawdziwym wgrywaniu. Reszta czeka na próby, więc zacznij od jednego pliku.</p>
+<div class="scroll" tabindex="0"><table class="ags"><thead><tr><th scope="col">Agencja</th><th scope="col">Sprawdzanie plików</th><th scope="col">Plik CSV</th></tr></thead><tbody><tr><th scope="row">Adobe Stock</th><td>zdjęcia i klipy</td><td>sprawdzony przy wgrywaniu</td></tr><tr><th scope="row">Shutterstock</th><td>zdjęcia i klipy</td><td>sprawdzony przy wgrywaniu</td></tr><tr><th scope="row">Pond5</th><td>zdjęcia i klipy</td><td>oficjalny format</td></tr><tr><th scope="row">Magnific (Freepik)</th><td>zdjęcia i klipy</td><td>oficjalny format</td></tr><tr><th scope="row">iStock (Getty Images)</th><td>nie</td><td>format niepotwierdzony</td></tr><tr><th scope="row">Depositphotos</th><td>zdjęcia i klipy</td><td>format niepotwierdzony</td></tr><tr><th scope="row">123RF</th><td>zdjęcia i klipy</td><td>format niepotwierdzony</td></tr><tr><th scope="row">Vecteezy</th><td>zdjęcia i klipy</td><td>format niepotwierdzony</td></tr><tr><th scope="row">Dreamstime</th><td>zdjęcia</td><td>niepotrzebny</td></tr><tr><th scope="row">Alamy</th><td>zdjęcia</td><td>niepotrzebny</td></tr></tbody></table></div>
+</section>
+<section id="compare">
+<h2>Kadrigo, Xpiks czy Viscriptix?</h2>
+<p class="wide">Wszystkie trzy działają na Twoim komputerze. Wybór zależy od tego, jak pracujesz.</p>
+<div class="scroll" tabindex="0"><table class="vs"><thead><tr><td></td><th scope="col">Kadrigo</th><th scope="col">Xpiks</th><th scope="col">Viscriptix</th></tr></thead><tbody><tr><th scope="row">Cena</th><td>Za darmo, open source</td><td>Za darmo do 15 plików na sesję. Pro 49 €, Pro+ 99 € rocznie</td><td>Za darmo, open source</td></tr><tr><th scope="row">Tytuły, opisy i słowa kluczowe z AI</th><td>Tak, przez własny klucz API lub Ollamę</td><td>Tak, w Pro+, 4000 kredytów miesięcznie</td><td>Tak, przez własny klucz API lub Ollamę</td></tr><tr><th scope="row">System</th><td>Windows</td><td>Windows, macOS</td><td>Windows, macOS, Linux</td></tr><tr><th scope="row">Teksty w samych plikach</th><td>Tak, w kopiach</td><td>Tak</td><td>Brak informacji, eksportuje CSV</td></tr><tr><th scope="row">Wysyłanie do agencji</th><td>Nie</td><td>Tak, przez FTP</td><td>Brak informacji</td></tr><tr><th scope="row">Wektory</th><td>Nie</td><td>Tak</td><td>Brak informacji</td></tr><tr><th scope="row">Przycinanie i retusz</th><td>Tak</td><td>Brak informacji</td><td>Brak informacji</td></tr></tbody></table></div>
+<ul class="pick"><li><b>Wybierz Xpiks,</b> jeśli chcesz z tego samego programu wysyłać pliki przez FTP albo sprzedajesz wektory.</li><li><b>Wybierz Viscriptix,</b> jeśli masz Maca lub Linuksa albo potrzebujesz napisów i danych z drona.</li><li><b>Wybierz Kadrigo,</b> jeśli pracujesz na Windowsie, nie chcesz zmian w oryginałach i wolisz sprawdzać oraz poprawiać pliki w jednym miejscu.</li></ul>
+<p class="small wide">Na podstawie stron <a href="https://xpiksapp.com/pricing/">Xpiks</a> i <a href="https://github.com/Lithographic/viscriptix-app">Viscriptix</a>, grudzień 2026. „Brak informacji” znaczy, że nie ma jej na tych stronach. Jeśli coś się nie zgadza, <a href="https://github.com/Ircys/Kadrigo/issues">daj znać</a>.</p>
+</section>
+<section id="questions">
+<h2>Pytania</h2>
+<div class="qs"><details open><summary>Ile to kosztuje?</summary><p>Program jest darmowy, ze wszystkimi funkcjami. Jeśli używasz Claude, Gemini lub OpenAI, płacisz tej firmie bezpośrednio, przez własny klucz API. Z Claude opisanie 1000 zdjęć kosztuje około 0,30 USD w jakości Szybkiej i około 6 USD w Dokładnej. Możesz ustawić miesięczny limit.</p></details><details><summary>Czy AI też może być za darmo?</summary><p>Tak. Kadrigo współpracuje z modelami na Twoim komputerze przez program Ollama. Potrzebna jest dobra karta graficzna, a opisy wymagają więcej poprawek.</p></details><details><summary>Czy da się używać bez AI?</summary><p>Tak. Kliknij Opisz ręcznie. Szablony, pliki CSV, przycinanie, retusz i sprawdzanie wymagań agencji działają bez AI.</p></details><details><summary>Co wychodzi z mojego komputera?</summary><p>Nic, jeśli piszesz ręcznie albo masz model na swoim komputerze. W innym przypadku dostawca AI dostaje pomniejszone zdjęcie lub sześć kadrów z klipu, bez GPS i danych aparatu. Program nie zbiera o Tobie żadnych danych.</p></details><details><summary>Czy jest limit liczby plików?</summary><p>Nie. Możesz otworzyć folder z tysiącami plików.</p></details><details><summary>Dlaczego Windows ostrzega przed instalatorem?</summary><p>Program nie ma jeszcze podpisu cyfrowego, a Windows ostrzega przed każdym takim programem. Kliknij Więcej informacji, a potem Uruchom mimo to. Kod jest otwarty, a przy każdym wydaniu jest suma SHA-256 instalatora.</p></details><details><summary>Czy działa na Macu albo z plikami RAW?</summary><p>Jeszcze nie. Nie ma też na razie wysyłania plików prosto do agencji.</p></details></div>
+</section>
+<section class="end">
+<h2>Wypróbuj na jednym folderze</h2>
+<p>To wczesna wersja, więc przejrzyj opisy przed wysłaniem plików.</p>
+<p class="go"><a class="get" href="https://github.com/Ircys/Kadrigo/releases/latest/download/Kadrigo-setup.exe">Pobierz na Windowsa</a></p>
+</section>
+</main>
+<footer>
+<p>Projektuje i testuje <a href="https://github.com/Ircys">Ircys</a>. Kod powstaje z pomocą AI.</p>
+<p class="links"><a href="https://github.com/Ircys/Kadrigo">GitHub</a><a href="https://github.com/Ircys/Kadrigo/blob/main/docs/guide.pl.md">Poradnik</a><a href="https://github.com/Ircys/Kadrigo/discussions">Opinie</a><a href="https://buycoffee.to/ircys">Wesprzyj</a><a href="https://github.com/Ircys/Kadrigo/blob/main/LICENSE">Licencja</a></p>
+<p class="small">Zdjęcia: scikit-image, domena publiczna. Klipy, światłomierz i flaga: Pexels. Kurz domalowano na potrzeby zrzutu. Kadrigo nie jest powiązane z wymienionymi agencjami ani firmami AI.</p>
+</footer>
+</body>
+</html>
