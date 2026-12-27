@@ -1,5 +1,9 @@
 Polska wersja okna „Co nowego”. Wersje, których tu nie ma, program pokazuje po angielsku.
 
+## 0.24.1
+
+- **Foldery z tysiącami plików** otwierają się dużo szybciej, a program działa płynnie w czasie wczytywania. Limitu liczby plików nigdy nie było, ale od około tysiąca wszystko mocno zwalniało
+
 ## 0.24.0
 
 - **Nowe pliki** dodane do otwartego folderu same pojawiają się na liście

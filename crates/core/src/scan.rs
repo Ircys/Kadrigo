@@ -314,6 +314,15 @@ mod tests {
     }
 
     #[test]
+    fn finds_all_files_in_a_very_big_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..10_000 {
+            fs::write(dir.path().join(format!("{i}.jpg")), b"x").unwrap();
+        }
+        assert_eq!(scan(dir.path(), None).unwrap().len(), 10_000);
+    }
+
+    #[test]
     fn finds_media_and_skips_output_and_hidden() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();

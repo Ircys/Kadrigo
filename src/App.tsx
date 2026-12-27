@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import { version } from "../package.json";
 import { AgenciesDialog } from "./AgenciesDialog";
@@ -20,7 +20,7 @@ import { reportOf } from "./report";
 import { RetouchEditor } from "./RetouchEditor";
 import { Menu, under, type Action, type Spot } from "./Menu";
 import { SettingsDialog } from "./SettingsDialog";
-import { alike, lookOf } from "./similar";
+import { lookOf, Looks } from "./similar";
 import { fits, limit, spend } from "./spending";
 import { countSaved } from "./thanks";
 import { NewsDialog } from "./NewsDialog";
@@ -34,6 +34,7 @@ import { Several } from "./Several";
 import { joinNotes, readTemplates, storeTemplates, type Template } from "./templates";
 import { TemplatesDialog } from "./TemplatesDialog";
 import { Tile } from "./Tile";
+import { ROW, ROWS, split, useColumns } from "./parts";
 import { TrimEditor } from "./TrimEditor";
 import { UpdateButton } from "./UpdateButton";
 import { Viewer } from "./Viewer";
@@ -54,6 +55,28 @@ const stored = (name: string) => localStorage.getItem(name) ?? "";
 type Before = { source?: string; position?: Position; inHistory?: boolean; dialog?: "settings" | "guide" };
 /** The open file and the first tile on the screen. */
 type Position = { name?: string; top?: { name: string; at: number } };
+
+/** What reading the files has brought since the list was last drawn. `alikes` are new files with the similar ones that were there before. */
+type Arrived = { changes: Map<number, Partial<Item>>; done: number; alikes: [number, number[]][] };
+const nothing = (): Arrived => ({ changes: new Map(), done: 0, alikes: [] });
+
+/** Each of two similar files knows about the other. */
+function joined(all: Record<number, number[]>, found: Arrived["alikes"]) {
+  const next = { ...all };
+  const own = new Set<number>();
+  const add = (id: number, other: number) => {
+    if (!own.has(id)) next[id] = [...(next[id] ?? [])];
+    own.add(id);
+    next[id].push(other);
+  };
+  for (const [id, same] of found) {
+    for (const other of same) {
+      add(id, other);
+      add(other, id);
+    }
+  }
+  return next;
+}
 
 export function App() {
   const [before] = useState<Before>(() => JSON.parse(sessionStorage.getItem("before") ?? "{}"));
@@ -76,7 +99,7 @@ export function App() {
   const [agencies, setAgencies] = useState(chosenAgencies);
   const [agenciesOpen, setAgenciesOpen] = useState(false);
   const shared = useMemo(() => ({ license, place, agencies }), [license, place, agencies]);
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, putItems] = useState<Item[]>([]);
   const [others, setOthers] = useState<Record<string, number>>({});
   const itemsNow = useRef(items);
   itemsNow.current = items;
@@ -99,7 +122,8 @@ export function App() {
   const [trimming, setTrimming] = useState<{ id: number; part?: [number, number] } | null>(null);
   /** For each file, the others that look almost the same. */
   const [alikes, setAlikes] = useState<Record<number, number[]>>({});
-  const looks = useRef(new Map<number, Float32Array>());
+  const looks = useRef<Looks>(null!);
+  looks.current ??= new Looks();
   /** The shown part of the list. A file stays there until the next click, also when it no longer belongs. */
   const [view, setView] = useState<{ name: View; ids: Set<number> } | null>(null);
   /** Found files stay on the list until the next letter too, also when a new description no longer has the words. */
@@ -117,6 +141,7 @@ export function App() {
   const tabNow = useRef(tab);
   tabNow.current = tab;
   const grid = useRef<HTMLElement>(null);
+  const [columns, watched] = useColumns(grid);
   /** Files with descriptions that wait for a yes before new ones replace them. */
   const [replacing, setReplacing] = useState<number[]>([]);
   const [categories, setCategories] = useState<Categories>({ adobe: [], photo: [], video: [] });
@@ -162,6 +187,29 @@ export function App() {
   useEffect(() => localStorage.setItem("quality", quality), [quality]);
   useEffect(() => Object.entries(saving).forEach(([name, on]) => localStorage.setItem(name, on ? "yes" : "no")), [saving]);
 
+  /** News from reading the files. In a folder with thousands of them, showing each one right away would take longer than reading it. */
+  const arrived = useRef<Arrived>(nothing());
+  const showing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const showArrived = useCallback(() => {
+    clearTimeout(showing.current);
+    showing.current = undefined;
+    const { changes, done, alikes } = arrived.current;
+    arrived.current = nothing();
+    if (changes.size) putItems((all) => all.map((item) => (changes.has(item.id) ? { ...item, ...changes.get(item.id) } : item)));
+    if (done) setLoading((now) => now && { ...now, done: now.done + done });
+    if (alikes.length) setAlikes((all) => joined(all, alikes));
+  }, []);
+  /** The longer the list, the longer it takes to draw, so the rarer it is. */
+  const showSoon = () => (showing.current ??= setTimeout(showArrived, Math.max(100, itemsNow.current.length / 20)));
+  const updateSoon = (id: number, change: Partial<Item>) => {
+    arrived.current.changes.set(id, { ...arrived.current.changes.get(id), ...change });
+    showSoon();
+  };
+  /** Every other change comes after what has arrived before it. */
+  const setItems = useCallback((change: SetStateAction<Item[]>) => {
+    showArrived();
+    putItems(change);
+  }, [showArrived]);
   const update = useCallback((id: number, change: Partial<Item>) => {
     setItems((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)));
   }, []);
@@ -171,9 +219,10 @@ export function App() {
     const look = await lookOf(thumb).catch(() => null);
     // Another folder may be open by now.
     if (!look || here !== looks.current) return;
-    const same = [...looks.current].filter(([, other]) => alike(look, other)).map(([other]) => other);
-    looks.current.set(id, look);
-    if (same.length) setAlikes((all) => ({ ...all, ...Object.fromEntries(same.map((other) => [other, [...(all[other] ?? []), id]])), [id]: same }));
+    const same = await here.find(id, look);
+    if (!same.length || here !== looks.current) return;
+    arrived.current.alikes.push([id, same]);
+    showSoon();
   }
 
   /** Every change of text goes to the history shortly after typing stops, so nothing is lost on the way out. */
@@ -251,7 +300,9 @@ export function App() {
 
   /** Ends the reading of the files from the last folder. */
   function forget() {
-    looks.current = new Map();
+    looks.current.stop();
+    looks.current = new Looks();
+    showArrived();
     arriving.current = new Map();
     setLoading(null);
   }
@@ -285,28 +336,30 @@ export function App() {
       try {
         const seen = await api.preview(file.id);
         change = complete(file, seen);
-        await compare(file.id, seen.thumb);
+        void compare(file.id, seen.thumb);
       } catch (e) {
         change = { status: "error", error: String(e) };
       }
-      update(file.id, change);
+      updateSoon(file.id, change);
       return change;
     };
     /** The rest of the list can be used in the meantime. */
     const bring = async (files: ScanItem[]) => {
-      const arrived = new Map<number, (change: Partial<Item>) => void>();
-      arriving.current = new Map(files.map(({ id }) => [id, new Promise((resolve) => arrived.set(id, resolve))]));
+      const answers = new Map<number, (change: Partial<Item>) => void>();
+      arriving.current = new Map(files.map(({ id }) => [id, new Promise((resolve) => answers.set(id, resolve))]));
       if (files.length) setLoading({ done: 0, total: files.length });
       await pool(
         files,
         AT_ONCE,
         async (file) => {
-          arrived.get(file.id)!(await prepare(file));
-          if (!gone()) setLoading((now) => now && { ...now, done: now.done + 1 });
+          answers.get(file.id)!(await prepare(file));
+          if (!gone()) arrived.current.done += 1;
         },
         gone,
       );
-      if (!gone()) setLoading(null);
+      if (gone()) return;
+      showArrived();
+      setLoading(null);
     };
     /** The AI also asks for these pictures, so a file that cannot be read says so then. */
     const finish = () =>
@@ -315,7 +368,7 @@ export function App() {
         2,
         async (id) => {
           const seen = await api.finishPreview(id).catch(() => null);
-          if (seen) update(id, { info: seen.info, thumb: seen.thumb });
+          if (seen && !gone()) updateSoon(id, { info: seen.info, thumb: seen.thumb });
         },
         gone,
       );
@@ -395,13 +448,16 @@ export function App() {
       // A choice for the whole folder changes the texts from before too, so they all have to be there first.
       const returning = fresh.filter((file) => file.past);
       let done = 0;
+      let shown = 0;
       const read = async (file: ScanItem) => {
         await prepare(file);
         done += 1;
-        if (!gone()) setWork({ label: "Loading files", done: 0, total: 0, part: done / returning.length });
+        const part = Math.floor((100 * done) / returning.length) / 100;
+        if (!gone() && part > shown) setWork({ label: "Loading files", done: 0, total: 0, part: (shown = part) });
       };
       await pool(returning, AT_ONCE, read, gone);
       if (gone()) return;
+      showArrived();
       setOpened(from);
       setWork(null);
 
@@ -496,8 +552,9 @@ export function App() {
   function leave() {
     const name = tab === "file" ? items.find((i) => i.id === selected)?.name : undefined;
     if (!opened) return;
-    const tile = [...(grid.current?.children ?? [])].find((one) => fromTop(one) + one.clientHeight > 0);
-    const first = tile && listed[[...tile.parentElement!.children].indexOf(tile)];
+    const visible = (one: Element) => fromTop(one) + one.clientHeight > 0;
+    const tile = [...([...(grid.current?.querySelectorAll(".part") ?? [])].find(visible)?.children ?? [])].find(visible);
+    const first = tile && listed.find((item) => tile.contains(document.getElementById(`file-${item.id}`)));
     positions.current.set(opened, { name, top: first && { name: first.name, at: fromTop(tile) } });
   }
   const fromTop = (tile: Element) => tile.getBoundingClientRect().top - grid.current!.getBoundingClientRect().top;
@@ -1070,9 +1127,7 @@ export function App() {
     }
     if (e.key === "Escape" && ticked.length && !typing) return tick(new Set());
     const inGrid = grid.current?.contains(e.target as Node);
-    const tiles = [...(grid.current?.children ?? [])] as HTMLElement[];
-    const row = tiles.filter((tile) => tile.offsetTop === tiles[0].offsetTop).length;
-    const by = { PageUp: -1, PageDown: 1, ...(inGrid && { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -row, ArrowDown: row }) }[e.key];
+    const by = { PageUp: -1, PageDown: 1, ...(inGrid && { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }) }[e.key];
     if (!by) return;
     e.preventDefault();
     flushSync(() => step(by));
@@ -1234,10 +1289,14 @@ export function App() {
             )}
           </header>
 
-          <section className="tiles" aria-label={t("Files")} ref={grid} onContextMenu={(e) => (e.preventDefault(), setMenu({ at: { x: e.clientX, y: e.clientY } }))}>
+          <section className="tiles" aria-label={t("Files")} ref={watched} onContextMenu={(e) => (e.preventDefault(), setMenu({ at: { x: e.clientX, y: e.clientY } }))}>
             {search && !listed.length && <p className="hint">{t("Nothing found.")}</p>}
-            {listed.map((item) => (
-              <Tile key={item.id} item={item} current={tab === "file" && item.id === selected} ticked={ticks.has(item.id)} check={toLookAt.has(item.id)} onSelect={select} onTick={tickOne} onView={setViewed} onMenu={openMenu} />
+            {split(listed, columns * ROWS).map((part, at) => (
+              <div key={at} className="part" style={{ containIntrinsicSize: `auto ${Math.ceil(part.length / columns) * ROW}px` }}>
+                {part.map((item) => (
+                  <Tile key={item.id} item={item} current={tab === "file" && item.id === selected} ticked={ticks.has(item.id)} check={toLookAt.has(item.id)} onSelect={select} onTick={tickOne} onView={setViewed} onMenu={openMenu} />
+                ))}
+              </div>
             ))}
           </section>
 
