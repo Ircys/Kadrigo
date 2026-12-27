@@ -7,12 +7,15 @@
 
 **English** · [Polski](README.pl.md)
 
-Kadrigo writes titles, descriptions and keywords for your stock photos and clips. Give it a folder and it gives you back
-copies with everything inside, plus CSV files for Adobe Stock, Shutterstock and other agencies.
+# Kadrigo: keywords and metadata for stock photos and videos
+
+Kadrigo is a free Windows app that writes titles, descriptions and keywords for your stock photos and 4K clips, with AI or
+without it. Give it a folder and it gives you back copies with the metadata inside, plus CSV files for Adobe Stock,
+Shutterstock and other microstock agencies.
 
 <a href="https://github.com/Ircys/Kadrigo/releases/latest/download/Kadrigo-setup.exe"><img src="docs/download.png" height="56" alt="Download for Windows"></a>
 
-Free and open source. The app is in English and Polish.
+Open source, in English and Polish.
 
 ![Choosing a folder, describing six files and saving them](docs/demo.gif)
 
