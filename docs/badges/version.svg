@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="101" height="20" role="img" aria-label="version: v0.24.1">
+  <title>version: v0.24.1</title>
+  <clipPath id="r"><rect width="101" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#r)"><rect width="50" height="20" fill="#333"/><rect x="50" width="51" height="20" fill="#f0a53a"/></g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
+    <text x="25.0" y="14" textLength="40">version</text>
+    <g fill="#111"><text x="75.5" y="14" textLength="41">v0.24.1</text></g>
+  </g>
+</svg>
