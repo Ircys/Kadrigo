@@ -513,7 +513,7 @@ fn hidden_frames_at_the_start_are_not_offered() {
 fn playable_copy_keeps_the_times() {
     let s = Setup::new("a.mp4", &["testsrc2=s=1080x1920:r=30:d=2", "-pix_fmt", "yuv420p"], &[]);
     let copy = s.dir.path().join("copy.mp4");
-    preview::playable(&tools(), &s.file, &copy).unwrap();
+    preview::playable(&tools(), &s.file, 5.0, &copy).unwrap();
     assert_eq!(trim::cuts(&tools(), &copy).unwrap().frames, trim::cuts(&tools(), &s.file.path).unwrap().frames);
     assert_eq!(fs::read_dir(s.dir.path()).unwrap().filter(|f| f.as_ref().unwrap().path().is_file()).count(), 1);
 }
@@ -645,7 +645,7 @@ fn dust_in_a_clip_gives_the_light_back() {
     let marks = clip.clean(&tools(), &spots, GO_ON).unwrap();
     let made = source.join(clip.save(&tools(), &s.file, source, &marks, GO_ON).unwrap());
     let small = s.dir.path().join("small.mp4");
-    preview::playable(&tools(), &s.file, &small).unwrap();
+    preview::playable(&tools(), &s.file, 5.0, &small).unwrap();
     let draft = s.dir.path().join("draft.mp4");
     clip.draft(&tools(), &small, &marks, &draft).unwrap();
     for place in ["crop=60:60:600:100", "crop=60:60:200:400"] {
@@ -708,14 +708,15 @@ fn a_moving_thing_is_covered_in_every_frame() {
         assert!(marks.iter().all(|m| m.track.first == 0 && m.track.moves.len() == clip.count()), "{name}: lost");
 
         let small = s.dir.path().join("small.mp4");
-        preview::playable(&tools(), &s.file, &small).unwrap();
+        preview::playable(&tools(), &s.file, 5.0, &small).unwrap();
         let draft = s.dir.path().join("draft.mp4");
         clip.draft(&tools(), &small, &marks[..1], &draft).unwrap();
         let source = s.file.path.parent().unwrap();
         let rel = clip.save(&tools(), &s.file, source, &marks[..1], GO_ON).unwrap();
-        for path in [&draft, &source.join(&rel)] {
-            assert_eq!(red_pixels(path), vec![0; clip.count()], "{name}: {}", path.display());
-        }
+        assert_eq!(red_pixels(&source.join(&rel)), vec![0; clip.count()], "{name}");
+        // The draft is laid over a compressed copy, where a speck can stay on the edge.
+        let left = red_pixels(&draft);
+        assert!(left.len() == clip.count() && left.iter().all(|&n| n < 3), "{name}: {left:?}");
         let made = Clip::open(&tools(), &source.join(&rel)).unwrap();
         let start = |c: &Clip| c.times.iter().map(|t| t - c.times[0]).collect::<Vec<_>>();
         assert!(start(&made).iter().zip(start(&clip)).all(|(a, b)| (a - b).abs() < 0.002), "{name}: times");
