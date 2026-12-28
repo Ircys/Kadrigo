@@ -170,14 +170,10 @@ main[hidden] { display: none; }
 .quality li > div:nth-child(2) { display: grid; gap: 4px; }
 .quality li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quality li p { margin: 0; }
-.quality li label { display: flex; gap: 8px; align-items: baseline; }
-.quality li label .hint { margin-left: 6px; }
-.quality .none { flex: 0 0 13px; }
+.quality li p .hint { margin-left: 6px; }
 .quality .thumb { padding: 0; border: 0; background: none; }
 .quality .thumb img { display: block; width: 112px; height: 76px; object-fit: cover; border-radius: 8px; }
-.quality .good { color: var(--good); }
 .quality .does { display: grid; gap: 4px; justify-items: end; }
-.quality .does > div { display: flex; }
 .compare { width: 100vw; height: 100vh; max-width: none; max-height: none; border: 0; border-radius: 0; padding: 14px 18px; }
 .compare[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
 .compare > header { display: flex; align-items: center; gap: 16px; }

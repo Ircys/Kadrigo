@@ -6,7 +6,7 @@ import { agenciesOf, chosenAgencies, namesOf, rememberAgencies, type AgencyId } 
 import { api, pool, type AiError, type Categories, type Changes, type Entry, type Kind, type Problem, type Quality, type Saving, type ScanItem, type Seen } from "./api";
 import { Card } from "./Card";
 import { CheckDialog } from "./CheckDialog";
-import { QualityDialog, type Repair } from "./QualityDialog";
+import { QualityDialog } from "./QualityDialog";
 import { ClipEditor } from "./ClipEditor";
 import { DonateDialog } from "./DonateDialog";
 import { FeedbackDialog } from "./FeedbackDialog";
@@ -121,8 +121,6 @@ export function App() {
   const [checking, setChecking] = useState<number | null>(null);
   /** Files in the window with the results of the check. */
   const [judged, setJudged] = useState<number[]>([]);
-  /** Repaired files by the ids of their originals. */
-  const [repaired, setRepaired] = useState(new Map<number, number>());
   const [retouching, setRetouching] = useState<number | null>(null);
   const [trimming, setTrimming] = useState<{ id: number; part?: [number, number] } | null>(null);
   /** For each file, the others that look almost the same. */
@@ -705,8 +703,8 @@ export function App() {
     update(id, { info, thumb });
   }
 
-  const judge = (id: number, problems: Problem[]) =>
-    setItems((all) => all.map((i) => (i.id === id && i.info ? { ...i, info: { ...i.info, problems } } : i)));
+  const judge = useCallback((id: number, problems: Problem[]) =>
+    setItems((all) => all.map((i) => (i.id === id && i.info ? { ...i, info: { ...i.info, problems } } : i))), []);
   /** Only one file at a time has its own progress. */
   const partOf = (alone: boolean) => (part: number) => alone && setWork((w) => w && { ...w, part });
 
@@ -725,36 +723,6 @@ export function App() {
     if (errors.length) setMessage({ text: t("{n} {n:file|files} could not be checked: {error}", { n: errors.length, error: said(errors[0]) }), error: true });
     else if (stop.current) setMessage({ text: t("Stopped.") });
     if (!stop.current) setJudged(ids(list));
-  }
-
-  /** Every repaired file takes the place of its original, with the texts it already has. */
-  async function repair(list: Repair[]) {
-    const jobs = new Map(list.map((job) => [job.item.id, job]));
-    let failed = "";
-    let done = 0;
-    await api.begin();
-    await run("Repairing", [...jobs.keys()], 1, async (id) => {
-      const { item, problems } = jobs.get(id)!;
-      let added: Item | undefined;
-      try {
-        const { past: _, ...made } = await api.repair(id, problems, output, partOf(jobs.size === 1));
-        added = { ...made, status: "loading", license: item.license, place: item.place, note: item.note, extra: item.extra, origin: item.name };
-        await insert(added, item);
-        const { draft, brands, person, check } = itemsNow.current.find((i) => i.id === id) ?? item;
-        update(made.id, { status: draft && !isBlank(draft) ? "described" : "ready", draft: draft && { ...draft }, brands, person, check });
-        update(id, { out: true });
-        setRepaired((all) => new Map(all).set(id, made.id));
-        done++;
-        judge(made.id, await api.check(made.id, () => {}));
-      } catch (e) {
-        if (stop.current) return;
-        failed = String(e);
-        if (added) update(added.id, { status: "error", error: failed });
-      }
-    });
-    if (failed) setMessage({ text: failed, error: true });
-    else setMessage({ text: done ? t("Repaired {n} {n:file|files}.", { n: done }) : t("Stopped. Nothing was saved.") });
-    if (done) setJudged([...jobs.keys()]);
   }
 
   /** Adds a file made by the app right after the one it was made from. */
@@ -780,7 +748,7 @@ export function App() {
   function trim(item: Item, start: number, end: number, changes: Changes) {
     // The AI sees only single frames, so it could not know.
     const from = changes.slower > 1 ? { ...item, note: [item.note, "slow motion"].filter(Boolean).join(", ") } : item;
-    return addMade(changes.steady ? "Stabilizing" : changes.degrees ? "Straightening" : "Trimming", from, (onProgress) => api.trim(item.id, start, end, changes, output, onProgress));
+    return addMade(changes.degrees ? "Straightening" : "Trimming", from, (onProgress) => api.trim(item.id, start, end, changes, output, onProgress));
   }
 
   /** The folder with finished files gets the CSV files of the new choice right away. */
@@ -1092,7 +1060,7 @@ export function App() {
   }, [select]);
   const compareThese = useCallback((list: number[]) => setComparing(list.slice(0, MOST)), []);
   const openTrim = useCallback((id: number, part?: [number, number]) => setTrimming({ id, part }), []);
-  const openFaults = useCallback((id: number) => setJudged([id]), []);
+  const accept = useCallback((id: number) => void api.accept(id).then((none) => judge(id, none), (e) => setMessage({ text: String(e), error: true })), [judge]);
   const again = useCallback((id: number) => void describeOne.current([id]), []);
 
   // Empty fields opened for typing can still go to the AI.
@@ -1272,7 +1240,7 @@ export function App() {
 
       {items.length > 0 && (
         <Section title={t("Check before upload")}>
-          <p className="hint">{t("Finds shake, noise, bad light and a tilted horizon, and repairs them. On this computer, without AI and for free.")}</p>
+          <p className="hint">{t("Finds shake, noise, bad light and a tilted horizon. On this computer, without AI and for free.")}</p>
           <button disabled={!!work || !!loading || !used.some((i) => i.info)} onClick={() => checkQuality(used.filter((i) => i.info))}>
             <Icon name="check" /> {t("Check {n} {n:file|files}", { n: used.length })}
           </button>
@@ -1465,7 +1433,7 @@ export function App() {
                   onClear={() => tick(new Set())}
                 />
               ) : tab === "file" && current ? (
-                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onMenu={openMenu} onLeaveOut={leaveOut} warning={warnings.get(current.id)} onFaults={openFaults} onCompare={compareThese} />
+                <Card key={current.id} item={current} at={listed.indexOf(current)} of={listed.length} onStep={step} shared={shared} saving={saving} categories={categories} ready={ready} busy={!!work} onEdit={edit} onSet={set} onNote={setAbout} onHideBrands={hideBrands} onHidePerson={hidePerson} onDescribe={again} onView={setViewed} onCopy={described.has(current.origin ?? "") ? copyTexts : undefined} onTrim={openTrim} onMenu={openMenu} onLeaveOut={leaveOut} warning={warnings.get(current.id)} onAccept={accept} onCompare={compareThese} />
               ) : folderPanel}
             </aside>
           )}
@@ -1530,12 +1498,8 @@ export function App() {
       {inQuality.length > 0 && !work && (
         <QualityDialog
           items={inQuality}
-          repaired={new Map(inQuality.flatMap((i) => items.filter((made) => made.id === repaired.get(i.id) && !made.out).map((made) => [i.id, made] as const)))}
-          onRepair={repair}
-          onAccept={(id) => api.accept(id).then((none) => judge(id, none), (e) => setMessage({ text: String(e), error: true }))}
+          onAccept={accept}
           onLeaveOut={leaveOut}
-          onCompare={compareThese}
-          onUndo={(original, made) => (leaveOut(original, false), leaveOut(made, true))}
           onShow={showFile}
           onClose={() => setJudged([])}
         />

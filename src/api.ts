@@ -47,7 +47,7 @@ export type Spot = { x: number; y: number; radius: number };
 export type Shown = { width: number; height: number; step: number; part: Rect; changes: number; turns: number; degrees: number };
 
 /** `degrees` go clockwise, and `slower` says how many times longer each frame is shown. */
-export type Changes = { steady: boolean; degrees: number; slower: number };
+export type Changes = { degrees: number; slower: number };
 
 type OnProgress = (part: number) => void;
 function channel(onProgress: OnProgress) {
@@ -103,8 +103,7 @@ export const api = {
   /** Looks for shake, noise and other problems on this computer, without AI. */
   check: (id: number, onProgress: OnProgress) => invoke<Problem[]>("check_file", { id, progress: channel(onProgress) }),
   accept: (id: number) => invoke<Problem[]>("accept_file", { id }),
-  repair: (id: number, problems: Problem[], output: string, onProgress: OnProgress) => invoke<ScanItem>("repair_file", { id, problems, output, progress: channel(onProgress) }),
-  /** Goes before a batch of checks or repairs, so that an earlier stop does not end it. */
+  /** Goes before a batch of checks, so that an earlier stop does not end it. */
   begin: () => invoke<void>("begin"),
   prepareSave: (ids: number[], output: string, saving?: Saving) => invoke<number[]>("prepare_save", { ids, output, saving }),
   save: (id: number, output: string, saving: Saving, entry: Entry) => invoke<Entry>("save_file", { id, output, saving, entry }),

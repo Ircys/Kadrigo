@@ -3,7 +3,7 @@
 mod key;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use kadrigo_core::adjust::{self, Adjust};
+use kadrigo_core::adjust;
 use kadrigo_core::agency::{self, Agency};
 use kadrigo_core::ask::{self, Ai, Maker};
 use kadrigo_core::ai::{self, AiError, Described, Editorial, Notes, Quality};
@@ -376,7 +376,6 @@ async fn playable(app: tauri::AppHandle, id: u64) -> Result<tauri::ipc::Response
 /// What can be done to a clip while trimming.
 #[derive(Clone, Copy, Deserialize)]
 struct Changes {
-    steady: bool,
     /// How far to turn the picture clockwise.
     degrees: f64,
     /// How many times longer each frame is shown.
@@ -399,11 +398,11 @@ async fn trim_clip(
         let report = state.watched(progress);
         let source = state.batch.lock().unwrap().source.clone();
         let file = state.clip_file(id)?;
-        let Changes { steady, degrees, slower } = changes;
-        let mut rel = if steady || degrees != 0.0 {
+        let Changes { degrees, slower } = changes;
+        let mut rel = if degrees != 0.0 {
             let work = state.cache.join(format!("adjust-{id}"));
             fs::create_dir_all(&work).map_err(|e| format!("Working folder: {e}"))?;
-            let rel = adjust::save(&state.tools, &file, &source, (start, end), &Adjust { steady, degrees, ..Default::default() }, &work, &report);
+            let rel = adjust::save(&state.tools, &file, &source, (start, end), degrees, &work, &report);
             let _ = fs::remove_dir_all(&work);
             rel?
         } else {
@@ -712,22 +711,7 @@ async fn accept_file(app: tauri::AppHandle, id: u64) -> Result<Vec<Problem>, Str
     .await
 }
 
-/// Saves a new file without the chosen problems and adds it to the list.
-#[tauri::command]
-async fn repair_file(app: tauri::AppHandle, id: u64, problems: Vec<Problem>, output: PathBuf, progress: Channel<f64>) -> Result<Item, String> {
-    blocking(move || {
-        let state = app.state::<App>();
-        let report = state.reported(progress);
-        let source = state.batch.lock().unwrap().source.clone();
-        let file = state.file(id)?;
-        let file = if file.kind == Kind::Video { state.clip_file(id)? } else { file };
-        let rel = check::repair(&state.tools, &file, &source, &problems, &state.cache.join(format!("repair-{id}")), &report)?;
-        state.add(&source, rel, &output)
-    })
-    .await
-}
-
-/// Before a batch of checks or repairs, which `clip_stop` ends.
+/// Before a batch of checks, which `clip_stop` ends.
 #[tauri::command]
 fn begin(state: State<'_, App>) {
     state.stop.store(false, Ordering::Relaxed);
@@ -1047,7 +1031,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             scan_folder, new_files, other_files, make_preview, finish_preview, frames, closeup, cuts, playable, trim_clip, save_frame, retouch_open, retouch_view, retouch_apply, retouch_dust, retouch_clean, retouch_straighten, retouch_undo,
-            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, check_file, accept_file, repair_file, begin, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, history_counts, delete_past, clear_history, folders, keep_folder,
+            retouch_save, retouch_close, clip_open, clip_mark, clip_dust, clip_clean, clip_stop, clip_unmark, clip_draft, clip_save, clip_close, describe, check_brands, check_file, accept_file, begin, prepare_save, save_file, remember, write_csv, write_csv_only, clean_file, history, history_counts, delete_past, clear_history, folders, keep_folder,
             copy_text, categories, check_update, download_update, install_update, has_key, save_key, delete_key, local_models, open_page, open_folder, folder_of
         ])
         .run(tauri::generate_context!())

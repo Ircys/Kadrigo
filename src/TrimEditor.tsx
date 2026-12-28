@@ -26,7 +26,6 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
   const url = usePlayable(item.id, setError);
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const [keep, setKeep] = useState(false);
-  const [steady, setSteady] = useState(false);
   const [angle, setAngle] = useState(0);
   const [line, setLine] = useState<number[] | null>(null);
   const drawn = useRef(false);
@@ -34,7 +33,7 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
   const [slower, setSlower] = useState(1);
   const speeds = [2, 4, 8].filter((times) => item.info!.fps / times >= LEAST_FPS);
   /** Any frame can be the first one. */
-  const exact = steady || angle !== 0 || !keep;
+  const exact = angle !== 0 || !keep;
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -206,12 +205,8 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
           </p>
           <div className="options">
             <label>
-              <input type="checkbox" checked={!exact} disabled={!ready || steady || angle !== 0} onChange={(e) => setKeep(e.target.checked)} />
+              <input type="checkbox" checked={!exact} disabled={!ready || angle !== 0} onChange={(e) => setKeep(e.target.checked)} />
               {t("Do not recompress")} <span className="hint">{t("the start and end snap to the nearest possible points")}</span>
-            </label>
-            <label>
-              <input type="checkbox" checked={steady} disabled={!ready} onChange={(e) => setSteady(e.target.checked)} />
-              {t("Stabilize")} <span className="hint">{t("crops the edges slightly, takes a few minutes in 4K")}</span>
             </label>
             <div>
               <Angle label={t("Straighten")} value={angle} disabled={!ready} onChange={setAngle} />
@@ -242,10 +237,10 @@ export function TrimEditor({ item, part, onClose, onTrim, onFrame }: Props) {
         </button>
         <button
           className="primary"
-          disabled={!ready || (whole && !steady && !angle && slower === 1)}
+          disabled={!ready || (whole && !angle && slower === 1)}
           onClick={() => {
             onClose();
-            onTrim(frames[first], frames[end], { steady, degrees: angle, slower });
+            onTrim(frames[first], frames[end], { degrees: angle, slower });
           }}
         >
           {t("Save as new clip")}

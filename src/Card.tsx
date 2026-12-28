@@ -42,14 +42,14 @@ type Props = {
   onLeaveOut: (id: number, out: boolean) => void;
   /** About other files on the list that agencies could take for the same one. */
   warning?: Warning;
-  /** Opens the results of the check. */
-  onFaults: (id: number) => void;
+  /** The user is fine with what the check found. */
+  onAccept: (id: number) => void;
   onCompare: (ids: number[]) => void;
   /** Only when the file was made from another one that has texts. */
   onCopy?: (id: number) => void;
 };
 
-export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onMenu, onLeaveOut, warning, onFaults, onCompare, onCopy }: Props) {
+export const Card = memo(function Card({ item, at, of, onStep, shared, saving, categories, ready, busy, onEdit, onSet, onNote, onHideBrands, onHidePerson, onDescribe, onView, onTrim, onMenu, onLeaveOut, warning, onAccept, onCompare, onCopy }: Props) {
   const { draft, status } = item;
   const [unfolded] = useState(licenseOf(item, shared) === "editorial" || !!item.license || !!item.note);
   const locked = status === "describing" || status === "saving";
@@ -133,7 +133,7 @@ export const Card = memo(function Card({ item, at, of, onStep, shared, saving, c
             {faults.length > 0 && (
               <div className="brands">
                 <p>{faults.map(faultName).join(". ")}</p>
-                {!busy && <button className="link" onClick={() => onFaults(item.id)}>{t("Repair")}</button>}
+                {!busy && <button className="link" title={t("The app will not mention it again")} onClick={() => onAccept(item.id)}>{t("It is fine")}</button>}
               </div>
             )}
             {limits.map((limit) => <p key={limit} className="limit">{limit}</p>)}
