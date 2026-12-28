@@ -27,11 +27,11 @@ Open source, in English and Polish.
 
 - **Describes photos and 4K clips with AI**, or lets you type everything yourself
 - **Leaves your originals alone.** The descriptions go into copies
-- **Checks before upload** for shaky clips, noise, bad light and a tilted horizon, and repairs them. No AI needed
+- **Checks before upload** for shaky clips, noise, bad light and a tilted horizon. No AI needed
 - **Prepares CSV files** and checks your files against the rules of 9 agencies
 - **Points out problems before the agency does:** brands, people, blurry shots, shots that look almost the same
 - **Changes many files at once:** keywords, places, licenses, your own templates
-- **Fixes the files too:** trims, stabilizes and slows down clips, removes logos and sensor dust, straightens horizons
+- **Fixes the files too:** trims and slows down clips, removes logos and sensor dust, straightens horizons
 
 | Compare similar shots | Find brands |
 | --- | --- |

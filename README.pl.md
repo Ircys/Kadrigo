@@ -27,11 +27,11 @@ Open source, po polsku i po angielsku.
 
 - **Opisuje zdjęcia i klipy 4K z pomocą AI**, ale możesz też wpisać wszystko ręcznie
 - **Nie rusza oryginałów.** Opisy trafiają do kopii
-- **Kontroluje pliki przed wysłaniem**: znajduje drgania, szum, złe światło i krzywy horyzont, a potem je naprawia. Bez AI
+- **Kontroluje pliki przed wysłaniem**: znajduje drgania, szum, złe światło i krzywy horyzont. Bez AI
 - **Przygotowuje pliki CSV** i sprawdza, czy pliki spełniają wymagania 9 agencji
 - **Wyłapuje problemy przed agencją:** marki, osoby, nieostre ujęcia i ujęcia prawie takie same
 - **Zmienia wiele plików naraz:** słowa kluczowe, miejsca, licencje, Twoje własne szablony
-- **Poprawia też same pliki:** przycina, stabilizuje i spowalnia klipy, usuwa logotypy i kurz z matrycy, prostuje horyzont
+- **Poprawia też same pliki:** przycina i spowalnia klipy, usuwa logotypy i kurz z matrycy, prostuje horyzont
 
 | Porównywanie podobnych ujęć | Szukanie marek |
 | --- | --- |

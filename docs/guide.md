@@ -6,7 +6,7 @@
 - [Files it opens and saves](#files-it-opens-and-saves)
 - [Agencies](#agencies)
 - [Brands in the picture](#brands-in-the-picture)
-- [Trimming, stabilizing and slow motion](#trimming-stabilizing-and-slow-motion)
+- [Trimming, straightening and slow motion](#trimming-straightening-and-slow-motion)
 - [Retouching](#retouching)
 - [Choosing the AI](#choosing-the-ai)
 - [What leaves your computer](#what-leaves-your-computer)
@@ -116,15 +116,13 @@ through up to 20 large frames of a clip, or a photo in four parts. The app tells
 
 Treat the check as help, not as a guarantee. Something small can still slip through.
 
-## Trimming, stabilizing and slow motion
+## Trimming, straightening and slow motion
 
 If only a part of a clip is clean, the app tells you which one, and **Trim** opens with that part already set. You can
 start and end at any frame. The part is then compressed again at high quality, or, if you prefer, it keeps the original
 compression and the start moves to the nearest key frame.
 
-Shot handheld? **Stabilize** in the **Trim** window evens the clip out, on your computer and without AI. It
-enlarges the picture a little to hide the moving edges. For a crooked horizon there is **Straighten**: draw a line along it
-and the clip is turned until the line is level.
+For a crooked horizon there is **Straighten**: draw a line along it and the clip is turned until the line is level.
 
 Clips shot at 48 or more frames per second can be slowed down with **Speed**. It shows every frame for longer and makes
 up none, so the picture stays as sharp as it was. A clip at 50 fps becomes slow motion at 25 fps, without sound.

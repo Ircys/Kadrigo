@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.1
+
+- **The check before upload only checks.** Repairing files is gone, because the result was often worse than the original and the same file kept coming back. You decide what to leave out
+- **Stabilize** is gone from the Trim window too, because it made the picture wobble
+- **Sharp clips** in the Trim and Retouch windows: up to 1920 pixels instead of 960, so that defects can be seen
+
 ## 0.25.0
 
 - **Check before upload.** Kadrigo finds what agencies often refuse: shaky or flickering clips, noise, very dark or burnt pictures, a tilted horizon and black frames at the start or end. It works on your computer, without AI and for free

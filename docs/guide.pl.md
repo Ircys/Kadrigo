@@ -6,7 +6,7 @@
 - [Jakie pliki otwiera i zapisuje](#jakie-pliki-otwiera-i-zapisuje)
 - [Agencje](#agencje)
 - [Marki na zdjęciach](#marki-na-zdjęciach)
-- [Przycinanie, stabilizacja i zwolnione tempo](#przycinanie-stabilizacja-i-zwolnione-tempo)
+- [Przycinanie, prostowanie i zwolnione tempo](#przycinanie-prostowanie-i-zwolnione-tempo)
 - [Retusz](#retusz)
 - [Wybór AI](#wybór-ai)
 - [Co wychodzi z komputera](#co-wychodzi-z-komputera)
@@ -116,14 +116,13 @@ zgody (model release). AI zwraca uwagę na jedno i drugie już podczas opisywani
 
 To pomoc, a nie gwarancja. Coś małego nadal może się prześlizgnąć.
 
-## Przycinanie, stabilizacja i zwolnione tempo
+## Przycinanie, prostowanie i zwolnione tempo
 
 Jeśli marki nie widać tylko w części klipu, Kadrigo wskaże ten fragment, a **Przytnij** otworzy się z gotowym zaznaczeniem.
 Możesz zacząć i skończyć na dowolnej klatce. Fragment jest wtedy ponownie kompresowany w wysokiej jakości. Możesz też
 zostawić oryginalną kompresję, a początek przesunie się do najbliższej klatki kluczowej.
 
-Ujęcie z ręki? **Stabilizuj obraz** w tym samym oknie wygładza ruch na Twoim komputerze, bez AI. Lekko powiększa obraz, aby
-ukryć ruchome brzegi. Krzywy horyzont naprawi **Wyprostuj**: narysuj wzdłuż niego linię, a klip zostanie obrócony do poziomu.
+Krzywy horyzont naprawi **Wyprostuj**: narysuj wzdłuż niego linię, a klip zostanie obrócony do poziomu.
 
 Klipy nagrane w co najmniej 48 kl./s możesz spowolnić w polu **Tempo**. Każda klatka jest wyświetlana dłużej i żadna nie
 jest dorabiana, więc obraz pozostaje tak samo ostry. Klip w 50 kl./s staje się zwolnionym tempem w 25 kl./s, bez dźwięku.
