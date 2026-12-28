@@ -1,5 +1,11 @@
 Polska wersja okna „Co nowego”. Wersje, których tu nie ma, program pokazuje po angielsku.
 
+## 0.25.1
+
+- **Kontrola przed wysłaniem tylko sprawdza.** Naprawianie plików zniknęło, bo wynik bywał gorszy od oryginału, a ten sam plik ciągle wracał na listę. O tym, co pominąć, decydujesz Ty
+- **Stabilizacja** zniknęła też z okna przycinania, bo obraz po niej falował
+- **Ostry podgląd klipów** w oknach przycinania i retuszu: do 1920 pikseli zamiast 960, więc widać na nim wady
+
 ## 0.25.0
 
 - **Kontrola przed wysłaniem.** Kadrigo znajduje to, co agencje często odrzucają: drgania i migotanie w klipach, szum, bardzo ciemne lub prześwietlone obrazy, krzywy horyzont oraz czarne klatki na początku i końcu. Działa na Twoim komputerze, bez AI i za darmo
