@@ -419,16 +419,18 @@ fn frame(
     }
 }
 
-/// A small copy of a clip for the trim window: every format plays there, and with many
-/// key frames it jumps to any moment at once. The frames keep their times.
-pub fn playable(tools: &Tools, file: &MediaFile, copy: &Path) -> Result<(), String> {
+/// A copy of a clip for the windows: every format plays there, and with many key frames it jumps to any moment at once.
+/// The frames keep their times. `duration` is in seconds.
+pub fn playable(tools: &Tools, file: &MediaFile, duration: f64, copy: &Path) -> Result<(), String> {
     let partial = copy.with_extension("part.mp4");
+    // The whole copy goes into the memory of the window. Agencies do not take longer clips.
+    let side = if duration <= 120.0 { 1920 } else { 960 };
     let mut ffmpeg = command(&tools.ffmpeg);
-    ffmpeg.args(["-v", "error", "-nostdin", "-y", "-skip_loop_filter", "all", "-i"]).arg(&file.path);
+    ffmpeg.args(["-v", "error", "-nostdin", "-y", "-i"]).arg(&file.path);
     ffmpeg
         .args(["-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-c:a", "aac", "-ac", "2", "-b:a", "96k"])
         .args(["-fps_mode", "passthrough", "-enc_time_base", "demux", "-vf"])
-        .arg(format!("{}:flags=fast_bilinear,format=yuv420p", fit(PLAYABLE_SIDE)))
+        .arg(format!("{}:flags=bilinear,format=yuv420p", fit(side)))
         .args(PLAYABLE)
         .args(["-movflags", "+faststart"])
         .arg(&partial);
@@ -437,8 +439,7 @@ pub fn playable(tools: &Tools, file: &MediaFile, copy: &Path) -> Result<(), Stri
         .and_then(|_| rename(&partial, copy).map_err(|e| format!("Working folder: {e}")))
 }
 
-const PLAYABLE_SIDE: u32 = 960;
-pub(crate) const PLAYABLE: &[&str] = &["-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-g", "10"];
+pub(crate) const PLAYABLE: &[&str] = &["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-g", "10"];
 
 /// All pixels of a photo, turned the right way up.
 pub fn pixels(tools: &Tools, file: &MediaFile, work: &Path) -> Result<Picture, String> {

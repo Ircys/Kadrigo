@@ -199,11 +199,12 @@ impl App {
         }
     }
 
-    /// A small copy of the clip that plays in the windows.
+    /// A copy of the clip that plays in the windows.
     fn playable(&self, id: u64) -> Result<PathBuf, String> {
         let copy = self.cache.join(format!("playable-{id}.mp4"));
         if !copy.exists() {
-            preview::playable(&self.tools, &self.clip_file(id)?, &copy)?;
+            let duration = self.batch.lock().unwrap().infos.get(&id).map_or(0.0, |(info, _)| info.duration);
+            preview::playable(&self.tools, &self.clip_file(id)?, duration, &copy)?;
         }
         Ok(copy)
     }
