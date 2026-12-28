@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use kadrigo_core::check::{self, Fault};
-use kadrigo_core::adjust::{self, Adjust};
+use kadrigo_core::adjust;
 use kadrigo_core::dust::Spot;
 use kadrigo_core::fill::Rect;
 use kadrigo_core::retouch::{Area, Effect, Session, Shown};
@@ -351,41 +351,6 @@ fn slowed_clip_has_the_same_frames() {
 }
 
 #[test]
-fn shaky_clip_is_steadied() {
-    let dir = tempfile::tempdir().unwrap();
-    // A still picture seen by a trembling hand. The sound and the date have to survive.
-    let input = "color=gray:s=1400x800:r=30,noise=alls=100,gblur=4,eq=contrast=6,trim=end_frame=1,loop=74:1,setpts=N/30/TB,crop=1280:720:60+9*sin(n*0.9)+14*sin(n*0.31):40+8*sin(n*1.1+2)+10*sin(n*0.27)";
-    let sound = ["-f", "lavfi", "-i", "sine=d=2.5", "-metadata", "creation_time=2026-12-23T18:24:32Z"];
-    let codecs: [&[&str]; 3] = [
-        &["-pix_fmt", "yuv420p"],
-        &["-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc"],
-        &["-c:v", "prores_ks", "-profile:v", "standard"],
-    ];
-    let steady = &Adjust { steady: true, ..Default::default() };
-    for (i, codec) in codecs.into_iter().enumerate() {
-        let name = format!("ręka {i}.mov");
-        sh("ffmpeg", &[&["-v", "error", "-f", "lavfi", "-i", input], &sound[..], codec].concat(), &dir.path().join(&name));
-        let file = MediaFile::open(dir.path(), name.into()).unwrap();
-        let work = dir.path().join(format!("work{i}"));
-        fs::create_dir(&work).unwrap();
-        let times = trim::cuts(&tools(), &file.path).unwrap().frames;
-        let made = adjust::save(&tools(), &file, dir.path(), (times[5], times[65]), steady, &work, GO_ON).unwrap();
-        assert_eq!(made, Path::new(&format!("Trimmed/ręka {i}-steady1.mov")));
-        let (before, after) = (shake(&file.path), shake(&dir.path().join(&made)));
-        assert!(after < before / 4.0, "{i}: {before} {after}");
-        let info = preview::make(&tools(), &MediaFile::open(dir.path(), made).unwrap(), &work).unwrap().info;
-        assert_eq!((info.width, info.height, info.sound, info.date.as_deref()), (1280, 720, true, Some("2026-12-23")));
-        assert!((info.duration - 2.0).abs() < 0.1, "{info:?}");
-        assert_eq!(info.codec, ["avc1", "avc1", "apcn"][i]);
-
-        fs::create_dir_all(&work).unwrap();
-        let stopped = adjust::save(&tools(), &file, dir.path(), (times[5], times[65]), steady, &work, &|part| part < 0.5);
-        assert_eq!(stopped, Err("Stopped.".into()));
-        assert_eq!(fs::read_dir(dir.path().join("Trimmed")).unwrap().count(), i + 1, "a temporary file is left");
-    }
-}
-
-#[test]
 fn crooked_clip_is_straightened() {
     let codecs: [&[&str]; 2] = [&["-pix_fmt", "yuv420p"], &["-c:v", "prores_ks", "-profile:v", "standard"]];
     for (i, codec) in codecs.into_iter().enumerate() {
@@ -395,8 +360,7 @@ fn crooked_clip_is_straightened() {
         let (source, work) = (s.file.path.parent().unwrap(), s.dir.path().join("work"));
         fs::create_dir_all(&work).unwrap();
         let times = trim::cuts(&tools(), &s.file.path).unwrap().frames;
-        let adjust = &Adjust { degrees: -4.0, ..Default::default() };
-        let made = adjust::save(&tools(), &s.file, source, (times[3], times[23]), adjust, &work, GO_ON).unwrap();
+        let made = adjust::save(&tools(), &s.file, source, (times[3], times[23]), -4.0, &work, GO_ON).unwrap();
         assert_eq!(made, Path::new("Trimmed/morze-straight1.mov"));
         let made = MediaFile::open(source, made).unwrap();
         let info = preview::make(&tools(), &made, &work).unwrap().info;
@@ -414,16 +378,6 @@ fn crooked_clip_is_straightened() {
             }
         }
     }
-}
-
-/// How much one frame differs from the next on average.
-fn shake(clip: &Path) -> f64 {
-    let (width, height) = (320, 180);
-    let size = format!("scale={width}:{height},format=gray");
-    let out = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(clip).args(["-vf", &size, "-f", "rawvideo", "-"]).output().unwrap();
-    let frames: Vec<&[u8]> = out.stdout.chunks(width * height).collect();
-    let apart = |pair: &[&[u8]]| pair[0].iter().zip(pair[1]).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>();
-    frames.windows(2).map(apart).sum::<f64>() / out.stdout.len() as f64
 }
 
 #[test]
@@ -998,7 +952,7 @@ fn sea(target: &Path, change: &str, more: &[&str]) {
 }
 
 #[test]
-fn finds_and_repairs_what_agencies_refuse() {
+fn finds_what_agencies_refuse() {
     use Fault::{BlackEnd, BlackStart, Dark, Flickering, Noisy, Shaky, Tilted};
     let shake = "drawgrid=w=97:h=83:t=3:c=gray@0.6,crop=960:640:x='160+8*sin(n*0.9)+6*sin(n*0.37)':y='190+8*sin(n*0.7)'";
     let cases: [(&str, &str, &[&str], &[Fault]); 6] = [
@@ -1015,14 +969,10 @@ fn finds_and_repairs_what_agencies_refuse() {
             let source = dir.path();
             threads.spawn(move || {
                 sea(&source.join(name), change, more);
-                let look = |rel: &Path| {
-                    let file = MediaFile::open(source, rel.into()).unwrap();
-                    let work = source.join(format!("work-{name}"));
-                    let info = preview::make(&tools(), &file, &work).unwrap().info;
-                    let found = check::check(&tools(), &file, &info, &work, GO_ON).unwrap();
-                    (file, info, found)
-                };
-                let (file, info, found) = look(Path::new(name));
+                let file = MediaFile::open(source, name.into()).unwrap();
+                let work = source.join(format!("work-{name}"));
+                let info = preview::make(&tools(), &file, &work).unwrap().info;
+                let found = check::check(&tools(), &file, &info, &work, GO_ON).unwrap();
                 let mut kinds: Vec<Fault> = found.iter().map(|problem| problem.fault).collect();
                 if name == "flicker.mp4" {
                     // The end depends on the length of the clip.
@@ -1030,17 +980,6 @@ fn finds_and_repairs_what_agencies_refuse() {
                     assert_eq!(kinds, [Flickering, BlackStart], "{name}: {found:?}");
                 } else {
                     assert_eq!(kinds, faults, "{name}: {found:?}");
-                }
-                if found.is_empty() {
-                    return;
-                }
-                let before = std::fs::read(&file.path).unwrap();
-                let made = check::repair(&tools(), &file, source, &found, &source.join(format!("repair-{name}")), GO_ON).unwrap();
-                let (_, after, left) = look(&made);
-                assert_eq!(left, [], "{name}");
-                assert_eq!(std::fs::read(&file.path).unwrap(), before);
-                if name == "flicker.mp4" {
-                    assert!(after.duration < info.duration - 0.15);
                 }
             });
         }

@@ -1,19 +1,15 @@
-//! Looks for the reasons for which agencies refuse files, and repairs what can be repaired. Everything happens on the
-//! computer of the user, without AI.
+//! Looks for the reasons for which agencies refuse files. Everything happens on the computer of the user, without AI.
 
-use crate::adjust::{self, Adjust};
 use crate::look;
 use crate::preview::{self, Info};
-use crate::retouch::Session;
 use crate::scan::{Kind, MediaFile};
 use crate::shake;
 use crate::tools::{Progress, Tools, command, start};
 use crate::track::Gray;
-use crate::trim;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,7 +18,7 @@ pub enum Fault {
     Shaky,
     /// Strength of the noise, in levels of brightness.
     Noisy,
-    /// How many times the picture has to be brightened.
+    /// How many times brighter it could be.
     Dark,
     /// Which part of the picture is pure white.
     Burnt,
@@ -90,8 +86,7 @@ fn of_pictures(pictures: &[Gray]) -> Vec<Problem> {
     let lights: Vec<_> = small.iter().filter_map(|p| look::light(&p.data)).collect();
     let brightest = lights.iter().map(|(levels, _)| levels[2]).max().unwrap_or(255);
     if brightest < DARK {
-        // More than this shows the noise hidden in the dark.
-        add(Fault::Dark, (215.0 / f32::from(brightest.max(1))).min(4.0));
+        add(Fault::Dark, 215.0 / f32::from(brightest.max(1)));
     }
     // Things cut out on a white background are meant to be like that.
     let burnt = small.iter().zip(&lights).map(|(p, (_, white))| (!look::on_white(&p.data, p.width)).then_some(*white));
@@ -192,58 +187,6 @@ fn smaller(picture: &Gray) -> Gray {
         ((y..y + step).map(row).sum::<u32>() / (step * step) as u32) as u8
     };
     Gray { width, height, data: (0..width * height).map(|i| mean(i % width * step, i / width * step)).collect() }
-}
-
-impl Fault {
-    /// White that lost its details does not come back.
-    pub fn can_be_repaired(self) -> bool {
-        self != Self::Burnt
-    }
-}
-
-/// Makes a new file without the given problems, next to the other ones that the app made, and returns its path relative
-/// to `source`. `work` is an empty folder for this file only.
-pub fn repair(tools: &Tools, file: &MediaFile, source: &Path, problems: &[Problem], work: &Path, progress: Progress) -> Result<PathBuf, String> {
-    let amount = |fault| problems.iter().find(|problem| problem.fault == fault).map(|problem| problem.amount);
-    let degrees = -amount(Fault::Tilted).unwrap_or(0.0);
-    let filters: Vec<String> = [
-        amount(Fault::Flickering).map(|_| "deflicker=size=10:mode=pm".to_string()),
-        // Compared on noisy copies of real clips, this strength came closest to the originals.
-        amount(Fault::Noisy).map(|noise| format!("nlmeans=s={:.1}:p=3:r=5", (noise / 2.0).clamp(3.0, 10.0))),
-        // Brightness and colors grow together, like with a longer exposure. In clips black is 16.
-        amount(Fault::Dark).filter(|_| file.kind == Kind::Video).map(|times| {
-            let color = format!("clip((val-128)*{times:.2}+128,0,255)");
-            format!("lutyuv=y='clip((val-16)*{times:.2}+16,0,255)':u='{color}':v='{color}'")
-        }),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    let _ = progress(0.0);
-    if file.kind == Kind::Photo {
-        let mut photo = Session::open(tools, file, work)?;
-        if !filters.is_empty() {
-            photo.filter(tools, &filters.join(","))?;
-        }
-        if let Some(times) = amount(Fault::Dark) {
-            photo.brighten(times);
-        }
-        if degrees != 0.0 {
-            photo.straighten(degrees);
-        }
-        return photo.save(tools, file, source, None);
-    }
-    let frames = trim::cuts(tools, &file.path)?.frames;
-    let (Some(&first), Some(&last)) = (frames.first(), frames.last()) else { return Err(preview::unreadable()) };
-    // Half a frame more, because the seconds are rounded.
-    let part = (amount(Fault::BlackStart).map_or(first, |black| first + black), amount(Fault::BlackEnd).map_or(last, |black| last - black));
-    let start = frames.iter().copied().find(|&time| time >= part.0 - 0.006).unwrap_or(first);
-    let end = frames.iter().rev().copied().find(|&time| time <= part.1 + 0.006).unwrap_or(last);
-    fs::create_dir_all(work).map_err(|e| format!("Working folder: {e}"))?;
-    let changes = Adjust { steady: amount(Fault::Shaky).is_some(), degrees, filters: filters.join(",") };
-    let made = adjust::save(tools, file, source, (start, end), &changes, work, progress);
-    let _ = fs::remove_dir_all(work);
-    made
 }
 
 #[cfg(test)]

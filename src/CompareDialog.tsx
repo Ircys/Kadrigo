@@ -96,7 +96,7 @@ export function CompareDialog({ items, busy, onLeaveOut, onClose }: Props) {
       </header>
       <div className="panes" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} ref={panes}>
         {items.map((item) => (
-          <section key={item.id} className={`pane ${item.out && !items.some((made) => made.origin === item.name) ? "out" : ""}`} aria-label={item.name}>
+          <section key={item.id} className={`pane ${item.out ? "out" : ""}`} aria-label={item.name}>
             <Picture url={large[item.id]?.url ?? item.thumb} error={large[item.id]?.error} look={look} onPointerDown={drag} />
             <footer>
               <div>
