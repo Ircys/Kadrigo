@@ -97,9 +97,9 @@ async function trim(name) {
   await tool(name, "Trim");
   await page.waitForFunction(() => document.querySelector(".stage video")?.readyState >= 2 && !document.querySelector(".note"));
 }
-async function steady() {
+async function straighten() {
   await trim("clip.mp4");
-  await page.getByLabel("Stabilize").check();
+  await page.getByLabel("Straighten").fill("1.5");
   await button("Save as new clip").click();
 }
 
@@ -159,9 +159,9 @@ try {
   await button("Save as new clip").click();
   await text("Saved Trimmed");
 
-  await steady();
-  await text("Stabilizing: ");
-  await text(/^Saved Trimmed.clip-steady1\.mp4/);
+  await straighten();
+  await text("Straightening: ");
+  await text(/^Saved Trimmed.clip-straight1\.mp4/);
 
   await trim("clip.mp4");
   await button("Next frame").click();
@@ -379,8 +379,8 @@ try {
   assert.deepEqual(errors, []);
 
   await open(folder);
-  await steady();
-  await text("Stabilizing: ");
+  await straighten();
+  await text("Straightening: ");
   await happen("Window", "tauri://close-requested", null);
   await text("Close Kadrigo now?");
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "Keep working", "Enter would close the app");
